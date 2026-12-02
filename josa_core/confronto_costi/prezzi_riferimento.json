@@ -22,5 +22,9 @@
       "data": "2026-S1",
       "url": "https://ec.europa.eu/eurostat/databrowser/view/nrg_pc_205/default/table"
     }
+  },
+  "offerta_verifica": {
+    "success_fee_pct": 5.0,
+    "note": "Percentuale proposta nell'invito 'Verifica il tuo risparmio' della pagina /confronto: e' il solo punto da cambiare. Parametro commerciale Y35, non un prezzo di mercato."
   }
 }

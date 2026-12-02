@@ -249,6 +249,11 @@ app.dependency_overrides[auth.richiede_accesso_valido] = lambda: None
 c = TestClient(app)
 rif = c.get("/api/v1/confronto-costi/prezzi").json()
 assert all(p.get("fonte") and p.get("data") for p in rif["prezzi"].values())
+# Invito "Verifica il tuo risparmio": percentuale configurata in un solo punto (file dati)
+assert rif["offerta_verifica"]["success_fee_pct"] > 0
+pagina = (Path(__file__).parent / "frontend/confronto.html").read_text(encoding="utf-8")
+assert "offerta_verifica" in pagina and "paghi solo il" in pagina
+assert "5%" not in pagina and "5 %" not in pagina
 ra = c.post("/api/v1/confronto-costi/calcola", json=CASO)
 assert ra.status_code == 200 and vicino(ra.json()["flotta"]["risparmio_anno"], g["risparmio_veicolo_anno"])
 assert ra.json()["co2"]["riduzione_netta_tco2e_anno"] > 0
