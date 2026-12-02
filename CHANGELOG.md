@@ -1,5 +1,23 @@
 # Changelog
 
+## Confronto costi Gasolio vs Elettrico e misura del risparmio IPMVP (2026-12-02)
+
+- Nuova pagina `/confronto` (pulsante in home, precompilata con i gruppi se l'analisi della flotta è già
+  fatta): costo energetico per 100 km diesel ed elettrico, prezzo dell'energia di pareggio, risparmio per
+  veicolo e per flotta in base a dove si ricarica (azienda, casa, pubblico AC, pubblico DC, quota FV),
+  IVA detraibile per cliente, manutenzione opzionale, sensitività (gasolio ±20% × mix), CO2 evitata dal
+  modulo carbon esistente.
+- Prezzi di riferimento in un file dati con fonte e data (`josa_core/confronto_costi/prezzi_riferimento.json`):
+  gasolio MIMIT 16/11/2026, energia in azienda Eurostat 1° semestre 2026. Casa, AC e DC senza default:
+  un canale senza prezzo non si calcola e viene segnalato. Un mix che non somma a 100% dà errore.
+- Misura e verifica IPMVP opzione B (`josa_core/confronto_costi/ipmvp.py`): piano di misura e verifica,
+  base di partenza dai 12 mesi di fuel card e km bloccata in un file firmato (SHA-256 + HMAC con
+  `IPMVP_FIRMA_SECRET`), risparmio verificato con aggiustamenti di routine (km e indice del gasolio) e
+  straordinari motivati, success fee con percentuale e tetto. kWh in azienda dall'import CSV esistente.
+- Report PDF con il brand Y35 (font Montserrat, licenza OFL, incluso nel repo).
+- Endpoint: `GET /api/v1/confronto-costi/prezzi`, `POST /api/v1/confronto-costi/calcola`,
+  `/ipmvp/piano`, `/ipmvp/base-di-partenza`, `/ipmvp/verifica`, `/report-pdf`. Test: `test_confronto_costi.py`.
+
 ## Orchestrazione energetica 30 giorni (2026-11-15)
 
 - Nuova fase dopo il dimensionamento, in sola lettura: digital twin della flotta sull'infrastruttura

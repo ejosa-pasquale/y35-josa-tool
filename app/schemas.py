@@ -1110,3 +1110,195 @@ class ProgettoElettricoRequest(BaseModel):
         if not self.punti and not self.zone:
             raise ValueError("Indica i punti di ricarica (punti) oppure le zone (zone).")
         return self
+
+
+# =============================================================================
+# Confronto costi Gasolio vs Elettrico e misura del risparmio (IPMVP opzione B)
+# =============================================================================
+class PrezzoConFonte(BaseModel):
+    """Un prezzo con la sua fonte e la data: ogni prezzo mostrato le riporta."""
+    valore: Optional[float] = Field(default=None, ge=0, description="Prezzo; vuoto = canale non calcolato")
+    iva_inclusa: bool = Field(default=False, description="True se il valore inserito comprende l'IVA")
+    fonte: str = Field(default="", max_length=300)
+    data: str = Field(default="", max_length=40, description="Data o periodo di riferimento del prezzo")
+
+
+class PrezziConfronto(BaseModel):
+    gasolio: Optional[PrezzoConFonte] = Field(default=None, description="Vuoto = prezzo di riferimento (GET /api/v1/confronto-costi/prezzi)")
+    azienda: Optional[PrezzoConFonte] = Field(default=None, description="Vuoto = prezzo di riferimento")
+    casa: Optional[PrezzoConFonte] = None
+    pubblico_ac: Optional[PrezzoConFonte] = None
+    pubblico_dc: Optional[PrezzoConFonte] = None
+
+
+class FotovoltaicoConfronto(BaseModel):
+    quota_pct: float = Field(default=0.0, ge=0, le=100, description="Quota dell'energia ricaricata in azienda coperta da autoconsumo FV")
+    costo_eur_kwh: Optional[float] = Field(default=None, ge=0)
+    iva_inclusa: bool = False
+    fonte: str = Field(default="", max_length=300)
+    data: str = Field(default="", max_length=40)
+
+
+class MixRicarica(BaseModel):
+    azienda: float = Field(default=100.0, ge=0, le=100)
+    casa: float = Field(default=0.0, ge=0, le=100)
+    pubblico_ac: float = Field(default=0.0, ge=0, le=100)
+    pubblico_dc: float = Field(default=0.0, ge=0, le=100)
+
+
+class FiscaleConfronto(BaseModel):
+    iva_pct: float = Field(default=22.0, ge=0, le=100)
+    detraibile_carburante_pct: float = Field(default=100.0, ge=0, le=100)
+    detraibile_energia_pct: float = Field(default=100.0, ge=0, le=100)
+
+
+class GruppoConfronto(BaseModel):
+    nome: str = Field(default="Flotta", max_length=120)
+    n_veicoli: int = Field(default=1, ge=1, le=100000)
+    km_anno: float = Field(ge=0, le=500000)
+    consumo_diesel_l100km: float = Field(default=5.5, gt=0, le=40)
+    consumo_el_kwh100km: float = Field(default=17.0, gt=0, le=150)
+    perdite_pct: float = Field(default=6.0, ge=0, le=50)
+    manut_diesel_eur_km: Optional[float] = Field(default=None, ge=0, description="Vuoto = non considerata")
+    manut_el_eur_km: Optional[float] = Field(default=None, ge=0, description="Vuoto = non considerata")
+
+
+class ConfrontoCostiRequest(BaseModel):
+    gruppi: list[GruppoConfronto] = Field(min_length=1, max_length=200)
+    prezzi: PrezziConfronto = Field(default_factory=PrezziConfronto)
+    fotovoltaico: Optional[FotovoltaicoConfronto] = None
+    mix: MixRicarica = Field(default_factory=MixRicarica)
+    fiscale: FiscaleConfronto = Field(default_factory=FiscaleConfronto)
+    variazioni_gasolio_pct: Optional[list[float]] = Field(default=None, max_length=11)
+    includi_co2: bool = Field(default=True, description="CO2 evitata con il modulo carbon ISO 14064-2")
+
+
+class PeriodoDate(BaseModel):
+    da: date
+    a: date
+
+
+class VeicoloConfine(BaseModel):
+    id: str = Field(max_length=40)
+    gruppo: str = Field(default="", max_length=120)
+
+
+class ColonninaConfine(BaseModel):
+    id: str = Field(max_length=60)
+    tipo: str = Field(default="AC", max_length=20)
+    contatore_mid: str = Field(default="", max_length=60)
+
+
+class IndicePrezzo(BaseModel):
+    nome: str = Field(default="Prezzo medio mensile gasolio self service", max_length=200)
+    fonte: str = Field(default="MIMIT", max_length=300)
+    url: str = Field(default="", max_length=400)
+
+
+class PianoMVRequest(BaseModel):
+    cliente: str = Field(default="", max_length=200)
+    sito: str = Field(default="", max_length=300)
+    veicoli: list[VeicoloConfine] = Field(default_factory=list, max_length=5000)
+    colonnine: list[ColonninaConfine] = Field(default_factory=list, max_length=2000)
+    periodo_base: Optional[PeriodoDate] = None
+    periodo_misura: Optional[PeriodoDate] = None
+    indice_prezzo: IndicePrezzo = Field(default_factory=IndicePrezzo)
+    frequenza_report: str = Field(default="trimestrale", max_length=40)
+    responsabili: Optional[dict[str, str]] = None
+
+
+class VeicoloBase(BaseModel):
+    id: str = Field(max_length=40, description="Targa o identificativo")
+    gruppo: str = Field(default="", max_length=120)
+    km: float = Field(gt=0)
+    litri: float = Field(gt=0)
+    spesa_eur: float = Field(gt=0, description="Spesa carburante da fuel card nel periodo")
+    manutenzione_eur: Optional[float] = Field(default=None, ge=0)
+
+
+class IndicePrezzoBase(IndicePrezzo):
+    valore_medio_periodo: Optional[float] = Field(default=None, gt=0, description="Media dell'indice nel periodo di partenza (EUR/l)")
+    iva_inclusa: bool = True
+
+
+class BasePartenzaRequest(BaseModel):
+    cliente: str = Field(default="", max_length=200)
+    contratto: str = Field(default="", max_length=200)
+    periodo: PeriodoDate
+    veicoli: list[VeicoloBase] = Field(min_length=1, max_length=5000)
+    spesa_iva_inclusa: bool = True
+    fiscale: FiscaleConfronto = Field(default_factory=FiscaleConfronto)
+    indice_prezzo: IndicePrezzoBase = Field(default_factory=IndicePrezzoBase)
+    fonti_dati: str = Field(default="Export fuel card e km da telematica/odometro", max_length=400)
+    note: str = Field(default="", max_length=1000)
+
+
+class BaseFirmata(BaseModel):
+    contenuto: dict
+    sha256: str = Field(max_length=64)
+    firma_hmac_sha256: Optional[str] = Field(default=None, max_length=64)
+    bloccata_il: str = Field(default="", max_length=40)
+
+
+class VeicoloMisura(BaseModel):
+    id: str = Field(max_length=40)
+    km: float = Field(ge=0)
+
+
+class EnergiaCanaleMisura(BaseModel):
+    kwh: float = Field(default=0.0, ge=0)
+    prezzo: Optional[PrezzoConFonte] = Field(default=None, description="Prezzo per kWh (se manca la spesa)")
+    spesa_eur: Optional[float] = Field(default=None, ge=0, description="Spesa fatturata nel periodo (prevale sul prezzo)")
+    spesa_iva_inclusa: bool = True
+    fonte: str = Field(default="", max_length=300, description="Contatore MID, export sessioni, fatture...")
+
+
+class EnergiaMisura(BaseModel):
+    azienda: Optional[EnergiaCanaleMisura] = None
+    casa: Optional[EnergiaCanaleMisura] = None
+    pubblico_ac: Optional[EnergiaCanaleMisura] = None
+    pubblico_dc: Optional[EnergiaCanaleMisura] = None
+
+
+class IndicePeriodo(BaseModel):
+    valore: float = Field(gt=0, description="Media dell'indice nel periodo di misura (EUR/l)")
+    iva_inclusa: bool = True
+    fonte: str = Field(default="MIMIT", max_length=300)
+    data: str = Field(default="", max_length=40)
+
+
+class AggiustamentoStraordinario(BaseModel):
+    descrizione: str = Field(max_length=300)
+    motivazione: str = Field(default="", max_length=600)
+    importo_eur: float = Field(description="Positivo aumenta il costo di partenza riportato")
+    data: str = Field(default="", max_length=40)
+
+
+class SuccessFee(BaseModel):
+    percentuale_pct: float = Field(ge=0, le=100)
+    tetto_eur: Optional[float] = Field(default=None, ge=0)
+
+
+class PeriodoMisura(BaseModel):
+    periodo: PeriodoDate
+    veicoli: list[VeicoloMisura] = Field(min_length=1, max_length=5000)
+    energia: EnergiaMisura
+    indice_prezzo_periodo: IndicePeriodo
+    manutenzione_eur: Optional[float] = Field(default=None, ge=0)
+    aggiustamenti_straordinari: list[AggiustamentoStraordinario] = Field(default_factory=list, max_length=200)
+    motivazione_veicoli_aggiunti: str = Field(default="", max_length=600)
+    motivazione_veicoli_tolti: str = Field(default="", max_length=600)
+    success_fee: Optional[SuccessFee] = None
+
+
+class VerificaRisparmioRequest(BaseModel):
+    base: BaseFirmata
+    misura: PeriodoMisura
+
+
+class ReportConfrontoRequest(BaseModel):
+    confronto: ConfrontoCostiRequest
+    cliente: str = Field(default="", max_length=200)
+    piano: Optional[PianoMVRequest] = None
+    base: Optional[BaseFirmata] = None
+    misura: Optional[PeriodoMisura] = None

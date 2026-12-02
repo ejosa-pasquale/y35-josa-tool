@@ -1507,6 +1507,10 @@
           <span class="home-tool-icon">🔋</span>
           <span class="home-tool-title">Orchestrazione energetica 30 giorni (V1G e V2G)</span>
         </button>
+        <button class="home-tool-btn" style="grid-column:1 / -1;" onclick="apriConfrontoCosti()">
+          <span class="home-tool-icon">⛽</span>
+          <span class="home-tool-title">Gasolio o elettrico: quanto risparmi ogni 100 km?</span>
+        </button>
         <button class="home-tool-btn" style="grid-column:1 / -1;" onclick="requireEmail('carbon-quick', () => openCarbonQuick())">
           <span class="home-tool-icon">🌍</span>
           <span class="home-tool-title">Quanta CO2 eviti elettrificando la flotta?</span>
@@ -2687,6 +2691,26 @@ function requireEmail(fonte, callback) {
   if (hasValidToken()) { callback(); return; }
   window._emailGateFonte = fonte;
   showEmailGate(fonte, callback);
+}
+
+// Confronto costi Gasolio vs Elettrico: pagina a parte. Se l'analisi della flotta e' gia'
+// stata fatta, passa i gruppi (km al giorno x giorni di utilizzo, consumo) per precompilarla.
+const GIORNI_UTILIZZO_CONFRONTO = 230;
+function apriConfrontoCosti() {
+  requireEmail('confronto-costi', () => {
+    try {
+      localStorage.removeItem('y35_confronto_flotta');
+      if (lastAnalysisResult) {
+        const gruppi = collectGroups().filter(g => g.n_veicoli > 0).map(g => ({
+          nome: g.gruppo || 'Gruppo', n_veicoli: g.n_veicoli,
+          km_anno: Math.round(g.km_per_giro * g.giri_per_veicolo_giorno * GIORNI_UTILIZZO_CONFRONTO),
+          consumo_el_kwh100km: Math.round(g.consumo_kwh_km * 1000) / 10,
+        }));
+        if (gruppi.length) localStorage.setItem('y35_confronto_flotta', JSON.stringify({gruppi, giorni: GIORNI_UTILIZZO_CONFRONTO}));
+      }
+    } catch (e) { /* senza localStorage la pagina parte vuota */ }
+    window.location.href = '/confronto';
+  });
 }
 
 // Diagnosi energetica: pagina a parte, con la fonte dei consumi gia' scelta
