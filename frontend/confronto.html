@@ -107,6 +107,10 @@ details.step[open] summary{margin-bottom:12px}
 textarea{font:13.5px var(--f-mono);color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:8px;min-height:90px;width:100%;box-sizing:border-box}
 .hash{font-family:var(--f-mono);font-size:12px;word-break:break-all;color:var(--muted)}
 .fonte{font-size:12.5px;color:var(--muted)}
+.cta{display:flex;flex-wrap:wrap;gap:16px;align-items:center;justify-content:space-between;border:2px solid var(--libera);border-radius:10px;background:var(--panel);padding:18px 20px}
+.cta > div{display:grid;gap:6px;flex:1 1 320px;min-width:0}
+.cta h2{color:var(--libera)}
+.cta .go{background:var(--libera)}
 .scroll table{min-width:720px}
 #tabPrezzi td:nth-child(5){min-width:220px}
 @media (max-width:720px){
@@ -217,9 +221,17 @@ textarea{font:13.5px var(--f-mono);color:var(--ink);background:var(--bg);border:
       <button class="go" id="pdf" type="button">Scarica il report PDF</button>
     </div>
     <p class="msg" id="msgPdf" role="status"></p>
+
+    <div class="cta" id="cta" hidden>
+      <div>
+        <h2 id="ctaTitolo"></h2>
+        <p class="note" id="ctaTesto"></p>
+      </div>
+      <button class="go" type="button" id="ctaBtn">Inizia la verifica</button>
+    </div>
   </div>
 
-  <section>
+  <section id="misura">
     <h2>Misura e verifica del risparmio (IPMVP opzione B)</h2>
     <p class="note">Per i contratti con success fee: piano di misura, base di partenza bloccata da allegare al contratto e risparmio misurato e verificato secondo il protocollo IPMVP.</p>
 
@@ -446,6 +458,7 @@ function render(r) {
     if (v.fotovoltaico) righe.push(`<tr><td>Autoconsumo FV (${nf(v.fotovoltaico.quota_pct, 0)}%)</td><td class="n">—</td><td>—</td><td class="n">${nf(v.fotovoltaico.costo_netto_eur_kwh, 3)} €/kWh</td><td>${esc(v.fotovoltaico.fonte)}</td><td>${esc(v.fotovoltaico.data)}</td></tr>`);
   }
   $('tabPrezzi').innerHTML = '<tr><th>Voce</th><th>Prezzo inserito</th><th>IVA</th><th>Costo netto</th><th>Fonte</th><th>Data</th></tr>' + righe.join('');
+  ctaRisultato(r);
   $('co2').textContent = r.co2 ? `CO2 evitata: ${nf(r.co2.riduzione_netta_tco2e_anno, 1)} t CO2e l'anno (${nf(r.co2.riduzione_pct, 1)}% rispetto al diesel). ${r.co2.dicitura}.` : '';
 }
 
@@ -585,11 +598,31 @@ $('pdf').onclick = async () => {
   } catch (e) { msg.className = 'msg err'; msg.textContent = e.message; }
 };
 
+// ---------------------------------------------------------------- invito alla verifica
+// La percentuale viene da prezzi_riferimento.json (offerta_verifica.success_fee_pct): unico punto da cambiare.
+let feeOfferta = null;
+function ctaRisultato(r) {
+  if (feeOfferta === null) { $('cta').hidden = true; return; }
+  $('ctaTitolo').textContent = `Verifica il tuo risparmio: paghi solo il ${nf(feeOfferta, feeOfferta % 1 ? 1 : 0)}% di quello che risparmi`;
+  const ris = r.flotta.risparmio_anno;
+  $('ctaTesto').textContent = 'Misuriamo il risparmio reale della flotta secondo il protocollo IPMVP, a partire dai tuoi dati di fuel card, km e ricarica. '
+    + (ris > 0 ? `Sul risparmio stimato di ${eur(ris)} l'anno sarebbero ${eur(ris * feeOfferta / 100)}, calcolati solo su quello verificato.` : 'Se il risparmio verificato è zero, non paghi nulla.');
+  $('cta').hidden = false;
+}
+$('ctaBtn').onclick = () => {
+  $('sfPct').value = nf(feeOfferta, feeOfferta % 1 ? 1 : 0);
+  ['stepPiano', 'stepVerifica'].forEach(id => { $(id).open = true; });
+  $('misura').scrollIntoView({behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth'});
+  $('cliente').focus({preventScroll: true});
+};
+
 // ---------------------------------------------------------------- avvio
 (async function avvio() {
   let rif = null;
   try { rif = await (await fetch('/api/v1/confronto-costi/prezzi')).json(); } catch (e) { /* prezzi di riferimento non raggiungibili */ }
   righePrezzi(rif && rif.prezzi ? rif.prezzi : {});
+  const f = rif && rif.offerta_verifica ? Number(rif.offerta_verifica.success_fee_pct) : NaN;
+  feeOfferta = f > 0 ? f : null;
   let flotta = null;
   try { flotta = JSON.parse(localStorage.getItem('y35_confronto_flotta') || 'null'); } catch (e) { flotta = null; }
   if (flotta && Array.isArray(flotta.gruppi) && flotta.gruppi.length) {
