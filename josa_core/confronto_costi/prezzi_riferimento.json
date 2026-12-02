@@ -1,0 +1,26 @@
+{
+  "libreria": "Prezzi di riferimento per il confronto Gasolio vs Elettrico",
+  "versione": "2026.12-1",
+  "data_caricamento": "2026-12-02",
+  "note": "Valori di partenza modificabili dall'utente. Ogni prezzo riporta fonte, data e se e' espresso IVA inclusa. Aggiornare questo file (non il codice) quando escono nuovi dati. I canali casa, pubblico AC e pubblico DC non hanno un default: il prezzo lo inserisce l'utente.",
+  "iva_pct_default": 22.0,
+  "iva_fonte": "DPR 633/1972, art. 16 (aliquota ordinaria)",
+  "prezzi": {
+    "gasolio": {
+      "valore": 2.208,
+      "unita": "EUR/l",
+      "iva_inclusa": true,
+      "fonte": "MIMIT, prezzo medio nazionale self service del gasolio (comunicazione giornaliera)",
+      "data": "2026-11-16",
+      "url": "https://www.mimit.gov.it/it/prezzo-medio-carburanti"
+    },
+    "energia_azienda": {
+      "valore": 0.225,
+      "unita": "EUR/kWh",
+      "iva_inclusa": false,
+      "fonte": "Eurostat, prezzi dell'energia elettrica per utenti non domestici (nrg_pc_205), Italia, IVA e imposte recuperabili escluse",
+      "data": "2026-S1",
+      "url": "https://ec.europa.eu/eurostat/databrowser/view/nrg_pc_205/default/table"
+    }
+  }
+}

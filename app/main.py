@@ -96,6 +96,17 @@ def serve_diagnosi():
     return FileResponse(FRONTEND_DIAGNOSI, headers={"Cache-Control": "no-cache"})
 
 
+FRONTEND_CONFRONTO = os.path.join(os.path.dirname(FRONTEND_INDEX), "confronto.html")
+
+
+@app.get("/confronto", include_in_schema=False)
+def serve_confronto():
+    """Pagina del confronto costi Gasolio vs Elettrico e della misura del risparmio (IPMVP)."""
+    if not os.path.isfile(FRONTEND_CONFRONTO):
+        raise HTTPException(status_code=404, detail="frontend/confronto.html non trovato.")
+    return FileResponse(FRONTEND_CONFRONTO, headers={"Cache-Control": "no-cache"})
+
+
 FRONTEND_BENCHMARK = os.path.join(os.path.dirname(FRONTEND_INDEX), "benchmark.html")
 
 
@@ -315,6 +326,78 @@ def progetto_elettrico_pdf(req: schemas.ProgettoElettricoRequest, _=Depends(auth
         nome = "tipico-" + nome
     return Response(content=pdf, media_type="application/pdf",
                     headers={"Content-Disposition": f'attachment; filename="{nome}.pdf"'})
+
+
+# ----------------------------------------------------------------------------- confronto costi
+@app.get("/api/v1/confronto-costi/prezzi", tags=["confronto-costi"])
+def confronto_costi_prezzi():
+    """Prezzi di riferimento (gasolio, energia in azienda) con fonte, data e flag IVA.
+    Stanno in un file dati (josa_core/confronto_costi/prezzi_riferimento.json), non nel codice."""
+    from . import confronto_costi
+    return confronto_costi.prezzi_riferimento()
+
+
+@app.post("/api/v1/confronto-costi/calcola", tags=["confronto-costi"])
+def confronto_costi_calcola(req: schemas.ConfrontoCostiRequest, _=Depends(auth.richiede_accesso_valido)):
+    """Costo energetico per 100 km diesel ed elettrico, prezzo di pareggio, risparmio per veicolo e
+    per flotta in base al mix di ricarica (azienda, casa, pubblico AC, pubblico DC), sensitivita'
+    e CO2 evitata (modulo carbon). Un mix che non somma a 100% da' errore 422; un canale senza
+    prezzo non si calcola e compare in 'segnalazioni'."""
+    from . import confronto_costi
+    try:
+        return confronto_costi.calcola(req)
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e))
+
+
+@app.post("/api/v1/confronto-costi/ipmvp/piano", tags=["confronto-costi"])
+def confronto_costi_piano(req: schemas.PianoMVRequest, _=Depends(auth.richiede_accesso_valido)):
+    """Piano di misura e verifica IPMVP opzione B: confine, periodi, variabili indipendenti,
+    fonti dei dati, formule, aggiustamenti, responsabilita'."""
+    from . import confronto_costi
+    try:
+        return confronto_costi.piano(req)
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e))
+
+
+@app.post("/api/v1/confronto-costi/ipmvp/base-di-partenza", tags=["confronto-costi"])
+def confronto_costi_base(req: schemas.BasePartenzaRequest, _=Depends(auth.richiede_accesso_valido)):
+    """Base di partenza dai 12 mesi di fuel card e km: l/100 km ed EUR/km per veicolo e di flotta.
+    Restituisce il file della base bloccata (impronta SHA-256 + firma del server) da allegare al contratto."""
+    from . import confronto_costi
+    try:
+        return confronto_costi.base(req)
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e))
+
+
+@app.post("/api/v1/confronto-costi/ipmvp/verifica", tags=["confronto-costi"])
+def confronto_costi_verifica(req: schemas.VerificaRisparmioRequest, _=Depends(auth.richiede_accesso_valido)):
+    """Risparmio misurato e verificato secondo il protocollo IPMVP: controlla la base firmata,
+    riporta il costo di partenza alle condizioni del periodo di misura (km e indice del gasolio),
+    applica gli aggiustamenti straordinari motivati, sottrae il costo misurato per canale e
+    calcola l'eventuale success fee. I kWh in azienda si leggono con /api/v1/carbon/sessions/import
+    (export sessioni di qualsiasi gestore o letture MID)."""
+    from . import confronto_costi
+    try:
+        return confronto_costi.verifica(req)
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e))
+
+
+@app.post("/api/v1/confronto-costi/report-pdf", tags=["confronto-costi"])
+def confronto_costi_report(req: schemas.ReportConfrontoRequest, _=Depends(auth.richiede_accesso_valido)):
+    """Report PDF con il brand Y35: ipotesi, fonti con date, risultati, sensitivita', CO2 e,
+    se forniti, piano di misura e verifica, base di partenza e risparmio verificato."""
+    from fastapi.responses import Response
+    from . import confronto_costi
+    try:
+        pdf = confronto_costi.report_pdf(req)
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e))
+    return Response(content=pdf, media_type="application/pdf",
+                    headers={"Content-Disposition": 'attachment; filename="confronto-gasolio-elettrico.pdf"'})
 
 
 @app.post("/api/v1/scenarios/compare", response_model=schemas.ScenarioCompareResponse, tags=["engine"])

@@ -37,6 +37,10 @@ vedi l'alternativa PythonAnywhere in fondo).
      python3 -c "import secrets; print(secrets.token_hex(32))"
      ```
      e incolla il risultato
+   - `IPMVP_FIRMA_SECRET` (consigliata) → un'altra stringa casuale generata allo stesso modo.
+     Firma le basi di partenza IPMVP del confronto Gasolio vs Elettrico. Non cambiarla più:
+     le basi firmate con una chiave diversa non vengono più riconosciute. Se manca si usa
+     `ACCESS_TOKEN_SECRET`.
 5. **Create Web Service** → aspetta qualche minuto
 
 Alla fine avrai un unico indirizzo, tipo `https://y35-josa-tool.onrender.com`
