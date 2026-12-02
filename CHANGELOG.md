@@ -9,7 +9,9 @@
   modulo carbon esistente.
 - Prezzi di riferimento in un file dati con fonte e data (`josa_core/confronto_costi/prezzi_riferimento.json`):
   gasolio MIMIT 16/11/2026, energia in azienda Eurostat 1° semestre 2026. Casa, AC e DC senza default:
-  un canale senza prezzo non si calcola e viene segnalato. Un mix che non somma a 100% dà errore.
+  un canale con quota nel mix ma senza prezzo blocca il calcolo chiedendo il prezzo; a 0% non si calcola
+  ed è segnalato. Un mix che non somma a 100% dà errore. Scelta rapida IVA: veicolo strumentale (100%)
+  o auto aziendale a uso promiscuo (40%, art. 19-bis1 DPR 633/1972).
 - Misura e verifica IPMVP opzione B (`josa_core/confronto_costi/ipmvp.py`): piano di misura e verifica,
   base di partenza dai 12 mesi di fuel card e km bloccata in un file firmato (SHA-256 + HMAC con
   `IPMVP_FIRMA_SECRET`), risparmio verificato con aggiustamenti di routine (km e indice del gasolio) e

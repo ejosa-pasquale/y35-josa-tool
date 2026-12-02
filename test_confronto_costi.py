@@ -9,8 +9,8 @@ Criteri di accettazione:
 - prezzo di pareggio ~ 0,553 EUR/kWh
 - 30.000 km/anno: risparmio energetico 1.771,23 EUR/anno a precisione piena
   (1.773 EUR con i valori gia' arrotondati per 100 km: (9,96 - 4,05) x 300)
-- un mix che non somma a 100% da' errore chiaro; un canale senza prezzo non si calcola
-  ed e' segnalato.
+- un mix che non somma a 100% da' errore chiaro; un canale con quota nel mix ma senza prezzo
+  blocca il calcolo chiedendo il prezzo; un canale a 0% senza prezzo non si calcola ed e' segnalato.
 Piu': IVA parzialmente detraibile, FV, manutenzione, sensitivita', CO2 dal modulo carbon,
 base di partenza firmata (alterazione rilevata), verifica del risparmio con aggiustamenti
 e success fee, endpoint API e PDF.
@@ -63,7 +63,7 @@ assert vicino(g["risparmio_veicolo_anno"], (5.5 * 2.208 / 1.22 - 4.05) / 100 * 3
 assert eur(g["risparmio_veicolo_anno"]) == "1.771,23 €"
 assert abs(g["risparmio_veicolo_anno"] - 1773) < 2.5            # il ~1.773 del brief
 assert vicino((9.96 - 4.05) * 300, 1773.0)                       # spiegazione dell'arrotondamento
-assert r["mix_completo"] and not r["segnalazioni"]
+assert r["mix_completo"]
 assert r["flotta"]["risparmio_anno"] == g["risparmio_veicolo_anno"]
 
 # Default: 17 kWh/100 km + 6% di perdite = 18,02 kWh/100 km
@@ -82,23 +82,29 @@ for mix in ({"azienda": 50}, {"azienda": 60, "casa": 50}):
         print("[mix errato]", e)
         assert "deve fare 100%" in str(e) and "somma a" in str(e)
 
-# Canale senza prezzo: non calcolato e segnalato, gli altri riproporzionati
-r_mc = calcola_confronto({**copy.deepcopy(CASO), "mix": {"azienda": 80, "casa": 20}})
-print("[canale senza prezzo]", r_mc["segnalazioni"][0]["messaggio"])
-assert not r_mc["mix_completo"]
-assert [s["canale"] for s in r_mc["segnalazioni"]] == ["casa"]
-assert vicino(r_mc["prezzo_elettrico_medio_eur_kwh"], 0.225)
-casa = next(c for c in r_mc["flotta"]["per_canale"] if c["canale"] == "casa")
+# Canale con quota nel mix ma senza prezzo: il calcolo si ferma con un errore che chiede il prezzo
+for mix in ({"azienda": 80, "casa": 20}, {"pubblico_dc": 100}):
+    try:
+        calcola_confronto({**copy.deepcopy(CASO), "mix": mix})
+        raise AssertionError("canale senza prezzo accettato")
+    except ValueError as e:
+        print("[canale senza prezzo]", e)
+        assert "Manca il prezzo" in str(e) and "0%" in str(e)
+# Canale a 0% senza prezzo: non calcolato e segnalato, fuori da grafico e sensitivita'
+assert [s["canale"] for s in r["segnalazioni"]] == ["casa", "pubblico_ac", "pubblico_dc"]
+assert any("non calcolati" in a for a in r["avvertenze"])
+casa = next(c for c in r["flotta"]["per_canale"] if c["canale"] == "casa")
 assert casa["calcolato"] is False and "elettrico_eur_100km" not in casa
-assert all("100% ricarica a casa" != x["scenario"] for x in r_mc["sensitivita"]["righe"])
-
-# Nessun canale con prezzo: costo elettrico non calcolabile, nessun numero inventato
-r_nulla = calcola_confronto({**copy.deepcopy(CASO), "mix": {"pubblico_dc": 100}})
-assert r_nulla["prezzo_elettrico_medio_eur_kwh"] is None and r_nulla["flotta"]["risparmio_anno"] is None
+assert all("casa" not in x["scenario"] for x in r["sensitivita"]["righe"])
 
 # ----------------------------------------------------------------------------- 2. IVA, mix, FV, manutenzione
 assert vicino(costo_netto(1.22, True, 22, 100), 1.0)
-assert vicino(costo_netto(1.22, True, 22, 40), 1.0 + 0.22 * 0.6)  # auto ad uso promiscuo: 40% detraibile
+assert vicino(costo_netto(1.22, True, 22, 40), 1.0 + 0.22 * 0.6)  # auto a uso promiscuo: 40% detraibile
+promiscuo = copy.deepcopy(CASO)
+promiscuo["fiscale"] = {"iva_pct": 22, "detraibile_carburante_pct": 40, "detraibile_energia_pct": 40}
+r_pr = calcola_confronto(promiscuo)
+assert vicino(r_pr["gruppi"][0]["diesel_eur_100km"], 5.5 * 2.208 / 1.22 * (1 + 0.22 * 0.6))
+assert vicino(r_pr["gruppi"][0]["elettrico_eur_100km"], 18 * 0.225 * (1 + 0.22 * 0.6))
 assert vicino(costo_netto(1.0, False, 22, 0), 1.22)
 
 mix4 = copy.deepcopy(CASO)
@@ -248,6 +254,8 @@ assert ra.status_code == 200 and vicino(ra.json()["flotta"]["risparmio_anno"], g
 assert ra.json()["co2"]["riduzione_netta_tco2e_anno"] > 0
 re = c.post("/api/v1/confronto-costi/calcola", json={**CASO, "mix": {"azienda": 90}})
 assert re.status_code == 422 and "100%" in re.json()["detail"]
+re = c.post("/api/v1/confronto-costi/calcola", json={**CASO, "mix": {"azienda": 90, "casa": 10}})
+assert re.status_code == 422 and "Manca il prezzo" in re.json()["detail"]
 rb = c.post("/api/v1/confronto-costi/ipmvp/base-di-partenza", json=BASE)
 assert rb.status_code == 200
 rv = c.post("/api/v1/confronto-costi/ipmvp/verifica", json={"base": rb.json()["base"], "misura": MISURA})
@@ -256,12 +264,13 @@ bad = copy.deepcopy(rb.json()["base"])
 bad["contenuto"]["veicoli"][0]["km"] = 1
 assert c.post("/api/v1/confronto-costi/ipmvp/verifica", json={"base": bad, "misura": MISURA}).status_code == 422
 assert c.post("/api/v1/confronto-costi/ipmvp/piano", json={"cliente": "Caso"}).status_code == 200
-rp = c.post("/api/v1/confronto-costi/report-pdf", json={"confronto": mix4, "cliente": "Caso",
+rp = c.post("/api/v1/confronto-costi/report-pdf", json={"confronto": promiscuo, "cliente": "Caso",
                                                        "piano": {"cliente": "Caso"}, "base": rb.json()["base"], "misura": MISURA})
 assert rp.status_code == 200 and rp.content[:4] == b"%PDF" and len(rp.content) > 20000
 from io import BytesIO
 from pypdf import PdfReader
 testo_pdf = " ".join(pg.extract_text() for pg in PdfReader(BytesIO(rp.content)).pages)
+assert "uso promiscuo" in testo_pdf
 assert "IPMVP" in testo_pdf and "MIMIT" in testo_pdf and "2026-11-16" in testo_pdf
 assert "certificat" not in testo_pdf.lower()
 schema = c.get("/openapi.json").json()

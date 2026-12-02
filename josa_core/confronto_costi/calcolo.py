@@ -9,8 +9,8 @@ Formule (tutte a precisione piena; l'arrotondamento a due decimali si fa solo a 
 - risparmio annuo = (costo diesel - costo elettrico) / 100 x km annui
   (+ differenza di manutenzione EUR/km x km annui, se inserita per entrambi)
 
-Un canale del mix senza prezzo non si calcola: il prezzo medio si calcola sui canali con
-prezzo (quote riproporzionate) e il canale escluso viene segnalato.
+Un canale con quota nel mix ma senza prezzo blocca il calcolo con un errore che chiede il
+prezzo; un canale a 0% senza prezzo non si calcola e viene segnalato.
 """
 from __future__ import annotations
 
@@ -196,18 +196,24 @@ def calcola_confronto(dati: dict) -> dict:
     netti, prezzi_usati = _prezzi_canale(dati, fisc)
     p_el, quota_calc = _prezzo_medio(mix, netti)
 
-    segnalazioni = []
-    for c in CANALI:
-        if mix[c] > 0 and netti[c] is None:
-            segnalazioni.append({
-                "canale": c,
-                "messaggio": f"{CANALI[c]} ({num(mix[c], 1)}% del mix): prezzo non inserito, canale non calcolato. "
-                             f"Il costo elettrico usa solo i canali con prezzo ({num(quota_calc, 1)}% del mix, quote riproporzionate).",
-            })
-    if p_el is None:
-        segnalazioni.append({"canale": None, "messaggio": "Nessun canale del mix ha un prezzo: costo elettrico non calcolabile."})
+    # Un canale con quota nel mix ma senza prezzo blocca il calcolo (decisione 2026-12-02):
+    # riproporzionare sugli altri canali darebbe un risparmio che il mix reale non ha.
+    mancanti = [c for c in CANALI if mix[c] > 0 and netti[c] is None]
+    if mancanti:
+        elenco = ", ".join(f"{CANALI[c][0].lower() + CANALI[c][1:]} ({num(mix[c], 1)}%)" for c in mancanti)
+        raise ValueError(f"Manca il prezzo per {elenco}: inserisci il prezzo €/kWh con fonte e data, "
+                         f"oppure porta a 0% la quota di quel canale nel mix.")
+    # I canali a 0% senza prezzo non entrano nel calcolo: restano fuori da grafico e sensitivita'.
+    senza_prezzo = [c for c in CANALI if netti[c] is None]
+    segnalazioni = [{"canale": c, "messaggio": f"{CANALI[c]}: prezzo non inserito, canale non calcolato."}
+                    for c in senza_prezzo]
+    if senza_prezzo:
+        avviso_canali = ("Canali senza prezzo, non calcolati e fuori da grafico e sensitività: "
+                         + ", ".join(CANALI[c].replace("Ricarica ", "") for c in senza_prezzo) + ".")
+    else:
+        avviso_canali = None
 
-    avvertenze = []
+    avvertenze = [avviso_canali] if avviso_canali else []
     out_gruppi = []
     fl = {"veicoli": 0, "km_anno": 0.0, "litri_anno": 0.0, "kwh_anno": 0.0, "costo_diesel_anno": 0.0,
           "costo_elettrico_anno": 0.0 if p_el is not None else None, "risparmio_energia_anno": 0.0 if p_el is not None else None,

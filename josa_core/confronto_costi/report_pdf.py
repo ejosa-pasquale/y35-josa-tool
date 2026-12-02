@@ -189,8 +189,6 @@ def genera_report_pdf(cliente: str, confronto: dict, piano: dict | None = None, 
         righe_sint.append(f"CO2 evitata: {num(co2['riduzione_netta_tco2e_anno'], 1)} t CO2e l'anno "
                           f"({num(co2.get('riduzione_pct'), 1)}%), {co2.get('dicitura', '')}.")
     st.append(_p(" ".join(righe_sint), s["body"]))
-    for seg in c.get("segnalazioni", []):
-        st.append(_p("Attenzione: " + seg["messaggio"], s["body"]))
 
     # ---------------- ipotesi
     st.append(_p("Ipotesi", s["h2"]))
@@ -207,7 +205,9 @@ def genera_report_pdf(cliente: str, confronto: dict, piano: dict | None = None, 
     st.append(_p(f"Mix di ricarica: azienda {num(m['azienda'], 1)}%, casa {num(m['casa'], 1)}%, pubblico AC "
                  f"{num(m['pubblico_ac'], 1)}%, pubblico DC {num(m['pubblico_dc'], 1)}%. Fiscalità: IVA {num(f['iva_pct'], 0)}%, "
                  f"detraibile {num(f['detraibile_carburante_pct'], 0)}% sul carburante e {num(f['detraibile_energia_pct'], 0)}% "
-                 f"sull'energia; i costi confrontati sono al netto dell'IVA detraibile.", s["body"]))
+                 f"sull'energia" + (" (auto aziendale a uso promiscuo, art. 19-bis1 DPR 633/1972)"
+                 if f["detraibile_carburante_pct"] == 40 and f["detraibile_energia_pct"] == 40 else "")
+                 + "; i costi confrontati sono al netto dell'IVA detraibile.", s["body"]))
 
     # ---------------- prezzi e fonti
     st.append(_p("Prezzi, fonti e date", s["h2"]))

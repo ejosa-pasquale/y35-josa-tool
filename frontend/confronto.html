@@ -141,7 +141,7 @@ textarea{font:13.5px var(--f-mono);color:var(--ink);background:var(--bg);border:
     <fieldset>
       <legend>Prezzi (ognuno con fonte e data)</legend>
       <div class="righe" id="prezzi"></div>
-      <p class="note">Casa, pubblico AC e pubblico DC non hanno un valore di partenza: se manca il prezzo, quel canale non si calcola e viene segnalato.</p>
+      <p class="note">Casa, pubblico AC e pubblico DC non hanno un valore di partenza: se un canale ha una quota nel mix serve il suo prezzo; a 0% si può lasciare vuoto e non viene calcolato.</p>
     </fieldset>
 
     <fieldset>
@@ -168,11 +168,15 @@ textarea{font:13.5px var(--f-mono);color:var(--ink);background:var(--bg);border:
     <fieldset>
       <legend>Fiscalità del cliente</legend>
       <div class="grid">
+        <label>Tipo di veicolo<select id="presetIva">
+          <option value="100">Veicolo strumentale (IVA detraibile 100%)</option>
+          <option value="40">Auto aziendale a uso promiscuo (IVA detraibile 40%)</option>
+          <option value="">Personalizzato</option></select></label>
         <label>IVA (%)<input id="iva" inputmode="decimal" value="22"></label>
         <label>IVA detraibile sul carburante (%)<input id="detCarb" inputmode="decimal" value="100"></label>
         <label>IVA detraibile sull'energia (%)<input id="detEn" inputmode="decimal" value="100"></label>
       </div>
-      <p class="note">Il confronto usa il costo netto: imponibile più la quota di IVA non detraibile. Con IVA detraibile al 100% il confronto è a IVA esclusa.</p>
+      <p class="note">Il confronto usa il costo netto: imponibile più la quota di IVA non detraibile. Con IVA detraibile al 100% il confronto è a IVA esclusa; per le auto aziendali a uso promiscuo l'IVA è detraibile al 40% (art. 19-bis1 DPR 633/1972).</p>
     </fieldset>
 
     <button class="go" id="go" type="submit">Calcola il confronto</button>
@@ -371,6 +375,14 @@ function prezzi() {
   return out;
 }
 
+// ---------------------------------------------------------------- IVA: scelta rapida
+// Uso promiscuo: art. 19-bis1, c. 1, lett. c) DPR 633/1972 (IVA detraibile al 40% su carburante ed energia).
+$('presetIva').onchange = () => { const v = $('presetIva').value; if (v !== '') { $('detCarb').value = v; $('detEn').value = v; } };
+['detCarb', 'detEn'].forEach(id => $(id).addEventListener('input', () => {
+  const a = $('detCarb').value.trim(), b = $('detEn').value.trim();
+  $('presetIva').value = (a === b && (a === '100' || a === '40')) ? a : '';
+}));
+
 // ---------------------------------------------------------------- mix
 const MIX = {azienda: 'mixAzienda', casa: 'mixCasa', pubblico_ac: 'mixAc', pubblico_dc: 'mixDc'};
 function mix() { const m = {}; for (const [k, id] of Object.entries(MIX)) m[k] = n($(id).value) ?? 0; return m; }
@@ -415,7 +427,7 @@ function render(r) {
     [nf(fl.pareggio_eur_kwh, 3) + ' €/kWh', 'Prezzo dell\'energia di pareggio'],
     [eur(fl.risparmio_anno), `Risparmio annuo flotta (${fl.veicoli} ${fl.veicoli === 1 ? 'veicolo' : 'veicoli'})`],
   ].map(([v, l]) => `<div class="kpi"><span class="v ${l.startsWith('Risparmio') && fl.risparmio_anno > 0 ? 'ok' : ''}">${v}</span><span class="l">${l}</span></div>`).join('');
-  $('segnalazioni').innerHTML = [...r.segnalazioni.map(s => s.messaggio), ...r.avvertenze].map(m => `<p class="avviso">${esc(m)}</p>`).join('');
+  $('segnalazioni').innerHTML = r.avvertenze.map(m => `<p class="avviso">${esc(m)}</p>`).join('');
   $('sintesi').textContent = fl.risparmio_veicolo_medio_anno !== null
     ? `Risparmio medio per veicolo: ${eur(fl.risparmio_veicolo_medio_anno)} l'anno` + (fl.risparmio_manutenzione_anno !== null ? `, di cui manutenzione ${eur(fl.risparmio_manutenzione_anno / fl.veicoli)}.` : '.')
     : '';
