@@ -320,6 +320,9 @@
   /* Costi di hardware e installazione: visibili solo con l'accesso interno */
   body:not(.y35-interno) #stage-verifica .solo-interno { display: none !important; }
   body.y35-interno #stage-verifica .solo-esterno { display: none !important; }
+  /* Report cliente: solo per il team Y35 (token dell'accesso interno) */
+  body:not(.y35-interno) .solo-team { display: none !important; }
+  body.y35-interno .solo-non-team { display: none !important; }
   .accesso-team { font-size: 12px; color: var(--text-faint); text-align: right; margin: -6px 0 10px; }
   .accesso-team a { color: var(--text-faint); cursor: pointer; text-decoration: underline; }
   .profilo-desc { font-size: 12px; color: var(--text-dim); line-height: 1.5; margin: -4px 0 10px; }
@@ -1209,6 +1212,31 @@
 </div>
 
 <!-- PROGETTO ELETTRICO: relazione tecnica + schema unifilare in PDF -->
+<div id="rcOverlay" style="display:none;position:fixed;inset:0;z-index:150;background:rgba(20,35,45,0.55);backdrop-filter:blur(6px);align-items:flex-start;justify-content:center;padding:24px 16px;overflow-y:auto;">
+  <div style="max-width:640px;width:100%;background:var(--bg-1);border:1px solid var(--border);border-radius:16px;padding:24px 22px;">
+    <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;margin-bottom:6px;">
+      <div>
+        <div style="font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--accent-b);font-weight:700;">Team Y35 · emissione</div>
+        <h2 style="font-family:var(--disp);font-size:20px;font-weight:800;color:var(--text);margin:4px 0 0;">Report cliente (PDF e Word)</h2>
+      </div>
+      <button class="ghost-btn" onclick="chiudiReportCliente()" aria-label="Chiudi">✕</button>
+    </div>
+    <p id="rc_info" style="font-size:13px;color:var(--text-dim);line-height:1.6;margin:6px 0 14px;"></p>
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px 14px;">
+      <div><label>Ragione sociale del cliente *</label><input id="rc_ragione" placeholder="es. Rossi SpA" maxlength="200"></div>
+      <div><label>Referente cliente</label><input id="rc_referente" placeholder="Nome e ruolo" maxlength="200"></div>
+      <div><label>Riferimento</label><input id="rc_rif" placeholder="Y35-CLIENTE-2026-01" maxlength="60"></div>
+      <div><label>Emesso da</label><input id="rc_emesso" placeholder="Nome di chi emette" maxlength="120"></div>
+    </div>
+    <div style="margin-top:10px;"><label>Messaggio chiave (facoltativo, sostituisce quello automatico)</label><textarea id="rc_chiave" rows="2" maxlength="1500" style="width:100%;"></textarea></div>
+    <div style="margin-top:10px;"><label>Note del team (facoltative, vanno nelle conclusioni)</label><textarea id="rc_note" rows="3" maxlength="4000" style="width:100%;"></textarea></div>
+    <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:16px;">
+      <button class="run-btn" onclick="scaricaReportCliente('pdf', this)">⬇ Scarica PDF</button>
+      <button class="ghost-btn" style="border-color:var(--accent-a);color:var(--accent-a);font-weight:600;" onclick="scaricaReportCliente('docx', this)">⬇ Scarica Word</button>
+    </div>
+    <div id="rc_esito" style="font-size:12px;color:var(--text-dim);margin-top:10px;"></div>
+  </div>
+</div>
 <div id="peOverlay" style="display:none;position:fixed;inset:0;z-index:150;background:rgba(20,35,45,0.55);backdrop-filter:blur(6px);align-items:flex-start;justify-content:center;padding:24px 16px;overflow-y:auto;">
   <div style="max-width:720px;width:100%;background:var(--bg-1);border:1px solid var(--border);border-radius:16px;padding:24px 22px;">
     <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;margin-bottom:6px;">
@@ -4794,6 +4822,7 @@ async function runFullAnalysis() {
 
   // Prepara il body per il Business Report — ora top è definito
   if (top) {
+    window.__reportFonte = 'guidato';
     window._reportLastReq = _reportLastReq = {
       gruppi: groups,
       catalogo_hardware: catalogo,
@@ -5194,7 +5223,9 @@ function renderResult(ctx) {
         <div class="final-actions">
           <button class="ghost-btn" style="border-color:var(--accent-a);color:var(--accent-a);font-weight:600;" onclick="scaricaTipico(_reportLastReq || window._reportLastReq, {}, this)">⚡ Tipico elettrico + unifilare (PDF)</button>
           <button class="ghost-btn" onclick="apriProgettoElettrico()">📐 Completa il progetto esecutivo</button>
+          <button class="ghost-btn solo-team" style="border-color:var(--accent-b);color:var(--accent-b);font-weight:600;" onclick="apriReportCliente()">📑 Report cliente (PDF e Word)</button>
           <button class="ghost-btn" onclick="window.print()">🖨️ Stampa / salva come PDF</button>
+          <a class="solo-non-team" style="font-size:12px;color:var(--text-faint);cursor:pointer;text-decoration:underline;align-self:center;" onclick="accediInterno()">Accesso team Y35</a>
           <button class="ghost-btn" onclick="goToStage(0); maxReached=0;">↺ Nuova analisi</button>
         </div>
       </div>
@@ -5541,6 +5572,74 @@ function apriProgettoElettrico(daHome) {
   document.getElementById('peOverlay').style.display = 'flex';
 }
 function chiudiProgettoElettrico() { document.getElementById('peOverlay').style.display = 'none'; }
+
+// ── Report cliente (Fleet Electrification Assessment) in PDF e Word: solo team Y35 ──
+// Usa l'analisi calibrata della chat cosi' come mostrata a schermo; il server richiede il token interno.
+function apriReportCliente() {
+  if (!isInterno()) { accediInterno(); return; }
+  const d = _rcFonte() === 'chat' ? window.__chatAnalysis : null;
+  const info = document.getElementById('rc_info');
+  const g0 = window._reportLastReq;
+  if (!d && !(g0 && g0.config)) {
+    info.innerHTML = 'Completa prima l\'analisi (dalla chat o dal percorso guidato), poi torna qui.';
+  } else if (!d) {
+    const n = (g0.gruppi || []).reduce((a, x) => a + (x.n_veicoli || 0), 0);
+    const pti = Object.entries(g0.config || {}).filter(([, q]) => q > 0).map(([t, q]) => `${q}× ${_chatEsc(t)}`).join(' + ');
+    info.innerHTML = `Analisi del percorso guidato: <b>${n} veicoli</b>, ${pti}. Il report usa la configurazione dei risultati, ` +
+      `con verifica settimanale, scenari di ricarica a casa, ondate, cavidotto e business case.`;
+  } else {
+    const g = d.gruppo || {};
+    info.innerHTML = `Analisi di <b>${_chatEsc((d.sedi || []).map(s => s.nome).join(', '))}</b>: ${g.n_veicoli || ''} veicoli, ` +
+      `${g.punti_ac || 0} AC${g.punti_dc ? ' + ' + g.punti_dc + ' DC' : ''}. Il report usa questi numeri con il template dei report Y35.`;
+  }
+  const rif = document.getElementById('rc_rif');
+  if (!rif.value) rif.placeholder = 'automatico: Y35-CLIENTE-' + new Date().getFullYear() + '-01';
+  document.getElementById('rc_esito').textContent = '';
+  document.getElementById('rcOverlay').style.display = 'flex';
+}
+// Fonte del report: l'ultima analisi fatta (chat calibrata o percorso guidato)
+function _rcFonte() {
+  if (window.__reportFonte) return window.__reportFonte;
+  return window.__chatAnalysis && (window.__chatAnalysis.sedi || []).length ? 'chat' : 'guidato';
+}
+function chiudiReportCliente() { document.getElementById('rcOverlay').style.display = 'none'; }
+
+async function scaricaReportCliente(formato, btn) {
+  const esito = document.getElementById('rc_esito');
+  const d = _rcFonte() === 'chat' ? window.__chatAnalysis : null;
+  const g0 = window._reportLastReq;
+  if (!d && !(g0 && g0.config)) { esito.textContent = 'Completa prima l\'analisi.'; return; }
+  const ragione = document.getElementById('rc_ragione').value.trim();
+  if (!ragione) { esito.textContent = 'Inserisci la ragione sociale del cliente.'; document.getElementById('rc_ragione').focus(); return; }
+  const body = {
+    ...(d ? {analisi: d} : {percorso_guidato: Object.assign({}, g0, {soluzioni: undefined})}), formato,
+    cliente: {
+      ragione_sociale: ragione,
+      referente: document.getElementById('rc_referente').value.trim(),
+      riferimento: document.getElementById('rc_rif').value.trim(),
+      emesso_da: document.getElementById('rc_emesso').value.trim(),
+      messaggio_chiave: document.getElementById('rc_chiave').value.trim(),
+      note_team: document.getElementById('rc_note').value.trim(),
+    },
+  };
+  const testo = btn.textContent;
+  btn.disabled = true; btn.textContent = '⏳ Generazione…';
+  try {
+    const r = await apiFetch('/api/v1/report-cliente', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
+    if (!r.ok) { const e = await r.json().catch(() => ({})); throw new Error(typeof e.detail === 'string' ? e.detail : ('Errore ' + r.status)); }
+    const nome = ((r.headers.get('Content-Disposition') || '').match(/filename="([^"]+)"/) || [])[1] || ('report-cliente.' + formato);
+    const url = URL.createObjectURL(await r.blob());
+    const a = document.createElement('a');
+    a.href = url; a.download = nome;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 4000);
+    esito.textContent = `✓ Emesso ${nome}` + (r.headers.get('X-Riferimento') ? ` · Rif. ${r.headers.get('X-Riferimento')}` : '');
+  } catch (e) {
+    esito.textContent = 'Report non generato: ' + (e.message || e);
+  } finally {
+    btn.disabled = false; btn.textContent = testo;
+  }
+}
 
 async function _peBody(documento) {
   const req = _peReq();
@@ -6206,6 +6305,7 @@ async function chatAnalyze() {
     const optData = await r.json();
     if (optData.detail) throw new Error(optData.detail);
     window.__chatAnalysis = optData;
+    window.__reportFonte = 'chat';
     chatShowGroupSummary(optData);
 
     // Usa i risultati come se venissero dal wizard — riusa renderResult

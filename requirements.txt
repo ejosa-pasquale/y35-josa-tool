@@ -7,3 +7,5 @@ scipy==1.17.1
 httpx
 pypdf==6.17.0
 reportlab==5.0.1
+python-docx==1.2.0
+matplotlib==3.10.7
