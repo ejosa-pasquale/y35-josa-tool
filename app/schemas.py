@@ -1302,3 +1302,24 @@ class ReportConfrontoRequest(BaseModel):
     piano: Optional[PianoMVRequest] = None
     base: Optional[BaseFirmata] = None
     misura: Optional[PeriodoMisura] = None
+
+
+# ── Report cliente (Fleet Electrification Assessment) ─────────────────────
+
+class DatiClienteReport(BaseModel):
+    ragione_sociale: str = Field(min_length=1, max_length=200)
+    referente: str = Field(default="", max_length=200)
+    data_emissione: Optional[date] = None
+    riferimento: str = Field(default="", max_length=60)
+    emesso_da: str = Field(default="", max_length=120)
+    messaggio_chiave: str = Field(default="", max_length=1500)
+    note_team: str = Field(default="", max_length=4000)
+
+
+class ReportClienteRequest(BaseModel):
+    """Analisi calibrata (risposta di /api/v1/chat/analyze) + dati del cliente.
+    In alternativa all'analisi si puo' passare il profilo: il server la ricalcola."""
+    analisi: Optional[dict] = None
+    profilo: Optional[dict] = None
+    cliente: DatiClienteReport
+    formato: Literal["pdf", "docx"] = "pdf"

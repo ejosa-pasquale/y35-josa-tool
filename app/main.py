@@ -31,6 +31,7 @@ app.add_middleware(
     allow_origins=["*"],
     allow_methods=["*"],
     allow_headers=["*"],
+    expose_headers=["Content-Disposition", "X-Riferimento"],
 )
 
 
@@ -952,6 +953,40 @@ async def chat_analyze(req: dict, _=Depends(auth.richiede_accesso_valido)):
         raise HTTPException(status_code=422, detail=str(e))
     except Exception as e:
         raise _errore_interno("analisi della chat", e)
+
+
+@app.post("/api/v1/report-cliente", tags=["report"])
+def report_cliente(req: schemas.ReportClienteRequest, x_access_token: str = Header(default="")):
+    """Report cliente (Fleet Electrification Assessment) in PDF o Word, con il template dei report Y35.
+    Solo per il team Y35: richiede il token dell'accesso interno (ACCESS_PASSWORD_INTERNA)."""
+    from fastapi.responses import Response
+    from app.report_cliente import costruisci_report, slug
+    from josa_core.report_cliente import genera_docx, genera_pdf, grafici
+
+    if not auth.token_interno(x_access_token):
+        raise HTTPException(status_code=403, detail="Il report cliente si emette solo con l'Accesso team Y35.")
+    try:
+        analisi = req.analisi
+        if not analisi:
+            if not req.profilo:
+                raise ValueError("Avvia prima l'analisi dell'infrastruttura.")
+            from app.chat_analysis import run_chat_analysis
+            analisi = run_chat_analysis(req.profilo)
+        cliente = req.cliente.model_dump()
+        cliente["data_emissione"] = cliente["data_emissione"].isoformat() if cliente["data_emissione"] else ""
+        doc = costruisci_report(analisi, cliente, grafici)
+        dati = genera_pdf(doc) if req.formato == "pdf" else genera_docx(doc)
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e))
+    except (KeyError, TypeError) as e:
+        raise _errore_interno("report cliente (analisi incompleta)", e, status=422)
+    except Exception as e:
+        raise _errore_interno("report cliente", e)
+    mime = "application/pdf" if req.formato == "pdf" else \
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+    nome = f"Y35-Fleet-Electrification-Assessment-{slug(req.cliente.ragione_sociale).title()}.{req.formato}"
+    return Response(content=dati, media_type=mime, headers={
+        "Content-Disposition": f'attachment; filename="{nome}"', "X-Riferimento": doc.meta["riferimento"]})
 
 
 @app.get("/debug", include_in_schema=False)
