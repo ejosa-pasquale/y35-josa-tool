@@ -968,10 +968,14 @@ def report_cliente(req: schemas.ReportClienteRequest, x_access_token: str = Head
     try:
         analisi = req.analisi
         if not analisi:
-            if not req.profilo:
+            if req.percorso_guidato:
+                from app.report_cliente import analisi_da_percorso_guidato
+                analisi = analisi_da_percorso_guidato(req.percorso_guidato)
+            elif req.profilo:
+                from app.chat_analysis import run_chat_analysis
+                analisi = run_chat_analysis(req.profilo)
+            else:
                 raise ValueError("Avvia prima l'analisi dell'infrastruttura.")
-            from app.chat_analysis import run_chat_analysis
-            analisi = run_chat_analysis(req.profilo)
         cliente = req.cliente.model_dump()
         cliente["data_emissione"] = cliente["data_emissione"].isoformat() if cliente["data_emissione"] else ""
         doc = costruisci_report(analisi, cliente, grafici)

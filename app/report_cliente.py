@@ -14,7 +14,9 @@ come li ha visti il team. Le uniche elaborazioni aggiuntive sono di presentazion
 """
 from __future__ import annotations
 
+import copy
 import datetime as _dt
+import math
 import re
 from typing import Optional
 
@@ -96,6 +98,32 @@ class Doc:
     def h2(self, testo):
         self.blocchi.append({"t": "h2", "testo": testo})
 
+    def cap(self, chiave: str, titolo: str) -> int:
+        """Capitolo numerato; i riferimenti {cap:chiave} nel testo si risolvono alla fine."""
+        self._cap = getattr(self, "_cap", 0) + 1
+        self._sez = 0
+        self.capitoli = getattr(self, "capitoli", {})
+        self.capitoli[chiave] = self._cap
+        self.h1(f"{self._cap}. {titolo}")
+        return self._cap
+
+    def sez(self, titolo: str):
+        self._sez += 1
+        self.h2(f"{self._cap}.{self._sez} {titolo}")
+
+    def risolvi_riferimenti(self):
+        caps = getattr(self, "capitoli", {})
+        sub = lambda t: re.sub(r"\{cap:(\w+)\}", lambda m: str(caps.get(m.group(1), "?")), t) if isinstance(t, str) else t
+        for b in self.blocchi:
+            for k in ("testo", "didascalia"):
+                if k in b:
+                    b[k] = sub(b[k])
+            if "voci" in b:
+                b["voci"] = [sub(v) for v in b["voci"]]
+            if "righe" in b:
+                b["righe"] = [[sub(c) for c in r] for r in b["righe"]]
+        self.meta = {k: sub(v) for k, v in self.meta.items()}
+
     def p(self, testo):
         self.blocchi.append({"t": "p", "testo": testo})
 
@@ -159,6 +187,426 @@ def _alimentazione_attuale(profilo: dict) -> str:
     return "benzina" if "benz" in a else "gasolio"
 
 
+# ── analisi di approfondimento (come nei report su misura) ────────────────
+# Tutte usano le funzioni del motore e della chat senza cambiarle: simulazione della giornata
+# tipo, risparmio per sede, business case. I punti per scenario e per ondata sono una stima
+# sulla giornata tipo, ancorata alla configurazione raccomandata (verificata sulle settimane).
+
+CANONE_RIFERIMENTO_EUR = 588.0   # canone medio NLT autovetture, Dataforce Q4 2025 (IVA esclusa)
+LUNGHEZZE_DORSALE_M = (50, 100)
+# Diametro esterno indicativo dei cavi unipolari FG16R16 0,6/1 kV (mm) per sezione (mm²)
+DIAMETRO_CAVO_MM = {6: 7.5, 10: 8.5, 16: 9.5, 25: 11.5, 35: 12.5, 50: 14.5, 70: 16.5, 95: 18.5, 120: 20.5,
+                    150: 22.5, 185: 25.0, 240: 28.0, 300: 31.0}
+TUBI_DN = (50, 63, 75, 90, 110, 125, 140, 160, 200)   # cavidotto corrugato doppia parete, diametro esterno
+
+
+def _cfg_ac(cfg: dict, n_ac: int) -> dict:
+    out = {k: v for k, v in cfg.items() if _is_dc(k)}
+    nome_ac = next((k for k in cfg if not _is_dc(k)), None)
+    if nome_ac:
+        out[nome_ac] = n_ac
+    return out
+
+
+def _copertura(gruppi: list, cat: list, policy: dict, cfg: dict) -> tuple:
+    r = engine.run_simulate(schemas.SimulateRequest(
+        gruppi=[schemas.FleetGroup(**g) for g in gruppi],
+        catalogo_hardware=[schemas.HardwareSpec(**h) for h in cat],
+        policy=schemas.EnginePolicy(**policy),
+        configurazione=schemas.HardwareConfig(quantita={k: v for k, v in cfg.items() if v > 0})))
+    k = r.get("kpi", {})
+    return float(k.get("copertura_reale_pct", k.get("perc", 0.0))), float(k.get("e_int", 0.0))
+
+
+def _ac_minimi(gruppi: list, cat: list, policy: dict, cfg: dict, target: float, n_max: int,
+               esito: Optional[dict] = None) -> int:
+    """Minimo numero di punti AC (DC invariati) con copertura >= target nella giornata tipo."""
+    lo, hi = 1, max(1, n_max)
+    massima = _copertura(gruppi, cat, policy, _cfg_ac(cfg, hi))[0]
+    if massima < target:
+        # limite di potenza o di finestra: altri punti non aumentano la copertura, si cerca
+        # il minimo che raggiunge (quasi) la copertura massima possibile
+        target = massima - 0.5
+        if esito is not None:
+            esito["limitato"] = True
+    while lo < hi:
+        mid = (lo + hi) // 2
+        if _copertura(gruppi, cat, policy, _cfg_ac(cfg, mid))[0] >= target:
+            hi = mid
+        else:
+            lo = mid + 1
+    return lo
+
+
+class _Stimatore:
+    """Punti AC per una variante della sede, in proporzione alla configurazione raccomandata:
+    punti = raccomandati x minimo(variante) / minimo(base), con i minimi calcolati sulla giornata tipo."""
+
+    def __init__(self, sede: dict):
+        pu = sede.get("payload_usato") or {}
+        self.cat = pu.get("catalogo_hardware") or []
+        self.policy = pu.get("policy") or {}
+        self.cfg = sede["configurazione_raccomandata"]
+        self.n_rac = _n_ac(self.cfg)
+        self.n_max = max(self.n_rac * 3, sum(int(g["n_veicoli"]) for g in pu.get("gruppi", [])), 2)
+        self.target, _ = _copertura(pu.get("gruppi", []), self.cat, self.policy, self.cfg)
+        self.target = min(99.0, self.target)
+        self.base = _ac_minimi(pu.get("gruppi", []), self.cat, self.policy, self.cfg, self.target, self.n_max)
+        self.limitato = False
+
+    def punti(self, gruppi: list, policy: Optional[dict] = None) -> int:
+        if not gruppi or not self.n_rac:
+            return 0
+        esito = {}
+        m = _ac_minimi(gruppi, self.cat, policy or self.policy, self.cfg, self.target, self.n_max, esito)
+        n_veicoli = sum(int(g["n_veicoli"]) for g in gruppi)
+        self.limitato = bool(esito.get("limitato"))
+        if self.limitato:
+            # limite di potenza: i punti non sono il vincolo, si indica il minimo che satura la potenza
+            return max(1, min(n_veicoli, m))
+        return max(1, min(n_veicoli, math.ceil(self.n_rac * m / max(1, self.base) - 1e-9)))
+
+    def copertura(self, gruppi: list, policy: Optional[dict] = None, n_ac: Optional[int] = None) -> float:
+        cfg = _cfg_ac(self.cfg, n_ac) if n_ac is not None else self.cfg
+        return _copertura(gruppi, self.cat, policy or self.policy, cfg)[0] if gruppi else 0.0
+
+    def energia(self, gruppi: list, policy: Optional[dict] = None) -> float:
+        return _copertura(gruppi, self.cat, policy or self.policy, self.cfg)[1] if gruppi else 0.0
+
+
+def _gruppi_scalati(gruppi: list, f: float) -> list:
+    out = []
+    for g in gruppi:
+        n = int(round(g["n_veicoli"] * f))
+        if n > 0:
+            cm = g.get("contemporanei_max") or g["n_veicoli"]
+            out.append(dict(g, n_veicoli=n, contemporanei_max=max(1, min(n, int(round(cm * f))))))
+    return out
+
+
+def _profilo_con_casa(profilo: dict, q: float) -> dict:
+    p = copy.deepcopy(profilo)
+    p["pct_casa"] = q
+    for s in p.get("sedi") or []:
+        if isinstance(s, dict):
+            s["pct_casa"] = q
+    return p
+
+
+def _payload_quota_chat(profilo: dict, cat0):
+    def f(q):
+        pay = profile_to_analysis_payload(_profilo_con_casa(profilo, q), cat0)
+        return pay["sedi"], pay["economia"]
+    return f
+
+
+def scenari_casa(analisi: dict, payload_quota, stimatori: dict, quote=(0, 25, 50), piano_con_wallbox: bool = True) -> list:
+    """Scenari di ricarica a casa: per ogni quota di conducenti con wallbox, energia in sede,
+    punti AC stimati, CAPEX, costo dell'energia, risparmio, rientro e VAN (stessa rampa del piano)."""
+    from app.chat_analysis import _capex_hw, _n_wallbox, _punti_nuovi, _risparmio_annuo
+    sedi = analisi["sedi"]
+    g = analisi["gruppo"]
+    bc = g["business_case"]
+    tasso = float((analisi.get("metodo") or {}).get("tasso_sconto_pct", 10)) / 100.0
+    manut = {s["nome"]: float(s["economia"].get("risparmio_manutenzione_eur_anno") or 0) for s in sedi}
+    attuali = sorted({float(s["pct_casa"]) for s in sedi})
+    quote = sorted(set(float(q) for q in quote) | (set(attuali) if len(attuali) == 1 and piano_con_wallbox else set()))
+    out = []
+    for q in quote:
+        sedi_q, ec = payload_quota(q)
+        tot = dict(quota=q, wallbox=0, energia_sede=0.0, punti_ac=0, capex=0.0, costo_energia=0.0,
+                   carburante=0.0, risparmio=0.0, per_sede=[])
+        for p in sedi_q:
+            st = stimatori.get(p["nome"])
+            if not st:
+                continue
+            cat = [schemas.HardwareSpec(**h) for h in p["catalogo_hardware"]]
+            gs = p.get("gruppi_sim") or p["gruppi"]   # percorso guidato: gruppi completi per la simulazione
+            n_ac = st.punti(gs, p["policy"])
+            tot["limitato"] = tot.get("limitato", False) or st.limitato
+            cfg = _cfg_ac(st.cfg, n_ac)
+            e = _risparmio_annuo(p, ec)
+            wb = _n_wallbox(dict(p, gruppi=gs))
+            capex_q = _capex_hw(_punti_nuovi(cfg, p), cat) + wb * ec["costo_wallbox_casa_eur"]
+            risp = e["risparmio_energia_eur_anno"] + manut.get(p["nome"], 0.0)
+            # se la potenza della sede non basta, l'energia non caricata in sede va sulla rete pubblica
+            cov = st.copertura(gs, p["policy"], n_ac)
+            e_sede = st.energia(gs, p["policy"])
+            extra_pub = 0.0
+            if 0 < cov < st.target - 1.0:
+                kwh_non_serviti = e_sede * (100.0 / cov - 1.0) * ec["giorni_lavorativi_anno"]
+                extra_pub = kwh_non_serviti * max(0.0, ec["prezzo_energia_pubblica_eur_kwh"] - ec["prezzo_energia_aziendale_eur_kwh"])
+            risp -= extra_pub
+            tot["extra_pubblica"] = tot.get("extra_pubblica", 0.0) + extra_pub
+            tot["wallbox"] += wb
+            tot["energia_sede"] += e_sede
+            tot["punti_ac"] += n_ac
+            tot["copertura_min"] = min(tot.get("copertura_min", 100.0), cov)
+            tot["capex"] += capex_q
+            tot["carburante"] += e["carburante_evitato_eur_anno"]
+            tot["costo_energia"] += e["carburante_evitato_eur_anno"] - e["risparmio_energia_eur_anno"] + extra_pub
+            tot["risparmio"] += risp
+            tot["per_sede"].append({"nome": p["nome"], "punti_ac": n_ac, "wallbox": wb})
+        tot["punti_dc"] = int(g.get("punti_dc", 0))
+        k_c = tot["capex"] / g["capex_eur"] if g.get("capex_eur") else 1.0
+        k_r = tot["risparmio"] / g["risparmio_a_regime_eur"] if g.get("risparmio_a_regime_eur") else 1.0
+        v = _variante_bc(bc, g["capex_eur"], float(g.get("adeguamento_rete_eur") or 0), g["risparmio_a_regime_eur"],
+                         tasso, k_c, k_r)
+        tot.update(v)
+        tot["attuale"] = len(attuali) == 1 and q in attuali and (piano_con_wallbox or q == 0)
+        tot["dichiarata"] = len(attuali) == 1 and q in attuali
+        out.append(tot)
+    base0 = next((s for s in out if s["quota"] == 0), None)
+    for s in out:
+        if base0 and s["wallbox"]:
+            s["risparmio_per_wallbox"] = (s["risparmio"] - base0["risparmio"]) / s["wallbox"]
+        else:
+            s["risparmio_per_wallbox"] = None
+    return out
+
+
+def premio_canone(van: Optional[float], rampa: list, n_veicoli: int, tasso: float, anni: int = 5) -> Optional[float]:
+    """Premio di canone mensile per veicolo (EV rispetto al termico) che porta il VAN a 5 anni a zero.
+    Il premio si paga per i veicoli convertiti, che crescono con la stessa rampa del risparmio."""
+    if van is None or n_veicoli <= 0:
+        return None
+    fatt = sum(12 * n_veicoli * (rampa[t] if t < len(rampa) else 1.0) / (1 + tasso) ** (t + 1) for t in range(anni))
+    return van / fatt if fatt else None
+
+
+def piano_ondate(analisi: dict, profilo: dict, stimatori: dict, extra_sedi: dict) -> list:
+    """Ondate annuali di conversione: plug-in in flotta e punti AC cumulati per sede.
+    Calendario: per sede o di flotta (scadenze_nlt_mesi / conversioni_per_anno), altrimenti la rampa del piano."""
+    from app.chat_analysis import _lista, _mesi_conversione
+    sedi = analisi["sedi"]
+    flotta = _mesi_conversione({"scadenze_nlt_mesi": _lista(profilo.get("scadenze_nlt_mesi")),
+                                "conversioni_per_anno": _lista(profilo.get("conversioni_per_anno"))})
+    rampa = (analisi["gruppo"]["business_case"].get("rampa_adozione") or [0.3, 0.9, 1.0])
+    info = []
+    for s in sedi:
+        ex = extra_sedi.get(s["nome"], {})
+        esist = int(ex.get("n_bev_esistenti", 0) or 0) + int(ex.get("n_phev_esistenti", 0) or 0)
+        n_tot = s["n_phev"] + s["n_bev"]
+        mesi = _mesi_conversione(ex) if ex else []
+        info.append((s, esist, n_tot, mesi))
+    anni = 1
+    for _, _, _, mesi in info:
+        if mesi:
+            anni = max(anni, min(5, math.ceil((max(mesi) + 1e-9) / 12)))
+    if flotta:
+        anni = max(anni, min(5, math.ceil((max(flotta) + 1e-9) / 12)))
+    if not flotta and not any(m for *_, m in info):
+        anni = max(anni, min(5, next((i + 1 for i, r in enumerate(rampa) if r >= 0.999), len(rampa))))
+    ondate = []
+    for a in range(anni):
+        fine = 12 * (a + 1)
+        riga = {"anno": a + 1, "plugin": 0, "punti_ac": 0, "per_sede": []}
+        for s, esist, n_tot, mesi in info:
+            da_conv = n_tot - esist
+            if mesi:
+                conv = sum(1 for m in mesi if m < fine)
+            elif flotta:
+                conv = round(da_conv * sum(1 for m in flotta if m < fine) / max(1, len(flotta)))
+            else:
+                conv = round(da_conv * (rampa[a] if a < len(rampa) else 1.0))
+            if a == anni - 1:
+                conv = da_conv
+            plugin = min(n_tot, esist + conv)
+            st = stimatori.get(s["nome"])
+            if plugin <= 0 or not st:
+                punti = 0
+            elif plugin >= n_tot:
+                punti = st.n_rac
+            else:
+                pu = s.get("payload_usato") or {}
+                stima = st.punti(_gruppi_scalati(pu.get("gruppi", []), plugin / n_tot))
+                punti = min(st.n_rac, plugin, max(min(2, st.n_rac), stima))
+            riga["plugin"] += plugin
+            riga["punti_ac"] += punti
+            riga["per_sede"].append({"nome": s["nome"], "plugin": plugin, "punti_ac": punti})
+        ondate.append(riga)
+    # i punti non diminuiscono da un'ondata alla successiva
+    for i in range(1, len(ondate)):
+        for j, ps in enumerate(ondate[i]["per_sede"]):
+            ps["punti_ac"] = max(ps["punti_ac"], ondate[i - 1]["per_sede"][j]["punti_ac"])
+        ondate[i]["punti_ac"] = sum(ps["punti_ac"] for ps in ondate[i]["per_sede"])
+    return ondate
+
+
+def _tubo_dn(sezione_mm2: float, paralleli: int, pe_mm2: Optional[float]) -> Optional[int]:
+    """Cavidotto interrato: riempimento <= 40% della sezione interna (CEI 11-17), con riserva
+    per una seconda linea uguale (ampliamento). Diametro interno ~ 0,85 x DN."""
+    d = DIAMETRO_CAVO_MM.get(int(sezione_mm2))
+    if not d:
+        return None
+    dpe = DIAMETRO_CAVO_MM.get(int(pe_mm2 or sezione_mm2), d)
+    area = paralleli * 4 * math.pi * d * d / 4 + math.pi * dpe * dpe / 4
+    d_int = math.sqrt(2 * area / 0.40 * 4 / math.pi)
+    return next((dn for dn in TUBI_DN if 0.85 * dn >= d_int), TUBI_DN[-1])
+
+
+def cavidotti(sedi: list) -> list:
+    """Dorsale dal quadro generale al quadro di ricarica, per sede e lunghezza (stesso calcolo
+    del progetto elettrico: Ib sul limite DLM, sezione, caduta di tensione, interruttore)."""
+    from josa_core.progetto_elettrico import dimensiona_impianto
+    out = []
+    for s in sedi:
+        pu = s.get("payload_usato") or {}
+        kw = {h["nome"]: h.get("potenza_kw") for h in pu.get("catalogo_hardware", [])}
+        pol = pu.get("policy") or {}
+        punti = [{"tipo": k, "potenza_kw": kw.get(k) or (22 if not _is_dc(k) else 30), "quantita": int(v)}
+                 for k, v in s["configurazione_raccomandata"].items() if v > 0]
+        limite = pol.get("p_shaving_kw") or pol.get("p_rete_kw")
+        for L in LUNGHEZZE_DORSALE_M:
+            try:
+                r = dimensiona_impianto({"punti": punti, "potenza_ev_kw": limite, "lunghezza_dorsale_m": L})
+            except ValueError:
+                continue
+            dz = r["zone"][0]["dorsale"]
+            pe = re.search(r"\+ 1x(\d+)", dz.get("cavo", ""))
+            out.append({"sede": s["nome"], "lunghezza_m": L, "potenza_kw": dz["potenza_kw"], "ib_a": dz["ib_a"],
+                        "in_a": dz["in_a"], "cavo": dz["cavo"], "dv_pct": dz["dv_pct"],
+                        "tubo_dn": _tubo_dn(dz["sezione_mm2"], int(dz.get("paralleli") or 1),
+                                            float(pe.group(1)) if pe else None)})
+    return out
+
+
+# ── percorso guidato (inserimento manuale) ────────────────────────────────
+
+def _tipo_gruppo(g: dict) -> str:
+    """PHEV se ha autonomia elettrica o consumo di benzina indicati, oppure batteria piccola senza DC."""
+    if g.get("autonomia_elettrica_km") or g.get("consumo_benzina_l100km"):
+        return "PHEV"
+    if not g.get("accetta_ricarica_dc", True) and float(g.get("batteria_kwh") or 99) < 30:
+        return "PHEV"
+    return "BEV"
+
+
+def _payload_guidato(gruppi: list, pct_casa: Optional[float], nome: str, policy: dict, cat: list) -> dict:
+    """Sede nel formato della chat (per _risparmio_annuo e gli scenari) dai gruppi del percorso guidato."""
+    gg = []
+    for g in gruppi:
+        g = dict(g)
+        if pct_casa is not None:
+            g["ricarica_domestica"] = pct_casa > 0
+            g["pct_veicoli_con_casa"] = pct_casa
+        gg.append(g)
+    n = {"PHEV": 0, "BEV": 0}
+    for g in gg:
+        n[_tipo_gruppo(g)] += int(g["n_veicoli"])
+    tot = max(1, sum(n.values()))
+    km_g = sum(float(g["km_per_giro"]) * float(g.get("giri_per_veicolo_giorno") or 1) * int(g["n_veicoli"]) for g in gg) / tot
+    casa = sum((float(g.get("pct_veicoli_con_casa") or 0) if g.get("ricarica_domestica") else 0.0) * int(g["n_veicoli"])
+               for g in gg) / tot
+    # _risparmio_annuo cerca i gruppi per nome: il primo PHEV e il primo BEV danno consumo e autonomia
+    per_tipo = {}
+    for g in gg:
+        per_tipo.setdefault(_tipo_gruppo(g), dict(g, gruppo=_tipo_gruppo(g)))
+    ini, fine = str(gg[0].get("finestra_inizio") or "08:00")[:5], str(gg[0].get("finestra_fine") or "17:00")[:5]
+    return {"nome": nome, "gruppi": gg, "gruppi_tipo": list(per_tipo.values()), "catalogo_hardware": cat, "policy": policy,
+            "n_phev": n["PHEV"], "n_bev": n["BEV"], "pct_casa": round(casa, 1), "km_giornalieri": km_g,
+            "km_anno_veicolo": km_g * 220, "km_per_gruppo": False, "km_giornalieri_bev": km_g, "km_giornalieri_phev": km_g,
+            "n_bev_esistenti": 0, "n_phev_esistenti": 0, "punti_ac_esistenti": 0, "punti_dc_esistenti": 0,
+            "spesa_carburante_eur_anno": None, "finestra": f"{ini}-{fine}",
+            "notte_in_sede": any(g.get("ricarica_notturna_azienda") for g in gg)}
+
+
+def _per_risparmio(p: dict) -> dict:
+    return dict(p, gruppi=p["gruppi_tipo"])
+
+
+def guidato_payload_quota(guidato: dict):
+    def f(q):
+        p0 = guidato["p"]
+        p = _payload_guidato(p0["gruppi"], q, p0["nome"], p0["policy"], p0["catalogo_hardware"])
+        return [dict(_per_risparmio(p), gruppi_sim=p["gruppi"])], guidato["economia"]
+    return f
+
+
+def analisi_da_percorso_guidato(req: dict) -> dict:
+    """Analisi nel formato della chat dai dati del percorso guidato (inserimento manuale):
+    configurazione scelta nei risultati, verifica settimanale, risparmio e business case
+    con le stesse funzioni della chat. Nessun ricalcolo del dimensionamento."""
+    from app.chat_analysis import _business_case, _capex_hw, _energia, _risparmio_annuo, _verifica, _ok
+    gruppi_d = [g for g in (req.get("gruppi") or []) if int(g.get("n_veicoli") or 0) > 0]
+    cfg = {k: int(v) for k, v in (req.get("config") or {}).items() if v and int(v) > 0}
+    if not gruppi_d or not cfg:
+        raise ValueError("Completa prima l'analisi: mancano flotta o configurazione.")
+    cat_d = req.get("catalogo_hardware") or []
+    tp = req.get("tco_params") or {}
+    gruppi = [schemas.FleetGroup(**g) for g in gruppi_d]
+    cat = [schemas.HardwareSpec(**h) for h in cat_d]
+    policy = schemas.EnginePolicy(**(req.get("policy") or {}))
+    pol_d = policy.model_dump(mode="json")
+    gruppi_j = [g.model_dump(mode="json") for g in gruppi]
+    cat_j = [h.model_dump(mode="json") for h in cat]
+    nome = (str(req.get("nome_sede") or "").strip() or "Sede")[:80]
+    econ = profile_to_analysis_payload(dict(n_bev=1, km_giornalieri=50, finestra_inizio="08:00", finestra_fine="17:00",
+                                            p_rete_kw=policy.p_rete_kw))["economia"]
+    ipotesi = []
+    for k_tp, k_ec, lab in (("c_pri_medio", "prezzo_energia_aziendale_eur_kwh", "energia in sede"),
+                            ("c_pri_medio", "prezzo_energia_domestica_eur_kwh", None),
+                            ("c_pub", "prezzo_energia_pubblica_eur_kwh", "ricarica pubblica"),
+                            ("e_l", "prezzo_carburante_eur_l", "carburante")):
+        if tp.get(k_tp) is not None:
+            econ[k_ec] = float(tp[k_tp])
+    if tp.get("km_l"):
+        econ["consumo_carburante_l100km"] = 100.0 / float(tp["km_l"])
+    if tp.get("fin_discount_rate") is not None:
+        econ["tasso_sconto_pct"] = float(tp["fin_discount_rate"]) * 100
+    if tp.get("c_mnt_die") is not None and tp.get("c_mnt_ev") is not None:
+        econ["risparmio_manutenzione_eur_anno"] = 0.0  # come nella chat: solo se indicato in € l'anno
+    energia = _energia(econ)
+    p = _payload_guidato(gruppi_j, None, nome, pol_d, cat_j)
+    sim = engine.run_simulate(schemas.SimulateRequest(gruppi=gruppi, catalogo_hardware=cat, policy=policy,
+                                                      energia=energia, configurazione=schemas.HardwareConfig(quantita=cfg)))
+    k = sim.get("kpi", {})
+    tl = sim.get("timeline_p_kw") or []
+    ver = _verifica(gruppi, cat, policy, energia, cfg, 60.0)
+    ver = dict(ver, scenari_non_superati=[sc["scenario"] for sc in ver["scenari"] if not _ok(sc)])
+    e = _risparmio_annuo(_per_risparmio(p), econ)
+    risp = float(e["risparmio_energia_eur_anno"])
+    capex = _capex_hw(cfg, cat)
+    tasso = econ["tasso_sconto_pct"] / 100.0
+    bc = _business_case(capex, 0.0, risp, tasso, None, False)
+    sede = {
+        "nome": nome, "n_phev": p["n_phev"], "n_bev": p["n_bev"], "pct_casa": p["pct_casa"],
+        "km_giornalieri": p["km_giornalieri"], "mix_dichiarato": True, "finestra": p["finestra"],
+        "notte_in_sede": p["notte_in_sede"], "configurazione_ottimizzatore": cfg, "configurazione_raccomandata": cfg,
+        "punti_esistenti": {"ac": 0, "dc": 0}, "punti_nuovi": cfg,
+        "energia_sede_kwh_giorno": round(float(k.get("e_int", 0.0)), 1),
+        "copertura_pct": round(float(k.get("copertura_reale_pct", k.get("perc", 0.0))), 1),
+        "picco_kw": round(max(tl), 1) if tl else 0.0, "verifica_settimanale": ver, "stress_wallbox_non_usata": None,
+        "capex_hardware_eur": capex, "n_wallbox_casa": 0, "capex_wallbox_casa_eur": 0.0, "adeguamento_rete_eur": 0.0,
+        "adeguamento_rete_ipotesi": False, "capex_eur": capex,
+        "economia": dict(e, risparmio_manutenzione_eur_anno=0, risparmio_a_regime_eur=round(risp)),
+        "business_case": bc, "n_plugin_gia_in_flotta": 0,
+        "payload_usato": {"gruppi": gruppi_j, "catalogo_hardware": cat_j, "policy": pol_d,
+                          "budget_max_eur": req.get("budget_max_eur")},
+    }
+    gruppo = {
+        "n_sedi": 1, "n_veicoli": p["n_phev"] + p["n_bev"], "punti_ac": _n_ac(cfg), "punti_dc": _n_dc(cfg),
+        "punti_ac_nuovi": _n_ac(cfg), "punti_dc_nuovi": _n_dc(cfg), "energia_sede_kwh_giorno": sede["energia_sede_kwh_giorno"],
+        "capex_hardware_eur": capex, "n_wallbox_casa": 0, "capex_wallbox_casa_eur": 0.0, "adeguamento_rete_eur": 0.0,
+        "capex_eur": capex, "risparmio_a_regime_eur": round(risp), "business_case": bc,
+        "tutte_verificate": bool(ver.get("superata")), "stress_wallbox_non_usata": None, "flessibilita": {},
+    }
+    ipotesi += [
+        "dati inseriti nel percorso guidato; configurazione scelta nei risultati",
+        f"giorni lavorativi: {econ['giorni_lavorativi_anno']} l'anno (ipotesi standard Y35)",
+        f"quota di ricarica pubblica: {num(econ['quota_ricarica_pubblica_pct'])}% (ipotesi standard Y35)",
+        "PHEV: 70% dei km in elettrico (ipotesi standard Y35)",
+        "tolleranza tra un veicolo e il successivo sulla stessa colonnina: 60 min (prudente)",
+        f"tasso di sconto VAN: {num(econ['tasso_sconto_pct'])}%, rampa di adozione 30/90/100%",
+        "adeguamento della rete non indicato: escluso",
+        "risparmio di manutenzione non indicato: escluso dal business case",
+    ]
+    return {"sedi": [sede], "gruppo": gruppo, "profilo_conversazionale": {}, "ipotesi": ipotesi, "tco_modelli": [],
+            "metodo": {"tolleranza_tra_veicoli_min": 60.0, "tasso_sconto_pct": econ["tasso_sconto_pct"],
+                       "quota_ricarica_pubblica_pct": econ["quota_ricarica_pubblica_pct"], "presenza_pct": econ["presenza_pct"]},
+            "_guidato": {"economia": econ, "p": p}}
+
+
 # ── costruzione del report ────────────────────────────────────────────────
 
 def costruisci_report(analisi: dict, cliente: dict, grafici=None) -> Doc:
@@ -174,12 +622,33 @@ def costruisci_report(analisi: dict, cliente: dict, grafici=None) -> Doc:
     ipotesi = list(analisi.get("ipotesi") or [])
     tco = analisi.get("tco_modelli") or []
     cat0 = (sedi[0].get("payload_usato") or {}).get("catalogo_hardware")
+    if analisi.get("_guidato"):
+        econ = analisi["_guidato"]["economia"]
+        extra_sedi = {analisi["_guidato"]["p"]["nome"]: analisi["_guidato"]["p"]}
+    else:
+        try:
+            payload = profile_to_analysis_payload(profilo, cat0)
+            econ = payload["economia"]
+            extra_sedi = {s["nome"]: s for s in payload["sedi"]}
+        except Exception:
+            econ, extra_sedi = {}, {}
+
+    # analisi di approfondimento: se una non si puo' calcolare, il report esce senza quella sezione
+    approf = {}
     try:
-        payload = profile_to_analysis_payload(profilo, cat0)
-        econ = payload["economia"]
-        extra_sedi = {s["nome"]: s for s in payload["sedi"]}
+        stimatori = {s["nome"]: _Stimatore(s) for s in sedi}
+        guidato = analisi.get("_guidato")
+        if guidato:
+            approf["casa"] = scenari_casa(analisi, guidato_payload_quota(guidato), stimatori, piano_con_wallbox=False)
+        elif econ:
+            approf["casa"] = scenari_casa(analisi, _payload_quota_chat(profilo, cat0), stimatori)
+        approf["ondate"] = piano_ondate(analisi, profilo, stimatori, extra_sedi)
+    except Exception as e:  # pragma: no cover - dati di analisi incompleti
+        approf["errore"] = str(e)
+    try:
+        approf["cavidotti"] = cavidotti(sedi)
     except Exception:
-        econ, extra_sedi = {}, {}
+        approf["cavidotti"] = []
 
     nome = (cliente.get("ragione_sociale") or "").strip() or "Cliente"
     try:
@@ -213,7 +682,7 @@ def costruisci_report(analisi: dict, cliente: dict, grafici=None) -> Doc:
         "emesso_da": (cliente.get("emesso_da") or "").strip(),
         "nota_copertina": f"Documento tecnico basato sui dati di flotta forniti da {nome} tramite il modulo di raccolta "
                           f"dati Y35. I parametri economici e tecnici non ancora comunicati sono valorizzati con le "
-                          f"ipotesi standard della metodologia Y35, elencate nel Capitolo 2.",
+                          f"ipotesi standard della metodologia Y35, elencate nel Capitolo {{cap:ipotesi}}.",
         "intestazione": f"Fleet Electrification Assessment · {nome}",
         "piede": "EV Field Service Srl · Y35 · Pag. ",
     }
@@ -243,13 +712,13 @@ def costruisci_report(analisi: dict, cliente: dict, grafici=None) -> Doc:
     d.chiave(chiave)
     d.tab("Il filo logico del report", ["Domanda", "Risposta di sintesi", "Dove"], [
         ["1. Da dove partiamo?", f"{n_veicoli} veicoli" + (f" su {len(sedi)} sedi" if multi else "") +
-         f", {n_phev} PHEV e {n_bev} BEV nel piano", "Cap. 1–2"],
+         f", {n_phev} PHEV e {n_bev} BEV nel piano", "Cap. {cap:flotta}–{cap:ipotesi}"],
         ["2. Quanta energia e potenza servono?", f"{num(e_sede)} kWh al giorno in sede; potenza gestita dal DLM "
-         f"entro {num(sum(float(s.get('picco_kw') or 0) for s in sedi))} kW", "Cap. 3–6"],
-        ["3. Quanti punti?", f"{ac} punti AC" + (f" + {dc} DC" if dc else "") + " calcolati con l'algoritmo Y35", "Cap. 6"],
-        ["4. Conviene?", f"CAPEX {eur(capex)}, risparmio {eur(risparmio)}/anno, rientro {mesi_txt(pb)}", "Cap. 7"],
-        ["5. Quanto è robusto?", "Verifica settimanale, stress test e sensibilità economica", "Cap. 10"],
-        ["6. Come si procede?", "Percorso a gate e KPI di governo", "Cap. 8, 12"],
+         f"entro {num(sum(float(s.get('picco_kw') or 0) for s in sedi))} kW", "Cap. {cap:metodo}–{cap:dim}"],
+        ["3. Quanti punti?", f"{ac} punti AC" + (f" + {dc} DC" if dc else "") + " calcolati con l'algoritmo Y35", "Cap. {cap:dim}"],
+        ["4. Conviene?", f"CAPEX {eur(capex)}, risparmio {eur(risparmio)}/anno, rientro {mesi_txt(pb)}", "Cap. {cap:econ}"],
+        ["5. Quanto è robusto?", "Verifica settimanale, stress test e sensibilità economica", "Cap. {cap:robust}"],
+        ["6. Come si procede?", "Percorso a gate e KPI di governo", "Cap. {cap:impl}, {cap:concl}"],
     ], allinea="lll", larghezze=[2.6, 5.4, 1.2])
     righe_flotta = [
         ["Veicoli nel piano", f"{n_veicoli} ({n_phev} PHEV, {n_bev} BEV)"],
@@ -268,7 +737,7 @@ def costruisci_report(analisi: dict, cliente: dict, grafici=None) -> Doc:
         f"serve la flotta nelle settimane simulate con {num(toll)} minuti di tolleranza tra un veicolo e il successivo. "
         + ("Tutte le sedi superano la verifica settimanale." if verificate else
            "Dove la verifica settimanale non è superata in tutti gli scenari, il limite è di potenza o di finestra "
-           "di sosta e altre colonnine non lo risolvono (Capitolo 10)."))
+           "di sosta e altre colonnine non lo risolvono (Capitolo {cap:robust})."))
     righe = []
     for s in sedi:
         cfg = s["configurazione_raccomandata"]
@@ -301,17 +770,17 @@ def costruisci_report(analisi: dict, cliente: dict, grafici=None) -> Doc:
     d.elenco(ipotesi[:12])
 
     # ── 1. Punto di partenza ──
-    d.h1(f"1. Punto di Partenza: la Flotta {nome}")
+    d.cap("flotta", f"Punto di Partenza: la Flotta {nome}")
     d.chiave(f"Messaggio chiave. Il piano riguarda {n_veicoli} veicoli plug-in a regime" +
              (f", distribuiti su {len(sedi)} sedi" if multi else "") +
              f": {n_phev} PHEV e {n_bev} BEV. La sosta in sede è il momento in cui l'auto si ricarica al costo più basso.")
-    d.h2("1.1 Composizione del parco")
+    d.sez("Composizione del parco")
     righe = [[s["nome"], s["n_phev"], s["n_bev"], s["n_phev"] + s["n_bev"], s.get("n_plugin_gia_in_flotta") or 0] for s in sedi]
     if multi:
         righe.append(["Totale", n_phev, n_bev, n_veicoli, sum(s.get("n_plugin_gia_in_flotta") or 0 for s in sedi)])
     d.tab("Veicoli del piano per sede e alimentazione di destinazione",
           ["Sede", "PHEV", "BEV", "Totale", "Plug-in già in flotta"], righe, totale=multi)
-    d.h2("1.2 Sedi e potenza disponibile")
+    d.sez("Sedi e potenza disponibile")
     righe = []
     for s in sedi:
         pol = (s.get("payload_usato") or {}).get("policy") or {}
@@ -321,7 +790,7 @@ def costruisci_report(analisi: dict, cliente: dict, grafici=None) -> Doc:
                       (f" + {(s.get('punti_esistenti') or {}).get('dc')} DC" if (s.get('punti_esistenti') or {}).get('dc') else "")])
     d.tab("Sedi: potenza per la ricarica, finestra di sosta e punti esistenti",
           ["Sede", "Potenza (kW)", "Finestra in sede", "Notte in sede", "Punti esistenti"], righe, allinea="lrccr")
-    d.h2("1.3 Percorrenze")
+    d.sez("Percorrenze")
     righe = []
     for s in sedi:
         ex = extra_sedi.get(s["nome"], {})
@@ -330,17 +799,17 @@ def costruisci_report(analisi: dict, cliente: dict, grafici=None) -> Doc:
     d.tab("Percorrenze medie per veicolo e spesa carburante dichiarata",
           ["Sede", "Km/giorno", "Km/anno per veicolo", "Spesa carburante annua"], righe)
     d.p(f"I km annui sono calcolati su {giorni} giorni lavorativi quando il dato annuo non è stato fornito.")
-    d.h2("1.4 Disponibilità della ricarica domestica")
+    d.sez("Disponibilità della ricarica domestica")
     righe = [[s["nome"], pct(s["pct_casa"]), s.get("n_wallbox_casa") or 0, eur(s.get("capex_wallbox_casa_eur"))] for s in sedi]
     d.tab("Conducenti con ricarica a casa e wallbox previste", ["Sede", "Conducenti con casa", "Wallbox", "CAPEX wallbox"], righe)
     d.p("La ricarica a casa riduce l'energia da servire in sede, ma non è imposta: il dimensionamento resta "
-        "prudente e lo stress test del Capitolo 10 verifica cosa succede se chi ha la wallbox ricarica comunque in sede.")
+        "prudente e lo stress test del Capitolo {cap:robust} verifica cosa succede se chi ha la wallbox ricarica comunque in sede.")
 
     # ── 2. Ipotesi ──
-    d.h1("2. Ipotesi e Dati di Partenza")
+    d.cap("ipotesi", "Ipotesi e Dati di Partenza")
     d.chiave("Messaggio chiave. Ogni ipotesi non confermata dal cliente è dichiarata, tracciata e sottoposta a prova "
              "di robustezza: il report mostra quanto il risultato dipende da ciascuna.")
-    d.h2("2.1 Prezzi dell'energia e del carburante")
+    d.sez("Prezzi dell'energia e del carburante")
     righe = []
     for k, lab, fmt in [("prezzo_energia_aziendale_eur_kwh", "Energia in sede", lambda v: f"{num(v, 2)} €/kWh"),
                         ("prezzo_energia_domestica_eur_kwh", "Energia a casa", lambda v: f"{num(v, 2)} €/kWh"),
@@ -351,7 +820,7 @@ def costruisci_report(analisi: dict, cliente: dict, grafici=None) -> Doc:
             righe.append([lab, fmt(econ[k]), "dato del cliente" if profilo.get(k) is not None else "ipotesi standard Y35"])
     if righe:
         d.tab("Prezzi usati nel calcolo", ["Voce", "Valore", "Origine"], righe, allinea="lrl", larghezze=[3, 2.4, 3.6])
-    d.h2("2.2 Uso dei veicoli e ricarica")
+    d.sez("Uso dei veicoli e ricarica")
     righe = []
     for k, lab, fmt in [("presenza_pct", "Presenza in sede nei giorni lavorativi", lambda v: pct(v)),
                         ("giorni_lavorativi_anno", "Giorni lavorativi all'anno", lambda v: num(v)),
@@ -363,12 +832,12 @@ def costruisci_report(analisi: dict, cliente: dict, grafici=None) -> Doc:
             righe.append([lab, fmt(econ[k]), "dato del cliente" if profilo.get(k) is not None else "ipotesi standard Y35"])
     if righe:
         d.tab("Parametri di uso e ricarica", ["Voce", "Valore", "Origine"], righe, allinea="lrl", larghezze=[3.6, 1.8, 3.6])
-    d.h2("2.3 Ipotesi standard Y35 usate al posto dei dati mancanti")
+    d.sez("Ipotesi standard Y35 usate al posto dei dati mancanti")
     d.elenco(ipotesi)
     d.p("Ogni ipotesi va sostituita con il dato reale in fase esecutiva: Y35 aggiorna il calcolo con gli stessi criteri.")
 
     # ── 3. Metodologia ──
-    d.h1("3. Metodologia Y35")
+    d.cap("metodo", "Metodologia Y35")
     d.chiave("Messaggio chiave. La metodologia dimensiona la potenza sull'energia da servire e sulla finestra di sosta, "
              "non sul numero di auto: è questa la leva che riduce il CAPEX senza ridurre il servizio.")
     d.tab("Fasi della metodologia", ["Fase", "Contenuto", "Output"], [
@@ -379,36 +848,36 @@ def costruisci_report(analisi: dict, cliente: dict, grafici=None) -> Doc:
         ["5. Piano economico", "CAPEX, risparmio, rampa di adozione, VAN a 5 anni", "Rientro e VAN"],
         ["6. Robustezza", "Sensibilità su risparmio, CAPEX e rete", "Intervalli di VAN e rientro"],
     ], allinea="lll", larghezze=[2.4, 4, 3])
-    d.h2("3.1 Gestione dinamica del carico (DLM)")
+    d.sez("Gestione dinamica del carico (DLM)")
     d.p("Il DLM ripartisce la potenza disponibile tra i veicoli collegati: la potenza della sede dipende dall'energia "
         "da servire e dalla finestra di sosta, non dal numero di punti. Più punti non richiedono più potenza; "
         "cambia il numero di veicoli che si possono collegare, quindi il CAPEX.")
-    d.h2("3.2 Verifica su settimane simulate")
+    d.sez("Verifica su settimane simulate")
     d.p(f"La configurazione proposta dall'ottimizzatore viene verificata su {num((sedi[0].get('verifica_settimanale') or {}).get('giorni_simulati_per_scenario') or 40)} "
         f"giorni simulati per scenario, con {num(toll)} minuti di tolleranza tra un veicolo e il successivo sulla stessa "
         "colonnina, e ridotta al minimo che mantiene il servizio. Gli scenari di prova sono: base, km +50% (giorno di "
         "picco), presenza 100%, potenza −25% e un punto AC guasto.")
 
     # ── 4. Strategia ──
-    d.h1("4. Strategia di Ricarica")
+    d.cap("strategia", "Strategia di Ricarica")
     d.chiave("Messaggio chiave. Si carica dove costa meno e dove l'auto sta ferma: prima la sede, poi, se conviene, "
              "la casa, per ultima la rete pubblica.")
     pa, pd_, pp = econ.get("prezzo_energia_aziendale_eur_kwh"), econ.get("prezzo_energia_domestica_eur_kwh"), econ.get("prezzo_energia_pubblica_eur_kwh")
-    d.h2("4.1 Massimizzare la ricarica in azienda")
+    d.sez("Massimizzare la ricarica in azienda")
     d.p(f"La ricarica in sede è la più economica" + (f" (€ {num(pa, 2)}/kWh contro € {num(pp, 2)} in pubblico)" if pa and pp else "") +
         ": la strategia serve in sede l'intera energia dei giorni di presenza, nella finestra di sosta.")
-    d.h2("4.2 Ricarica domestica")
+    d.sez("Ricarica domestica")
     d.p("La wallbox a casa si propone dove il conducente la può installare" + (f" (energia a € {num(pd_, 2)}/kWh)" if pd_ else "") +
         ": sostituisce la ricarica pubblica nei giorni fuori ufficio. È un plus da incentivare, non una condizione del piano.")
-    d.h2("4.3 Ricarica pubblica")
+    d.sez("Ricarica pubblica")
     d.p(f"Resta il canale residuo per i viaggi lunghi e i giorni fuori sede" +
         (f" (circa il {pct(econ.get('quota_ricarica_pubblica_pct'))} dell'energia)" if econ.get("quota_ricarica_pubblica_pct") is not None else "") + ".")
-    d.h2("4.4 Il ruolo dei PHEV")
+    d.sez("Il ruolo dei PHEV")
     d.p("I PHEV si ricaricano solo in corrente alternata e con potenze di bordo contenute: occupano il punto più a "
         "lungo per energia caricata, ma con la rotazione gestita dal DLM condividono gli stessi punti dei BEV.")
 
     # ── 5. Parametri ──
-    d.h1("5. Parametri e Criteri di Dimensionamento")
+    d.cap("param", "Parametri e Criteri di Dimensionamento")
     righe = []
     for s in sedi:
         pol = (s.get("payload_usato") or {}).get("policy") or {}
@@ -425,13 +894,13 @@ def costruisci_report(analisi: dict, cliente: dict, grafici=None) -> Doc:
     ])
 
     # ── 6. Dimensionamento ──
-    d.h1("6. Dimensionamento dell'Infrastruttura di Ricarica")
+    d.cap("dim", "Dimensionamento dell'Infrastruttura di Ricarica")
     d.chiave(f"Messaggio chiave. Servono {ac} punti AC" + (f" e {dc} DC" if dc else "") +
              f" per {num(e_sede)} kWh al giorno in sede. Il numero di punti è il minimo che supera la verifica sulle settimane simulate.")
     for i, s in enumerate(sedi, 1):
         cfg = s["configurazione_raccomandata"]
         ver = s.get("verifica_settimanale") or {}
-        d.h2(f"6.{i} Sede di {s['nome']}")
+        d.sez(f"Sede di {s['nome']}")
         d.p(f"{s['n_phev'] + s['n_bev']} veicoli ({s['n_phev']} PHEV, {s['n_bev']} BEV), {num(s['km_giornalieri'])} km al giorno "
             f"in media, finestra in sede {s.get('finestra') or '–'}. L'ottimizzatore propone {_cfg_txt(s.get('configurazione_ottimizzatore'))}; "
             f"la verifica settimanale porta a {_cfg_txt(cfg)}.")
@@ -460,11 +929,82 @@ def costruisci_report(analisi: dict, cliente: dict, grafici=None) -> Doc:
                   ["Scenario", "Punti", "Copertura media", "Giorni peggiori", "Veicoli non serviti (max)", "Superato"],
                   righe, allinea="lcrrrc", larghezze=[2.4, 1.3, 1.4, 1.4, 1.6, 1])
 
+    cav = approf.get("cavidotti") or []
+    if cav:
+        d.sez("Cavidotto e dorsale fino a 100 m dal quadro generale")
+        d.p("La dorsale collega il quadro generale esistente (o la cabina) al quadro della ricarica ed è dimensionata "
+            "sul limite del DLM, non sulla somma delle colonnine: con la gestione dinamica la corrente non supera mai "
+            "quel valore. Stesso calcolo del progetto elettrico Y35 (posa in tubo interrato, cavo FG16OR16, "
+            "caduta di tensione ammessa sulla dorsale 1,5%).")
+        d.tab("Dorsale e cavidotto per sede e distanza", ["Sede", "Distanza", "Potenza (kW)", "Corrente (A)", "Cavo",
+                                                          "Caduta di tensione", "Interruttore", "Tubo"],
+              [[c["sede"], f"{c['lunghezza_m']} m", num(c["potenza_kw"]), num(c["ib_a"], 1), c["cavo"].replace("FG16OR16 ", ""),
+                pct(c["dv_pct"], 2), f"{c['in_a']} A", f"DN {c['tubo_dn']}" if c.get("tubo_dn") else "–"] for c in cav],
+              allinea="lrrrlrrr", larghezze=[1.8, 1, 1.1, 1.1, 2.4, 1.1, 1.1, 1])
+        d.p("Tubo: corrugato a doppia parete con riempimento non oltre il 40% della sezione interna e riserva per una "
+            "seconda linea uguale, così l'ampliamento non richiede nuovi scavi. Valori preliminari: sezione e "
+            "protezioni definitive nel progetto esecutivo, con distanze e corrente di cortocircuito misurate.")
+
+    casa = approf.get("casa") or []
+    if casa:
+        d.cap("casa", "Ricarica Domestica: un Plus da Incentivare, non da Imporre")
+        migliore = max(casa, key=lambda x: x.get("van_eur") or -1e12)
+        d.chiave("Messaggio chiave. La quota di conducenti che ricarica a casa cambia l'energia da servire in sede e "
+                 "quindi i punti e la potenza; il piano non la impone: " +
+                 f"il VAN a 5 anni migliore si ha con il {pct(migliore['quota'])} dei conducenti a casa ({eur(migliore['van_eur'])}).")
+        d.sez("Scenari di ricarica a casa: 0%, 25% e 50% dei conducenti")
+        righe = []
+        limitati = []
+        for x in casa:
+            lim = bool(x.get("limitato"))
+            if lim:
+                limitati.append(x)
+            righe.append([pct(x["quota"]) + (" (piano)" if x.get("attuale") else (" (oggi)" if x.get("dichiarata") else "")), x["wallbox"], num(x["energia_sede"]),
+                          f"{x['punti_ac']}" + (" *" if lim else ""), pct(x.get("copertura_min"), 1), eur(x["capex"]),
+                          eur(x["costo_energia"]), eur(x["risparmio"]), mesi_txt(x["payback_mesi"]), eur(x["van_eur"])])
+        d.tab("Scenari di ricarica a casa (stessa flotta, stessi prezzi, stessa rampa del piano)",
+              ["Quota casa", "Wallbox", "kWh/g in sede", "Punti AC", "Copertura", "CAPEX",
+               "Costo energia", "Risparmio", "Rientro", "VAN 5 anni"], righe,
+              larghezze=[1.5, 1, 1.3, 0.9, 1.1, 1.3, 1.3, 1.3, 1.1, 1.3])
+        d.p(f"Oggi la flotta spende circa {eur(casa[0]['carburante'])} l'anno di carburante sul perimetro convertito. "
+            "I punti AC per scenario sono stimati sulla giornata tipo in proporzione alla configurazione raccomandata, "
+            "che resta quella verificata sulle settimane simulate.")
+        if limitati:
+            d.p("* Con questa quota di ricarica a casa la potenza disponibile in sede non basta a caricare tutti i veicoli "
+                "nella finestra di sosta (copertura indicata): servono più kW, non più punti. L'energia che non si carica in sede "
+                "è valutata a tariffa pubblica nel costo e nel risparmio dello scenario. È il motivo per cui la "
+                "ricarica a casa va incentivata, oppure la potenza della sede va aumentata.")
+        if grafici:
+            d.img(grafici.scenari_casa([pct(x["quota"]) for x in casa], [x["capex"] for x in casa],
+                                       [x["van_eur"] for x in casa]),
+                  "CAPEX e VAN a 5 anni per quota di ricarica a casa", larghezza=0.8)
+        d.sez("Quando conviene la wallbox a casa")
+        righe = [[pct(x["quota"]), x["wallbox"], eur(x["risparmio_per_wallbox"]),
+                  (num(econ.get("costo_wallbox_casa_eur", 1500) / x["risparmio_per_wallbox"], 1) + " anni")
+                  if x.get("risparmio_per_wallbox") and x["risparmio_per_wallbox"] > 0 else "non rientra"]
+                 for x in casa if x["wallbox"]]
+        if righe:
+            d.tab("Risparmio di energia per wallbox rispetto allo scenario senza casa",
+                  ["Quota casa", "Wallbox", "Risparmio €/anno per wallbox", "Rientro della wallbox"], righe)
+        d.p(f"Criterio Y35: la wallbox si propone al conducente quando fa risparmiare almeno € 500 l'anno, cioè "
+            f"rientra in circa 3 anni (costo {eur(econ.get('costo_wallbox_casa_eur', 1500))}). Con energia a casa "
+            f"a {num(econ.get('prezzo_energia_domestica_eur_kwh'), 2)} €/kWh e in sede a "
+            f"{num(econ.get('prezzo_energia_aziendale_eur_kwh'), 2)} €/kWh il vantaggio economico viene "
+            "soprattutto dai punti e dalla potenza che non servono in sede, oltre che dalla ricarica pubblica evitata "
+            "nei giorni fuori ufficio.")
+        d.sez("Politica di incentivo")
+        d.elenco([
+            "Rimborso a kWh dell'energia caricata a casa, misurata dalla wallbox (contatore MID), al prezzo concordato.",
+            "Wallbox a carico dell'azienda solo per i conducenti che superano il criterio dei € 500 l'anno.",
+            "Ricarica di scorta in sede sempre disponibile: la casa resta un plus, non una condizione del servizio.",
+            "Trattamento fiscale del rimborso secondo le risposte dell'Agenzia delle Entrate (interpelli 421/2023 e 237/2025).",
+        ])
+
     # ── 7. Piano economico ──
-    d.h1("7. Piano Economico")
+    d.cap("econ", "Piano Economico")
     d.chiave(f"Messaggio chiave. Con {eur(capex)} di hardware il piano risparmia {eur(risparmio)} l'anno a regime: "
              f"rientro in {mesi_txt(pb)} e VAN a 5 anni di {eur(van)}.")
-    d.h2("7.1 Investimento in hardware")
+    d.sez("Investimento in hardware")
     righe = [[s["nome"], eur(s["capex_hardware_eur"]), eur(s.get("capex_wallbox_casa_eur")), eur(s["capex_eur"]), eur(s.get("adeguamento_rete_eur"))] for s in sedi]
     if multi:
         righe.append(["Totale", eur(g.get("capex_hardware_eur")), eur(g.get("capex_wallbox_casa_eur")), eur(capex), eur(rete)])
@@ -473,7 +1013,7 @@ def costruisci_report(analisi: dict, cliente: dict, grafici=None) -> Doc:
     d.p("I costi unitari sono quelli del catalogo Y35 e vanno confermati con preventivi dopo il sopralluogo. "
         "L'adeguamento della rete è " + ("incluso" if rete_incl else "esposto come voce separata e non incluso") +
         " nel rientro e nel VAN principali.")
-    d.h2("7.2 Risparmio annuo")
+    d.sez("Risparmio annuo")
     righe = []
     for s in sedi:
         e = s["economia"]
@@ -486,7 +1026,7 @@ def costruisci_report(analisi: dict, cliente: dict, grafici=None) -> Doc:
     d.tab("Risparmio a regime per sede", ["Sede", "kWh/anno", "Litri evitati", "Carburante evitato", "Risparmio energia",
                                           "Manutenzione", "Risparmio totale"], righe, totale=multi,
           larghezze=[2, 1.2, 1.2, 1.5, 1.5, 1.3, 1.5])
-    d.h2("7.3 Flusso di cassa e rientro")
+    d.sez("Flusso di cassa e rientro")
     flussi = bc.get("cashflow_annuo_eur") or []
     cumul = bc.get("cashflow_cumulativo_eur") or []
     rampa = bc.get("rampa_adozione") or []
@@ -502,30 +1042,67 @@ def costruisci_report(analisi: dict, cliente: dict, grafici=None) -> Doc:
          if bc.get("da_calendario_nlt") else
          f"Rampa di adozione standard Y35: {', '.join(pct(r * 100) for r in rampa)} del risparmio a regime nei primi anni. ") +
         f"VAN calcolato al {num(tasso * 100)}% sui 5 anni.")
-    d.h2("7.4 Adeguamento della rete")
+    d.sez("Adeguamento della rete")
     d.tab("Rientro e VAN con e senza l'adeguamento della rete", ["Caso", "Rientro", "VAN a 5 anni"], [
         ["Senza adeguamento della rete", mesi_txt(senza_rete.get("payback_mesi")), eur(senza_rete.get("van_eur"))],
         [f"Con adeguamento della rete ({eur(rete)})", mesi_txt(con_rete.get("payback_mesi")), eur(con_rete.get("van_eur"))],
     ], larghezze=[4.4, 2, 2.4])
+    n_conv = int(sum(s["economia"].get("veicoli_nel_risparmio") or 0 for s in sedi)) or n_veicoli
+    canone_rif = next((float(m["canone_ice_mese_eur"]) for m in (profilo.get("modelli") or [])
+                       if isinstance(m, dict) and m.get("canone_ice_mese_eur")), None)
+    canone_txt = "canone termico indicato dal cliente" if canone_rif else "canone medio di mercato (Dataforce, 4° trim. 2025)"
+    canone_rif = canone_rif or CANONE_RIFERIMENTO_EUR
+    d.sez("Premio di canone sostenibile")
+    casi_premio = [("Piano raccomandato", van)] + [(f"Casa {pct(x['quota'])}", x["van_eur"]) for x in casa if not x.get("attuale")]
+    righe = []
+    for lab, v in casi_premio:
+        pr = premio_canone(v, rampa or [0.3, 0.9, 1.0], n_conv, tasso)
+        righe.append([lab, eur(v), eur(pr) if pr is not None else "–",
+                      pct(100 * pr / canone_rif, 1) if pr is not None else "–", pct(100 * pr / 700, 1) if pr is not None else "–"])
+    d.tab("Premio massimo di canone per veicolo elettrificato (VAN a 5 anni pari a zero)",
+          ["Scenario", "VAN a 5 anni", "Premio max €/mese", f"% di {eur(canone_rif)}", "% di € 700"], righe,
+          larghezze=[2.6, 1.6, 1.6, 1.5, 1.3])
+    d.p(f"Il premio di canone è la differenza mensile che l'azienda può pagare per un veicolo plug-in rispetto al "
+        f"termico ({n_conv} veicoli convertiti, stessa rampa del risparmio) restando a VAN zero sui 5 anni. "
+        f"Riferimento: {canone_txt}, {eur(canone_rif)} al mese IVA esclusa; € 700 per il segmento medio-alto. "
+        "Il premio non entra nel VAN del piano: serve a confrontare le offerte di noleggio.")
 
     # ── 8. Implementazione ──
-    d.h1("8. Piano di Implementazione")
+    d.cap("impl", "Piano di Implementazione")
     d.chiave("Messaggio chiave. Si predispongono subito dorsale e quadro per la potenza a regime e si installano i punti "
              "seguendo l'arrivo dei veicoli plug-in.")
-    d.h2("8.1 Calendario degli investimenti")
+    ondate = approf.get("ondate") or []
+    if ondate:
+        d.sez("Piano di conversione per ondate")
+        righe = []
+        for o in ondate:
+            dett = "; ".join(f"{x['nome']} {x['plugin']} {'veicolo' if x['plugin'] == 1 else 'veicoli'}, {x['punti_ac']} AC" for x in o["per_sede"]) if multi else ""
+            righe.append([f"Entro il mese {12 * o['anno']}", o["plugin"], o["punti_ac"]] + ([dett] if multi else []))
+        d.tab("Plug-in in flotta e punti AC cumulati per ondata", ["Ondata", "Plug-in in flotta", "Punti AC cumulati"] +
+              (["Dettaglio per sede"] if multi else []), righe,
+              allinea="lrr" + ("l" if multi else ""), larghezze=[1.8, 1.4, 1.4] + ([4.6] if multi else []))
+        d.p("I punti di ogni ondata sono il minimo che serve i veicoli già convertiti nella giornata tipo, in proporzione "
+            "alla configurazione a regime (almeno 2 per sede, mai più dei veicoli presenti); si installano qualche mese "
+            "prima delle scadenze che li richiedono. " + ("Calendario dalle scadenze dei contratti indicate." if
+                                                          bc.get("da_calendario_nlt") else
+                                                          "Senza calendario dei contratti si usa la rampa di adozione del piano."))
+        if grafici:
+            d.img(grafici.ondate([f"Mese {12 * o['anno']}" for o in ondate], [o["plugin"] for o in ondate],
+                                 [o["punti_ac"] for o in ondate]), "Crescita di veicoli plug-in e punti AC", larghezza=0.75)
+    d.sez("Calendario degli investimenti")
     if len(capex_anni) > 1:
         d.tab("Investimento per anno", ["Anno", "Investimento", "Quota del CAPEX"],
               [[f"Anno {i + 1}", eur(c), pct(100 * c / capex if capex else 0)] for i, c in enumerate(capex_anni)])
     else:
         d.p("L'investimento in hardware si concentra nel primo anno; il risparmio cresce con la rampa di adozione.")
-    d.h2("8.2 Gate decisionali")
+    d.sez("Gate decisionali")
     d.tab("Percorso a gate", ["Gate", "Decisione", "Dato che la sblocca"], [
-        ["G0 – Dati", "Confermare i dati segnati come ipotesi (Cap. 2)", "Prezzi, km, ricarica a casa, potenza disponibile"],
+        ["G0 – Dati", "Confermare i dati segnati come ipotesi (Cap. {cap:ipotesi})", "Prezzi, km, ricarica a casa, potenza disponibile"],
         ["G1 – Fase 1", "Predisporre dorsale e quadro; installare i primi punti con DLM", "Sopralluogo, preventivi, potenza al POD"],
         ["G2 – Mese 12", "Estendere i punti con i veicoli convertiti", "KPI di servizio e utilizzo dei primi 12 mesi"],
         ["G3 – Regime", "Completare i punti per la flotta a regime", "Calendario dei contratti, km reali"],
     ], allinea="lll", larghezze=[1.8, 4, 3.4])
-    d.h2("8.3 KPI di governo")
+    d.sez("KPI di governo")
     d.tab("KPI di governo (perimetro controllabile)", ["KPI", "Misura", "Soglia / obiettivo"], [
         ["Servizio in sede", "Auto pronte a fine giornata (%)", "≥ 99% nel giorno medio, ≥ 95% nel giorno di picco"],
         ["Utilizzo dei punti", "Ore-punto usate / disponibili", "Sotto l'80% nel giorno medio; oltre il 90% richiede l'ampliamento"],
@@ -535,7 +1112,7 @@ def costruisci_report(analisi: dict, cliente: dict, grafici=None) -> Doc:
     ], allinea="lll", larghezze=[2.6, 3.2, 3.4])
 
     # ── 9. ESG ──
-    d.h1("9. Impatto ESG")
+    d.cap("esg", "Impatto ESG")
     carb = _alimentazione_attuale(profilo)
     ef = EF_BENZINA_KG_L if carb == "benzina" else EF_GASOLIO_KG_L
     t_prima = litri * ef / 1000.0
@@ -544,7 +1121,7 @@ def costruisci_report(analisi: dict, cliente: dict, grafici=None) -> Doc:
     d.chiave(f"Messaggio chiave. Il piano riduce le emissioni del perimetro convertito di circa {num(t_prima - t_dopo)} tCO₂ "
              f"l'anno" + (f" (−{num(rid)}%)" if rid is not None else "") +
              "; il residuo dipende dal mix elettrico e si azzera con energia rinnovabile certificata.")
-    d.h2("9.1 Riduzione delle emissioni (Scope 1 e 2)")
+    d.sez("Riduzione delle emissioni (Scope 1 e 2)")
     d.tab("Emissioni del perimetro convertito", ["Voce", "Quantità annua", "Fattore", "tCO₂/anno"], [
         [f"Carburante evitato ({carb})", f"{num(litri)} l", f"{num(ef, 2)} kgCO₂/l", num(t_prima, 1)],
         ["Energia elettrica di ricarica", f"{num(kwh_anno)} kWh", f"{num(EF_RETE_KG_KWH, 4)} kgCO₂/kWh", num(t_dopo, 1)],
@@ -556,10 +1133,10 @@ def costruisci_report(analisi: dict, cliente: dict, grafici=None) -> Doc:
         "Metodologia allineata alla ISO 14064-2, verificabile da terza parte.")
 
     # ── 10. Robustezza ──
-    d.h1("10. Prove di Robustezza")
+    d.cap("robust", "Prove di Robustezza")
     d.chiave("Messaggio chiave. Il piano è stato messo alla prova su potenza, presenza, percorrenze, guasti e variabili "
              "economiche: le tabelle mostrano dove il risultato tiene e dove serve un margine.")
-    d.h2("10.1 Sensibilità economica")
+    d.sez("Sensibilità economica")
     varianti = [("Caso base", 1.0, 1.0), ("Risparmio −20%", 1.0, 0.8), ("Risparmio −10%", 1.0, 0.9),
                 ("Risparmio +10%", 1.0, 1.1), ("CAPEX +25%", 1.25, 1.0), ("CAPEX −25%", 0.75, 1.0),
                 ("CAPEX +25% e risparmio −20%", 1.25, 0.8)]
@@ -573,7 +1150,7 @@ def costruisci_report(analisi: dict, cliente: dict, grafici=None) -> Doc:
         d.img(grafici.sensibilita([r[0] for r in righe], [_variante_bc(bc, capex, rete, risparmio, tasso, kc, kr)["van_eur"]
                                                           for _, kc, kr in varianti]),
               "VAN a 5 anni nelle prove di sensibilità", larghezza=0.8)
-    d.h2("10.2 Prove tecniche")
+    d.sez("Prove tecniche")
     righe = []
     for s in sedi:
         for sc in (s.get("verifica_settimanale") or {}).get("scenari") or []:
@@ -583,7 +1160,7 @@ def costruisci_report(analisi: dict, cliente: dict, grafici=None) -> Doc:
     if righe:
         d.tab("Copertura negli scenari di stress tecnico", ["Sede", "Scenario", "Copertura media", "Superato"], righe, allinea="llrc")
     if stress:
-        d.h2("10.3 Stress test della ricarica domestica")
+        d.sez("Stress test della ricarica domestica")
         d.p(f"Se il {pct(stress.get('quota_wallbox_non_usata_pct'))} di chi ha la wallbox a casa ricaricasse comunque in sede, "
             f"con la configurazione raccomandata il servizio scenderebbe fino al {pct(stress.get('servizio_min_pct'), 1)}. "
             f"Per coprire anche questo caso servirebbero {stress.get('punti_ac_in_piu')} punti AC in più "
@@ -592,18 +1169,17 @@ def costruisci_report(analisi: dict, cliente: dict, grafici=None) -> Doc:
 
     # ── 11. TCO ──
     if tco:
-        d.h1("11. Confronto tra Powertrain")
+        d.cap("tco", "Confronto tra Powertrain")
         d.p("Costo mensile per veicolo (canone, energia o carburante) con le percorrenze medie della flotta.")
         d.tab("TCO mensile per modello", ["Modello", "Endotermico", "PHEV", "BEV", "Indicazione"],
               [[t.get("modello"), eur(t.get("ice_mese_eur")), eur(t.get("phev_mese_eur")), eur(t.get("bev_mese_eur")),
                 t.get("raccomandazione") or ""] for t in tco], allinea="lrrrl", larghezze=[2.2, 1.3, 1.3, 1.3, 3])
 
     # ── 12. Conclusioni ──
-    n_cap = 12 if tco else 11
-    d.h1(f"{n_cap}. Conclusioni e Raccomandazioni")
+    d.cap("concl", "Conclusioni e Raccomandazioni")
     d.chiave("Messaggio chiave. Si può partire subito con la parte comune a tutti gli scenari; le scelte che dipendono "
              "dai dati da confermare si prendono ai gate successivi.")
-    d.h2(f"{n_cap}.1 Cosa dicono i dati")
+    d.sez("Cosa dicono i dati")
     d.elenco([
         f"{n_veicoli} veicoli plug-in a regime" + (f" su {len(sedi)} sedi" if multi else "") +
         f" richiedono {num(e_sede)} kWh al giorno in sede, serviti da {ac} punti AC" + (f" e {dc} DC" if dc else "") + " con DLM.",
@@ -612,23 +1188,35 @@ def costruisci_report(analisi: dict, cliente: dict, grafici=None) -> Doc:
         (f"; con l'adeguamento della rete ({eur(rete)}) rientro in {mesi_txt(con_rete.get('payback_mesi'))}." if rete and not rete_incl else "."),
         f"Le emissioni del perimetro scendono di circa {num(t_prima - t_dopo)} tCO₂ l'anno.",
         "La verifica settimanale è superata in tutte le sedi." if verificate else
-        "La verifica settimanale segnala scenari al limite: il vincolo è la potenza o la finestra di sosta (Cap. 10).",
+        "La verifica settimanale segnala scenari al limite: il vincolo è la potenza o la finestra di sosta (Cap. {cap:robust}).",
     ])
-    d.h2(f"{n_cap}.2 Come procedere")
+    d.sez("Come procedere")
     d.p("Proponiamo di avviare la Fase 1, comune a tutti gli scenari: sopralluogo, predisposizione di dorsale e quadro "
         "per la potenza a regime e installazione dei primi punti con il sistema di gestione dei carichi. "
         "In parallelo si completano i dati segnati come ipotesi, così da aggiornare il piano al gate successivo.")
-    d.h2(f"{n_cap}.3 Condizioni e prossimi passi")
+    d.sez("Condizioni e prossimi passi")
     d.p("I costi unitari sono parametri standard e vanno sostituiti con preventivi; dorsale, opere civili e adeguamento "
         "di rete sono stimati se non indicati. Dopo la conferma dei dati, Y35 aggiorna il piano per fase e il sistema di "
         "gestione dei carichi.")
     note = (cliente.get("note_team") or "").strip()
     if note:
-        d.h2(f"{n_cap}.4 Note del team Y35")
+        d.sez("Note del team Y35")
         for par in [x.strip() for x in note.split("\n") if x.strip()]:
             d.p(par)
 
     # ── Allegato ──
+    veicoli = []
+    for s in sedi:
+        ex = extra_sedi.get(s["nome"], {})
+        for k, m in enumerate(sorted(ex.get("scadenze_nlt_mesi") or []), 1):
+            veicoli.append([s["nome"], k, num(m), f"Anno {int(m // 12) + 1}"])
+    if not veicoli and profilo.get("scadenze_nlt_mesi"):
+        for k, m in enumerate(sorted(float(x) for x in profilo["scadenze_nlt_mesi"]), 1):
+            veicoli.append(["Flotta", k, num(m), f"Anno {int(m // 12) + 1}"])
+    if veicoli:
+        d.h1("Allegato B – Piano di Conversione per Veicolo")
+        d.tab("Veicoli del piano in ordine di scadenza del contratto", ["Sede", "N.", "Mesi alla scadenza", "Ondata"],
+              veicoli[:400], allinea="lrrl")
     d.h1("Allegato A – Fonti e Riferimenti")
     d.tab("Fonti dei parametri esterni", ["Parametro", "Valore", "Fonte"], [
         ["Fattore del mix elettrico", "234,7 gCO₂/kWh (2023)", "ISPRA, Rapporti 413/2025, Tab. 1.3"],
@@ -638,7 +1226,11 @@ def costruisci_report(analisi: dict, cliente: dict, grafici=None) -> Doc:
         ["Requisiti di ricarica negli edifici", "Allegato 1, Tab. 4 e 5", "DM 28 ottobre 2025"],
         ["Impianti di ricarica", "Sezione 722", "CEI 64-8; DM 37/2008"],
         ["Metodologia di quantificazione CO₂", "Allineata alla ISO 14064-2", "Y35"],
+        ["Canone medio NLT autovetture", "€ 588,41/mese IVA esclusa (4° trim. 2025)", "Osservatorio Canoni Noleggio Dataforce"],
+        ["Rimborso della ricarica domestica", "Risposte 421/2023 e 237/2025", "Agenzia delle Entrate, interpelli"],
+        ["Cavidotti e linee interrate", "Riempimento dei tubi, posa", "CEI 11-17; CEI-UNEL 35026"],
     ], allinea="lll", larghezze=[3, 2.6, 3.6])
     d.p(f"Documento emesso dal team Y35 · Rif. {rif} · {meta['data']}" +
         (f" · Emesso da {meta['emesso_da']}" if meta["emesso_da"] else "") + ".")
+    d.risolvi_riferimenti()
     return d

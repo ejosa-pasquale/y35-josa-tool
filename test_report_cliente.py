@@ -27,7 +27,7 @@ from josa_core.report_cliente import genera_docx, genera_pdf, grafici
 PROFILO = dict(profilo="Office", finestra_inizio="08:30", finestra_fine="17:00", p_rete_kw=60,
                prezzo_energia_aziendale_eur_kwh=0.25, prezzo_carburante_eur_l=1.9,
                sedi=[dict(nome="Bologna", n_phev=6, n_bev=4, km_giornalieri=70, pct_casa=30),
-                     dict(nome="Milano", n_phev=0, n_bev=3, km_giornalieri=90, pct_casa=0, p_rete_kw=30)])
+                     dict(nome="Milano", n_phev=0, n_bev=3, km_giornalieri=90, pct_casa=30, p_rete_kw=30)])
 analisi = run_chat_analysis(PROFILO)
 g = analisi["gruppo"]
 CLIENTE = dict(ragione_sociale="Prova Srl", referente="Ufficio Flotte", data_emissione="2026-12-04",
@@ -37,15 +37,30 @@ CLIENTE = dict(ragione_sociale="Prova Srl", referente="Ufficio Flotte", data_emi
 doc = costruisci_report(analisi, CLIENTE, grafici)
 titoli = [b["testo"] for b in doc.blocchi if b["t"] == "h1"]
 for atteso in ("Executive Summary", "1. Punto di Partenza: la Flotta Prova Srl", "3. Metodologia Y35",
-               "6. Dimensionamento dell'Infrastruttura di Ricarica", "7. Piano Economico", "9. Impatto ESG",
-               "10. Prove di Robustezza", "Allegato A – Fonti e Riferimenti"):
+               "6. Dimensionamento dell'Infrastruttura di Ricarica",
+               "7. Ricarica Domestica: un Plus da Incentivare, non da Imporre", "8. Piano Economico",
+               "10. Impatto ESG", "11. Prove di Robustezza", "Allegato A – Fonti e Riferimenti"):
     assert atteso in titoli, atteso
+sezioni = [b["testo"] for b in doc.blocchi if b["t"] == "h2"]
+for atteso in ("Cavidotto e dorsale fino a 100 m dal quadro generale", "Scenari di ricarica a casa: 0%, 25% e 50% dei conducenti",
+               "Premio di canone sostenibile", "Piano di conversione per ondate"):
+    assert any(x.endswith(atteso) for x in sezioni), atteso
+assert "{cap:" not in str([b.get("testo") for b in doc.blocchi]), "riferimenti ai capitoli risolti"
 testo = " ".join(str(b.get("testo", "")) + " " + " ".join(" ".join(r) for r in b.get("righe", [])) for b in doc.blocchi)
 assert eur(g["capex_eur"]) in testo and eur(g["risparmio_a_regime_eur"]) in testo
 assert f"{g['punti_ac']} punti AC" in testo
 assert doc.meta["riferimento"] == "Y35-PROVA-2026-01"
 assert "Sopralluogo previsto a gennaio." in testo
-assert sum(1 for b in doc.blocchi if b["t"] == "img") >= 3, "profili di potenza, flusso di cassa, sensibilita'"
+assert sum(1 for b in doc.blocchi if b["t"] == "img") >= 5, "profili di potenza, scenari casa, flusso di cassa, ondate, sensibilita'"
+# scenario casa della quota del piano = numeri del piano; ultima ondata = configurazione a regime
+casa = next(b for b in doc.blocchi if b["t"] == "tab" and "Scenari di ricarica a casa" in b["didascalia"])
+assert [r[0] for r in casa["righe"]] == ["0%", "25%", "30% (piano)", "50%"], [r[0] for r in casa["righe"]]
+piano = casa["righe"][2]
+assert piano[3].rstrip(" *") == str(g["punti_ac"]) and piano[9] == eur(g["business_case"]["van_eur"]), piano
+ond = next(b for b in doc.blocchi if b["t"] == "tab" and "per ondata" in b["didascalia"])
+assert int(ond["righe"][-1][2]) == g["punti_ac"]
+cav = next(b for b in doc.blocchi if b["t"] == "tab" and "cavidotto" in b["didascalia"])
+assert len(cav["righe"]) == 4 and all(r[-1].startswith("DN ") for r in cav["righe"])
 # la sensibilita' del caso base coincide con il business case dell'analisi
 sens = next(b for b in doc.blocchi if b["t"] == "tab" and "variare di risparmio" in b["didascalia"])
 assert sens["righe"][0][4] == eur(g["business_case"]["van_eur"]), (sens["righe"][0], g["business_case"]["van_eur"])
@@ -79,4 +94,29 @@ assert 'filename="Y35-Fleet-Electrification-Assessment-Prova.docx"' in res.heade
 res = c.post("/api/v1/report-cliente", json=dict(body, analisi={"sedi": []}), headers={"X-Access-Token": tok})
 assert res.status_code == 422
 print("[endpoint] 403 senza accesso team, PDF e Word con accesso team, 422 senza analisi")
+
+# --- 4. percorso guidato: stessa struttura, configurazione scelta nei risultati ---
+guidato = {"gruppi": [dict(gruppo="Auto BEV", n_veicoli=10, consumo_kwh_km=0.18, km_per_giro=80, batteria_kwh=60,
+                           contemporanei_max=10, potenza_max_ricarica_ac_kw=11, profilo="Office", giri_per_veicolo_giorno=1,
+                           finestra_inizio="08:00", finestra_fine="17:00", tempo_disponibile_min=540),
+                      dict(gruppo="Ibride", n_veicoli=6, consumo_kwh_km=0.17, km_per_giro=50, batteria_kwh=17,
+                           contemporanei_max=6, potenza_max_ricarica_ac_kw=6.6, autonomia_elettrica_km=60,
+                           accetta_ricarica_dc=False, profilo="Office", giri_per_veicolo_giorno=1, finestra_inizio="08:00", finestra_fine="17:00",
+                           tempo_disponibile_min=540)],
+           "catalogo_hardware": [dict(nome="Colonnina AC trifase", potenza_kw=22, costo_acquisto_eur=1500,
+                                      costo_installazione_eur=1000, costo_manutenzione_eur_anno=0)],
+           "policy": {"p_rete_kw": 80, "p_shaving_kw": 80}, "config": {"Colonnina AC trifase": 6},
+           "tco_params": {"c_pri_medio": 0.25, "c_pub": 0.65, "km_l": 14, "e_l": 1.85, "fin_discount_rate": 0.08},
+           "nome_sede": "Sede di prova"}
+from app.report_cliente import analisi_da_percorso_guidato
+ag = analisi_da_percorso_guidato(guidato)
+assert ag["sedi"][0]["configurazione_raccomandata"] == {"Colonnina AC trifase": 6}
+assert ag["gruppo"]["capex_eur"] == 15000 and ag["sedi"][0]["n_phev"] == 6 and ag["sedi"][0]["n_bev"] == 10
+dg = costruisci_report(jsonable_encoder(ag), CLIENTE, grafici)
+assert any(b["t"] == "h1" and b["testo"].endswith("Ricarica Domestica: un Plus da Incentivare, non da Imporre") for b in dg.blocchi)
+res = c.post("/api/v1/report-cliente", json={"percorso_guidato": guidato, "cliente": CLIENTE, "formato": "docx"},
+             headers={"X-Access-Token": tok})
+assert res.status_code == 200 and "wordprocessingml" in res.headers["content-type"], res.text[:300]
+print(f"[percorso guidato] 6 AC scelti nei risultati, CAPEX {eur(ag['gruppo']['capex_eur'])}, "
+      f"rientro {ag['gruppo']['business_case']['payback_mesi']} mesi: report Word emesso")
 print("OK report cliente")

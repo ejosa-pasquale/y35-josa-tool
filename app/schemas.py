@@ -1318,8 +1318,10 @@ class DatiClienteReport(BaseModel):
 
 class ReportClienteRequest(BaseModel):
     """Analisi calibrata (risposta di /api/v1/chat/analyze) + dati del cliente.
-    In alternativa all'analisi si puo' passare il profilo: il server la ricalcola."""
+    In alternativa: il profilo della chat (il server ricalcola l'analisi) oppure i dati del
+    percorso guidato (configurazione scelta nei risultati)."""
     analisi: Optional[dict] = None
     profilo: Optional[dict] = None
+    percorso_guidato: Optional[dict] = None   # dati dei risultati del percorso guidato (gruppi, catalogo, policy, config)
     cliente: DatiClienteReport
     formato: Literal["pdf", "docx"] = "pdf"

@@ -81,3 +81,28 @@ def sensibilita(etichette: list, van: list) -> bytes:
     ax.xaxis.set_major_formatter(_eur_k)
     ax.grid(axis="x", color="#E3EAED", lw=0.6)
     return _png(fig)
+
+
+def scenari_casa(etichette: list, capex: list, van: list) -> bytes:
+    import numpy as np
+    x = np.arange(len(etichette))
+    fig, ax = plt.subplots(figsize=(6.4, 2.8))
+    ax.bar(x - 0.18, capex, width=0.36, color=BLU, label="CAPEX hardware")
+    ax.bar(x + 0.18, van, width=0.36, color=[VERDE if v >= 0 else ROSSO for v in van], label="VAN a 5 anni")
+    ax.set_xticks(x)
+    ax.set_xticklabels([f"Casa {e}" for e in etichette])
+    ax.axhline(0, color=GRIGIO, lw=0.8)
+    ax.yaxis.set_major_formatter(_eur_k)
+    ax.grid(axis="y", color="#E3EAED", lw=0.6)
+    ax.legend(frameon=False, fontsize=8)
+    return _png(fig)
+
+
+def ondate(etichette: list, plugin: list, punti: list) -> bytes:
+    fig, ax = plt.subplots(figsize=(6.4, 2.6))
+    ax.step(etichette, plugin, where="post", color=VERDE, lw=2, marker="o", label="Veicoli plug-in in flotta")
+    ax.step(etichette, punti, where="post", color=BLU, lw=2, marker="s", label="Punti AC installati")
+    ax.set_ylim(0, max(plugin + punti + [1]) * 1.2)
+    ax.grid(axis="y", color="#E3EAED", lw=0.6)
+    ax.legend(frameon=False, fontsize=8, loc="upper left")
+    return _png(fig)

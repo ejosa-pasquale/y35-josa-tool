@@ -4822,6 +4822,7 @@ async function runFullAnalysis() {
 
   // Prepara il body per il Business Report — ora top è definito
   if (top) {
+    window.__reportFonte = 'guidato';
     window._reportLastReq = _reportLastReq = {
       gruppi: groups,
       catalogo_hardware: catalogo,
@@ -5576,11 +5577,16 @@ function chiudiProgettoElettrico() { document.getElementById('peOverlay').style.
 // Usa l'analisi calibrata della chat cosi' come mostrata a schermo; il server richiede il token interno.
 function apriReportCliente() {
   if (!isInterno()) { accediInterno(); return; }
-  const d = window.__chatAnalysis;
+  const d = _rcFonte() === 'chat' ? window.__chatAnalysis : null;
   const info = document.getElementById('rc_info');
-  if (!d || !(d.sedi || []).length) {
-    info.innerHTML = 'Il report si genera dall\'analisi calibrata della chat (sedi, verifica settimanale e business case). ' +
-      'Avvia l\'analisi dalla chat e poi torna qui.';
+  const g0 = window._reportLastReq;
+  if (!d && !(g0 && g0.config)) {
+    info.innerHTML = 'Completa prima l\'analisi (dalla chat o dal percorso guidato), poi torna qui.';
+  } else if (!d) {
+    const n = (g0.gruppi || []).reduce((a, x) => a + (x.n_veicoli || 0), 0);
+    const pti = Object.entries(g0.config || {}).filter(([, q]) => q > 0).map(([t, q]) => `${q}× ${_chatEsc(t)}`).join(' + ');
+    info.innerHTML = `Analisi del percorso guidato: <b>${n} veicoli</b>, ${pti}. Il report usa la configurazione dei risultati, ` +
+      `con verifica settimanale, scenari di ricarica a casa, ondate, cavidotto e business case.`;
   } else {
     const g = d.gruppo || {};
     info.innerHTML = `Analisi di <b>${_chatEsc((d.sedi || []).map(s => s.nome).join(', '))}</b>: ${g.n_veicoli || ''} veicoli, ` +
@@ -5591,16 +5597,22 @@ function apriReportCliente() {
   document.getElementById('rc_esito').textContent = '';
   document.getElementById('rcOverlay').style.display = 'flex';
 }
+// Fonte del report: l'ultima analisi fatta (chat calibrata o percorso guidato)
+function _rcFonte() {
+  if (window.__reportFonte) return window.__reportFonte;
+  return window.__chatAnalysis && (window.__chatAnalysis.sedi || []).length ? 'chat' : 'guidato';
+}
 function chiudiReportCliente() { document.getElementById('rcOverlay').style.display = 'none'; }
 
 async function scaricaReportCliente(formato, btn) {
   const esito = document.getElementById('rc_esito');
-  const d = window.__chatAnalysis;
-  if (!d || !(d.sedi || []).length) { esito.textContent = 'Avvia prima l\'analisi dalla chat.'; return; }
+  const d = _rcFonte() === 'chat' ? window.__chatAnalysis : null;
+  const g0 = window._reportLastReq;
+  if (!d && !(g0 && g0.config)) { esito.textContent = 'Completa prima l\'analisi.'; return; }
   const ragione = document.getElementById('rc_ragione').value.trim();
   if (!ragione) { esito.textContent = 'Inserisci la ragione sociale del cliente.'; document.getElementById('rc_ragione').focus(); return; }
   const body = {
-    analisi: d, formato,
+    ...(d ? {analisi: d} : {percorso_guidato: Object.assign({}, g0, {soluzioni: undefined})}), formato,
     cliente: {
       ragione_sociale: ragione,
       referente: document.getElementById('rc_referente').value.trim(),
@@ -6293,6 +6305,7 @@ async function chatAnalyze() {
     const optData = await r.json();
     if (optData.detail) throw new Error(optData.detail);
     window.__chatAnalysis = optData;
+    window.__reportFonte = 'chat';
     chatShowGroupSummary(optData);
 
     // Usa i risultati come se venissero dal wizard — riusa renderResult
