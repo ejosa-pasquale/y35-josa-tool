@@ -35,6 +35,25 @@ app.add_middleware(
 )
 
 
+from app.lead import router as lead_router
+from josa_core.lead import eventi as lead_eventi
+
+app.include_router(lead_router)
+
+
+@app.middleware("http")
+async def segnali_uso_tool(request, call_next):
+    """Registra quale funzione usa un'azienda (solo il dominio dell'email, mai la persona)."""
+    risposta = await call_next(request)
+    dominio = request.headers.get("x-y35-dominio", "")
+    if dominio and request.method == "POST" and risposta.status_code < 400:
+        try:
+            lead_eventi.registra_percorso(dominio, request.url.path)
+        except Exception:
+            pass
+    return risposta
+
+
 import logging
 
 log = logging.getLogger("y35")
@@ -136,7 +155,12 @@ async def accesso_email(req: dict, _=Depends(auth.limite_registrazione)):
     """Registra email e restituisce token valido 3 mesi. Notifica info@evfieldservice.it."""
     email = req.get("email", "").strip()
     fonte = req.get("fonte", "chat")
-    return await auth.registra_email(email, fonte)
+    risposta = await auth.registra_email(email, fonte)
+    dominio = lead_eventi.dominio_da_email(risposta["email"])
+    if dominio:
+        lead_eventi.registra(dominio, "accesso")
+    risposta["dominio"] = dominio
+    return risposta
 
 
 @app.post("/api/v1/access/verify", tags=["meta"])

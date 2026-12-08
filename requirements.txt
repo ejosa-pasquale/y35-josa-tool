@@ -9,3 +9,5 @@ pypdf==6.17.0
 reportlab==5.0.1
 python-docx==1.2.0
 matplotlib==3.10.7
+anthropic==2.18.0
+openpyxl==3.1.5

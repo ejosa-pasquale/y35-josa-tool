@@ -1205,6 +1205,7 @@
       onkeydown="if(event.key==='Enter') submitEmailGate();">
     <button class="cta-btn" style="width:100%;margin-bottom:12px;" onclick="submitEmailGate()" id="emailGateBtn">Continua →</button>
     <div id="emailGateMsg" style="font-size:12px;color:var(--bad);min-height:16px;margin-bottom:8px;"></div>
+    <p style="font-size:11px;color:var(--text-faint);line-height:1.5;margin:0 0 10px;">Per capire quali funzioni servono alle aziende registriamo il dominio dell'email (es. azienda.it) e gli strumenti usati, mai la persona.</p>
     <p style="font-size:12px;color:var(--text-faint);margin-top:4px;">
       Hai già la password? <a href="#" onclick="showPasswordGate('');return false;" style="color:var(--accent-a);">Accedi con password →</a>
     </p>
@@ -1453,6 +1454,7 @@
       <h1 class="home-headline">Elettrificare la flotta è una scelta di libertà sostenibile. <span class="home-headline-accent">Farla bene è una questione di numeri.</span></h1>
       <p class="home-sub">Colonnine, potenza, CAPEX e ritorno dell'investimento,<br class="home-br"> calcolati sui consumi reali della tua sede.</p>
       <a class="home-benchmark" href="/benchmark" id="homeBenchmark"><span class="home-benchmark-ok" aria-hidden="true">✓</span><span>Testato su <b id="homeBenchmarkN">48</b> casi reali</span><span aria-hidden="true">→</span></a>
+      <a class="home-benchmark solo-team" href="/lead" style="margin-left:8px;"><span aria-hidden="true">🔎</span><span>Trova aziende (team Y35)</span><span aria-hidden="true">→</span></a>
     </div>
 
     <!-- CTA principale -->
@@ -2583,6 +2585,8 @@ function clearAccessToken() { localStorage.removeItem('y35AccessToken'); }
 async function apiFetch(path, opts) {
   opts = opts || {};
   opts.headers = Object.assign({}, opts.headers, { 'X-Access-Token': getAccessToken() });
+  const dominio = localStorage.getItem('y35_dominio') || '';
+  if (dominio) opts.headers['X-Y35-Dominio'] = dominio;
   const r = await fetch(apiBase() + path, opts);
   if (r.status === 401 && path !== '/api/v1/access/verify' && path !== '/api/v1/access/email') {
     clearAccessToken();
@@ -2678,6 +2682,7 @@ async function submitEmailGate() {
     const data = await r.json();
     if (!r.ok) throw new Error(data.detail || 'Errore');
     setAccessToken(data.token);
+    try { localStorage.setItem('y35_dominio', data.dominio || ''); } catch (e) {}
     hideAccessGate();
     if (_pendingAction) { const fn = _pendingAction; _pendingAction = null; fn(); }
   } catch(e) {
