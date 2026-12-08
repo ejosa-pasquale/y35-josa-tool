@@ -473,7 +473,7 @@ document.getElementById('f').addEventListener('submit', async ev => {
       sede: await sede(),
       v2g: v2g(),
     };
-    const r = await fetch('/api/v1/diagnosi', {method: 'POST', headers: {'Content-Type': 'application/json', 'X-Access-Token': tok()}, body: JSON.stringify(corpo)});
+    const r = await fetch('/api/v1/diagnosi', {method: 'POST', headers: {'Content-Type': 'application/json', 'X-Access-Token': tok(), 'X-Y35-Dominio': (localStorage.getItem('y35_dominio') || '')}, body: JSON.stringify(corpo)});
     const dati = await r.json().catch(() => ({}));
     if (r.status === 401) throw new Error('Accesso scaduto: entra dalla pagina principale del tool e torna qui.');
     if (!r.ok) throw new Error(typeof dati.detail === 'string' ? dati.detail : 'Controlla i dati inseriti: alcuni valori non sono validi.');

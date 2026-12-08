@@ -312,7 +312,7 @@ const CANALI = {azienda: 'Ricarica in azienda', casa: 'Ricarica a casa', pubblic
 const dataIt = s => s && /^\d{4}-\d{2}-\d{2}/.test(s) ? s.slice(8, 10) + '/' + s.slice(5, 7) + '/' + s.slice(0, 4) : (s || '');
 
 async function api(path, body, binary) {
-  const r = await fetch(path, {method: 'POST', headers: {'Content-Type': 'application/json', 'X-Access-Token': tok()}, body: JSON.stringify(body)});
+  const r = await fetch(path, {method: 'POST', headers: {'Content-Type': 'application/json', 'X-Access-Token': tok(), 'X-Y35-Dominio': (localStorage.getItem('y35_dominio') || '')}, body: JSON.stringify(body)});
   if (r.status === 401) throw new Error('Accesso scaduto: entra dalla pagina principale del tool e torna qui.');
   if (!r.ok) {
     const d = await r.json().catch(() => ({}));
