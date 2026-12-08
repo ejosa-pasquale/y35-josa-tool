@@ -1,13 +1,9 @@
 """Ricerca lead: punteggio, segnali dal tool, API riservata al team, ricerca simulata."""
 import io
-import os
 from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
-
-os.environ.setdefault("ACCESS_TOKEN_SECRET", "test-segreto")
-os.environ["ACCESS_PASSWORD_INTERNA"] = "team-test"
 
 from app import auth  # noqa: E402
 from app.main import app  # noqa: E402
@@ -19,6 +15,7 @@ client = TestClient(app)
 @pytest.fixture(autouse=True)
 def pulisci(monkeypatch):
     monkeypatch.delenv("LEAD_EVENTI_FILE", raising=False)
+    monkeypatch.setenv("ACCESS_PASSWORD_INTERNA", "team-test")
     eventi._azzera()
     ricerca._cache.clear()
     auth._richieste.clear()
