@@ -132,7 +132,7 @@ class _FintoClaude:
     def __init__(self, risposte):
         self.risposte = list(risposte)
         self.chiamate = []
-        self.beta = SimpleNamespace(messages=SimpleNamespace(create=self._create))
+        self.messages = SimpleNamespace(create=self._create)
 
     def _create(self, **kw):
         self.chiamate.append(kw)
@@ -162,7 +162,7 @@ def test_scheda_con_pause_turn_e_strumento(monkeypatch):
 
 def test_errore_di_rete_non_blocca(monkeypatch):
     class Rotto:
-        beta = SimpleNamespace(messages=SimpleNamespace(create=lambda **kw: (_ for _ in ()).throw(ConnectionError())))
+        messages = (SimpleNamespace(create=lambda **kw: (_ for _ in ()).throw(ConnectionError())))
     monkeypatch.setattr(ricerca, "_client", Rotto())
     s = ricerca.scheda_azienda("Azienda X")
     assert s["trovata"] is False and "errore" in s
@@ -202,3 +202,40 @@ def test_scoperta_esclude_clienti(monkeypatch):
     trovate = ricerca.trova_aziende("Lombardia", "", 5, ["Beko"])
     assert [a["nome"] for a in trovate] == ["KFI"]
     assert "Beko" in finto.chiamate[0]["messages"][0]["content"]
+
+
+def test_esegui_ripassa_contenitore_e_legge_scheda(monkeypatch):
+    from types import SimpleNamespace as NS
+    from josa_core.lead import ricerca
+    chiamate = []
+    risposte = [
+        NS(content=[NS(type="server_tool_use", name="web_search")], stop_reason="pause_turn",
+           container=NS(id="cont_1")),
+        NS(content=[NS(type="tool_use", name="salva_scheda", input={"trovata": True, "segnali": []})],
+           stop_reason="tool_use", container=None),
+    ]
+
+    class Finto:
+        def create(self, **kw):
+            chiamate.append(kw)
+            return risposte[len(chiamate) - 1]
+
+    monkeypatch.setattr(ricerca, "_cliente", lambda: NS(messages=Finto()))
+    dati = ricerca._esegui("sys", "req", ricerca.STRUMENTO_SCHEDA)
+    assert dati == {"trovata": True, "segnali": []}
+    assert "container" not in chiamate[0] and chiamate[1]["container"] == "cont_1"
+    for kw in chiamate:
+        assert "fallbacks" not in kw and "betas" not in kw
+        assert all("strict" not in t for t in kw["tools"])
+
+
+def test_errore_api_leggibile():
+    import anthropic
+    import httpx
+    from josa_core.lead.ricerca import descrivi_errore
+    req = httpx.Request("POST", "https://api.anthropic.com/v1/messages")
+    e = anthropic.BadRequestError("x", response=httpx.Response(400, request=req),
+                                  body={"type": "error", "error": {"type": "invalid_request_error",
+                                                                   "message": "tools.0: bad field"}})
+    testo = descrivi_errore(e)
+    assert "BadRequestError 400" in testo and "tools.0: bad field" in testo

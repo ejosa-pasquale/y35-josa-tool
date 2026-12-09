@@ -47,7 +47,6 @@ _NULL_INT = {"type": ["integer", "null"]}
 STRUMENTO_SCHEDA = {
     "name": "salva_scheda",
     "description": "Salva la scheda dell'azienda con i segnali trovati. Chiamalo una sola volta, alla fine della ricerca.",
-    "strict": True,
     "input_schema": {
         "type": "object", "additionalProperties": False,
         "required": ["trovata", "ragione_sociale", "sito_web", "comune_sede", "regione", "settore",
@@ -82,7 +81,6 @@ STRUMENTO_SCHEDA = {
 STRUMENTO_CANDIDATE = {
     "name": "salva_candidate",
     "description": "Salva l'elenco delle aziende trovate. Chiamalo una sola volta, alla fine.",
-    "strict": True,
     "input_schema": {
         "type": "object", "additionalProperties": False, "required": ["aziende"],
         "properties": {"aziende": {"type": "array", "items": {
@@ -144,17 +142,22 @@ def _esegui(sistema: str, richiesta: str, strumento: dict) -> Optional[dict]:
     """Conversazione con ricerca web finche' Claude chiama lo strumento finale.
     Restituisce l'input dello strumento, o None."""
     messaggi = [{"role": "user", "content": richiesta}]
+    contenitore = None
     for _ in range(MAX_CONTINUAZIONI):
-        risposta = _cliente().beta.messages.create(
+        parametri = dict(
             model=MODELLO,
             max_tokens=16000,
-            betas=["server-side-fallback-2026-07-01"],
-            fallbacks="default",
             output_config={"effort": EFFORT},
             system=sistema,
             tools=STRUMENTI_WEB + [strumento],
             messages=messaggi,
         )
+        if contenitore:
+            # La ricerca web con filtro dinamico usa un contenitore: va ripassato
+            # nelle continuazioni, altrimenti la richiesta viene rifiutata.
+            parametri["container"] = contenitore
+        risposta = _cliente().messages.create(**parametri)
+        contenitore = getattr(getattr(risposta, "container", None), "id", None) or contenitore
         for blocco in risposta.content:
             if blocco.type == "tool_use" and blocco.name == strumento["name"]:
                 dati = blocco.input
@@ -174,6 +177,21 @@ def _esegui(sistema: str, richiesta: str, strumento: dict) -> Optional[dict]:
         messaggi.append({"role": "assistant", "content": risposta.content})
         messaggi.append({"role": "user", "content": f"Ora chiama {strumento['name']} con quello che hai trovato."})
     return None
+
+
+def descrivi_errore(e: Exception) -> str:
+    """Messaggio leggibile per il team, con il motivo dato dall'API (senza dati sensibili)."""
+    motivo = ""
+    corpo = getattr(e, "body", None)
+    if isinstance(corpo, dict):
+        err = corpo.get("error") if isinstance(corpo.get("error"), dict) else corpo
+        motivo = str(err.get("message") or "")
+    if not motivo:
+        motivo = str(getattr(e, "message", "") or e)
+    motivo = re.sub(r"sk-ant-[A-Za-z0-9_\-]+", "***", motivo)
+    stato = getattr(e, "status_code", None)
+    testa = f"{type(e).__name__}" + (f" {stato}" if stato else "")
+    return f"Ricerca non riuscita ({testa}): {_testo(motivo, 300)}" if motivo else f"Ricerca non riuscita ({testa})"
 
 
 def _testo(v, n: int) -> str:
@@ -241,7 +259,7 @@ def scheda_azienda(nome: str, comune: str = "", usa_cache: bool = True) -> dict:
     except Exception as e:  # rete, chiave, limiti
         log.exception("[LEAD] ricerca fallita per %s", nome)
         scheda = normalizza_scheda(None, nome)
-        scheda["errore"] = f"Ricerca non riuscita ({type(e).__name__})"
+        scheda["errore"] = descrivi_errore(e)
         return scheda
     scheda = normalizza_scheda(dati, nome)
     if dati is None:
@@ -299,7 +317,7 @@ def avvia(funzione: Callable[[dict], None]) -> str:
             stato["stato"] = "completata"
         except Exception as e:
             log.exception("[LEAD] ricerca %s fallita", rid)
-            stato["stato"], stato["errore"] = "errore", f"Ricerca non riuscita ({type(e).__name__})"
+            stato["stato"], stato["errore"] = "errore", descrivi_errore(e)
         stato["fase"] = "Fatto"
 
     threading.Thread(target=corri, daemon=True).start()
