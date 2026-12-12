@@ -1272,11 +1272,12 @@ def _carbon_assumptions(carbon_in) -> "carbon.CarbonAssumptions":
     return carbon.CarbonAssumptions(**data)
 
 
-def _carbon_from_kpi(kpi: dict, gruppi, fuel_in, carbon_in, timeline_p_kw=None) -> dict:
+def _carbon_from_kpi(kpi: dict, gruppi, fuel_in, carbon_in, timeline_p_kw=None, proponente=None) -> dict:
     """Quantificazione ex-ante completa a partire dai KPI di una simulazione."""
     groups = carbon.activities_from_groups(gruppi, fuel_in.diesel_km_l)
     energy = carbon.energy_from_kpi(kpi, timeline_p_kw)
-    return carbon.quantify(groups, energy, _carbon_assumptions(carbon_in), tipo="ex_ante")
+    prop = proponente.model_dump() if proponente is not None else None
+    return carbon.quantify(groups, energy, _carbon_assumptions(carbon_in), tipo="ex_ante", proponente=prop)
 
 
 def _carbon_summary(res: dict) -> dict:
@@ -1339,7 +1340,10 @@ def _attach_carbon(kpi: dict, gruppi, fuel_in, carbon_in, timeline_p_kw=None, p_
 
 def run_carbon_quantify(req: "schemas.CarbonQuantifyRequest") -> dict:
     sim = run_simulate(req)
-    res = _carbon_from_kpi(sim["kpi"], req.gruppi, req.fuel, req.carbon, sim.get("timeline_p_kw"))
+    res = _carbon_from_kpi(sim["kpi"], req.gruppi, req.fuel, req.carbon, sim.get("timeline_p_kw"),
+                           getattr(req, "proponente", None))
+    if getattr(req, "proponente", None) is not None:
+        res["proponente"] = req.proponente.model_dump()
     res["simulazione"] = {
         "config": sim["config"],
         "copertura_pct": sim["copertura_pct"],
@@ -1387,7 +1391,7 @@ def run_carbon_quick(req: "schemas.CarbonQuickRequest") -> dict:
     # Baseline della flotta intera (tutti i veicoli a combustione) per la quota sul totale
     fe_id = "gasolio_combustione" if a.baseline_combustibile == "diesel" else "benzina_combustione"
     fe = next(f["valore"] for f in res["fattori_usati"] if f["id"] == fe_id)
-    fossil = 1.0 - a.quota_biocarburante_pct / 100.0
+    fossil = 1.0 - float(res["quota_biocarburante_usata_pct"].get(a.baseline_combustibile, 0.0)) / 100.0
     be_flotta = req.n_veicoli * req.km_anno_veicolo / kml * fe * fossil / 1000.0
     if a.includi_well_to_tank:
         fe_wtt = carbon.load_default_library().with_overrides(a.fattori_override).get(
@@ -1414,7 +1418,17 @@ def run_carbon_quick(req: "schemas.CarbonQuickRequest") -> dict:
 def run_carbon_ex_post(req: "schemas.CarbonExPostRequest") -> dict:
     from josa_core.carbon.monitoring import quantify_ex_post
     periodi = [p.model_dump() for p in req.periodi]
-    return quantify_ex_post(req.gruppi, req.fuel.diesel_km_l, periodi, _carbon_assumptions(req.carbon))
+    prop = req.proponente.model_dump() if req.proponente is not None else None
+    out = quantify_ex_post(req.gruppi, req.fuel.diesel_km_l, periodi, _carbon_assumptions(req.carbon),
+                           baseline_storica=req.baseline_storica, proponente=prop)
+    if prop is not None:
+        out["proponente"] = prop
+    return out
+
+
+def run_carbon_baseline_import(req: "schemas.CarbonBaselineImportRequest") -> dict:
+    from josa_core.carbon.monitoring import import_fuel_card_csv
+    return import_fuel_card_csv(req.csv_text, req.assegnazione_targhe, req.data_inizio_progetto)
 
 
 def run_carbon_sessions_import(req: "schemas.CarbonSessionsImportRequest") -> dict:

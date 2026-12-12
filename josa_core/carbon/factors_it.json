@@ -1,7 +1,7 @@
 {
   "libreria": "Fattori di emissione Italia",
-  "versione": "2026.10-2",
-  "data_caricamento": "2026-10-11",
+  "versione": "2026.12-1",
+  "data_caricamento": "2026-12-12",
   "note": "Ogni valore riporta fonte, anno e stato. Aggiornare caricando una nuova versione del file o passando 'fattori_override' nella richiesta: l'override viene tracciato nel pacchetto evidenze.",
   "fattori": [
     {
@@ -75,6 +75,134 @@
       "fonte": "DESNZ 2025 GHG Conversion Factors, methodology paper, Tabella 5: benzina 100% minerale 18,3 kgCO2e/GJ (PCI), da Exergia et al. 2015; PCI 43,128 GJ/t (tabella MASE 2022-2024) x 0,745 kg/L",
       "url": "https://assets.publishing.service.gov.uk/media/6846b0870392ed9b784c0187/2025-GHG-CF-methodology-paper.pdf",
       "note": "Usato solo se includi_well_to_tank=true."
+    },
+    {
+      "id": "elettricita_it_consumi_2023_co2e",
+      "categoria": "elettricita_location_co2e",
+      "valore": null,
+      "unita": "kgCO2e/kWh",
+      "gas": "CO2e",
+      "anno": 2023,
+      "stato": "da_compilare",
+      "fonte": "Da compilare. ISPRA (Rapporti 413/2025) pubblica per i consumi elettrici solo il fattore di CO2 (Tab. 1.3); i fattori in CO2eq (Tab. 1.5) riguardano la sola produzione termoelettrica di elettricita' e calore, non i consumi. Inserire il valore quando ISPRA pubblica il fattore dei consumi in CO2eq, oppure passarlo con fattori_override indicandone la fonte.",
+      "url": "https://www.isprambiente.gov.it/files2025/pubblicazioni/rapporti/r413-2025_def.pdf",
+      "note": "Finche' il valore e' null il calcolo usa il fattore di sola CO2 (elettricita_gas='co2') con la motivazione quantitativa di trascurabilita' nel confine SSR."
+    },
+    {
+      "id": "quota_ch4_n2o_termoelettrico_2023",
+      "categoria": "riferimento_trascurabilita",
+      "valore": 0.0068,
+      "unita": "frazione dei GHG",
+      "gas": "CH4+N2O",
+      "anno": 2023,
+      "stato": "definitivo",
+      "fonte": "ISPRA, Rapporti 413/2025, Tabella 1.5 'Fattori di emissione di gas serra nel settore termoelettrico per la generazione di elettricita' e calore' (g CO2eq/kWh), 2023: CO2 251,27; CH4 0,65; N2O 1,08; GHG 253,00. (0,65+1,08)/253,00 = 0,68%",
+      "url": "https://www.isprambiente.gov.it/files2025/pubblicazioni/rapporti/r413-2025_def.pdf",
+      "note": "Non e' un fattore di emissione: serve solo a motivare quantitativamente l'esclusione di CH4 e N2O dal fattore elettrico (il testo ISPRA indica 0,4%-0,7% del totale GHG del settore elettrico)."
+    },
+    {
+      "id": "quota_bio_gasolio_it_2024",
+      "categoria": "quota_bio_gasolio",
+      "valore": null,
+      "unita": "% (energia)",
+      "gas": "",
+      "anno": 2024,
+      "stato": "da_compilare",
+      "fonte": "Da compilare con il dato ufficiale nazionale della quota di biocarburante (FAME/HVO) nel gasolio per autotrazione immesso in consumo nell'anno (es. GSE, monitoraggio dell'obbligo di immissione in consumo dei biocarburanti; ISPRA, National Inventory Report, trasporto stradale) oppure con la quota dichiarata dal fornitore.",
+      "url": "",
+      "note": "Finche' e' null la quota usata e' 0% (baseline leggermente sovrastimata) e il risultato e' marcato 'non idoneo alla verifica'. Non inserire stime."
     }
-  ]
+  ],
+  "incertezze": {
+    "nota": "Incertezze relative espresse come semi-ampiezza dell'intervallo di confidenza al 95% (%), combinate in quadratura (IPCC 2006, Vol. 1, cap. 3, Approach 1). Sono valori di default configurabili: ogni voce riporta la fonte o la motivazione. Il verificatore puo' chiederne la modifica.",
+    "fonti_dati": {
+      "contatore_mid": {
+        "valore_pct": 1.0,
+        "stato": "normativo",
+        "motivazione": "Contatore di energia attiva conforme MID, classe B (EN 50470-3): errore massimo ammesso +/-1% nelle condizioni di riferimento."
+      },
+      "export_cpms": {
+        "valore_pct": 2.0,
+        "stato": "ipotesi_motivata",
+        "motivazione": "kWh da export sessioni CPMS (OCPP): misura del contatore interno della colonnina (tipicamente classe A, +/-2%); sessioni perse o non chiuse coperte dai controlli QA/QC."
+      },
+      "rimborsi_casa_stimati": {
+        "valore_pct": 20.0,
+        "stato": "ipotesi_motivata",
+        "motivazione": "kWh domestici stimati dai rimborsi (km x consumo standard o forfait) senza misura: ipotesi prudenziale, da sostituire con la misura della wallbox quando disponibile."
+      },
+      "wallbox_con_misura": {
+        "valore_pct": 2.0,
+        "stato": "ipotesi_motivata",
+        "motivazione": "kWh domestici letti dalla wallbox con contatore integrato (classe A tipica, +/-2%)."
+      },
+      "fatture_cpo": {
+        "valore_pct": 2.0,
+        "stato": "ipotesi_motivata",
+        "motivazione": "kWh fatturati dai CPO, misurati dal contatore della colonnina pubblica (classe A tipica, +/-2%)."
+      },
+      "telematica": {
+        "valore_pct": 2.0,
+        "stato": "ipotesi_motivata",
+        "motivazione": "Km da telematica di bordo o GPS: errore tipico di pochi punti percentuali su base mensile."
+      },
+      "odometro": {
+        "valore_pct": 4.0,
+        "stato": "ipotesi_motivata",
+        "motivazione": "Km da letture odometro: ordine di grandezza della tolleranza degli strumenti di bordo, piu' errori di trascrizione."
+      },
+      "fuel_card": {
+        "valore_pct": 0.5,
+        "stato": "normativo",
+        "motivazione": "Litri da fuel card: erogatori di carburante soggetti a MID, classe di accuratezza 0,5 (OIML R117)."
+      },
+      "km_dichiarati": {
+        "valore_pct": 10.0,
+        "stato": "ipotesi_motivata",
+        "motivazione": "Ex-ante: km per gruppo dichiarati dal cliente (giorno tipo): ipotesi prudenziale."
+      },
+      "simulazione": {
+        "valore_pct": 10.0,
+        "stato": "ipotesi_motivata",
+        "motivazione": "Ex-ante: kWh per fonte dalla simulazione del giorno tipo (consumi e ripartizione deposito/casa/pubblica): ipotesi prudenziale."
+      },
+      "parametro": {
+        "valore_pct": 15.0,
+        "stato": "ipotesi_motivata",
+        "motivazione": "Consumo della baseline (km/L) da parametro dichiarato o di catalogo, non misurato: ipotesi prudenziale sullo scostamento tra consumo dichiarato e reale."
+      },
+      "sostituto_wltp": {
+        "valore_pct": 15.0,
+        "stato": "ipotesi_motivata",
+        "motivazione": "Consumo WLTP del sostituto a combustione: stesso scostamento dichiarato/reale del parametro."
+      },
+      "storico_fuel_card": {
+        "valore_pct": 4.0,
+        "stato": "ipotesi_motivata",
+        "motivazione": "km/L storici misurati: litri da fuel card (0,5%) e km da odometro (4%) combinati in quadratura."
+      }
+    },
+    "fattori": {
+      "gasolio_combustione": {
+        "valore_pct": 2.0,
+        "stato": "ipotesi_motivata",
+        "motivazione": "IPCC 2006, Vol. 2, Tab. 3.2.1: fattore di default del gasolio 74.100 kg/TJ con intervallo 72.600-74.800 (circa -2%/+1%); il fattore nazionale deriva da dati sperimentali."
+      },
+      "benzina_combustione": {
+        "valore_pct": 5.0,
+        "stato": "ipotesi_motivata",
+        "motivazione": "IPCC 2006, Vol. 2, Tab. 3.2.1: fattore di default della benzina 69.300 kg/TJ con intervallo 67.500-73.000 (circa -3%/+5%)."
+      },
+      "elettricita_location": {
+        "valore_pct": 5.0,
+        "stato": "ipotesi_motivata",
+        "motivazione": "Fattore nazionale medio annuo ISPRA: incertezza del dato statistico e omissione di CH4/N2O (0,68% secondo ISPRA Tab. 1.5). La variabilita' tra anni si gestisce scegliendo l'anno del fattore."
+      },
+      "elettricita_market": {
+        "valore_pct": 5.0,
+        "stato": "ipotesi_motivata",
+        "motivazione": "Residual mix AIB: stessa incertezza del fattore nazionale."
+      }
+    }
+  }
 }

@@ -44,6 +44,28 @@ class FactorLibrary:
         defin = [f for f in cands if f.get("stato_originale", f.get("stato")) == "definitivo"]
         return max(defin or cands, key=lambda f: int(f["anno"]))
 
+    def electricity_location_co2e(self, anno: int) -> Optional[dict]:
+        """Voce del fattore elettrico in CO2e (CO2+CH4+N2O) per l'anno, se presente in libreria
+        (anche con valore null, stato 'da_compilare')."""
+        sel = [f for f in self.by_category("elettricita_location_co2e") if int(f["anno"]) == int(anno)]
+        return sel[0] if sel else None
+
+    def quota_bio_gasolio(self, anno: Optional[int] = None) -> Optional[dict]:
+        """Voce di libreria della quota biogenica nazionale del gasolio: l'anno indicato,
+        altrimenti la piu' recente. None se la libreria non ne ha."""
+        cands = self.by_category("quota_bio_gasolio")
+        if not cands:
+            return None
+        if anno is not None:
+            sel = [f for f in cands if int(f["anno"]) == int(anno)]
+            if sel:
+                return sel[0]
+        return max(cands, key=lambda f: int(f["anno"]))
+
+    def incertezze(self) -> dict:
+        """Sezione 'incertezze' della libreria (fonti dati e fattori)."""
+        return copy.deepcopy(self.meta.get("incertezze") or {"fonti_dati": {}, "fattori": {}})
+
     def with_overrides(self, overrides: Optional[dict]) -> "FactorLibrary":
         """Copia della libreria con valori sostituiti dall'utente. Ogni override
         resta tracciato (stato='override_utente', valore originale in nota)."""

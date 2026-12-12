@@ -33,7 +33,13 @@ be = 1000 * 365 / 10 * FE_DIESEL / 1000
 pe = 200 * 365 * FE_EL / 1000
 assert close(r["baseline_tco2e"], be), (r["baseline_tco2e"], be)
 assert close(r["progetto_tco2e"], pe), (r["progetto_tco2e"], pe)
-assert close(r["riduzione_netta_tco2e_anno"], be - pe), r["riduzione_netta_tco2e_anno"]
+# v1.1.0: la riduzione netta e' scontata dell'incertezza calcolata (default); la lorda resta BE - PE
+assert close(r["riduzione_lorda_tco2e"], be - pe), r["riduzione_lorda_tco2e"]
+sc = r["incertezza"]["sconto_applicato_pct"]
+assert 0 < sc < 50 and r["incertezza"]["metodo"] == "calcolata", r["incertezza"]
+assert close(r["riduzione_netta_tco2e_anno"], (be - pe) * (1 - sc / 100), tol=2e-3), r["riduzione_netta_tco2e_anno"]
+r0 = carbon.quantify(groups, energy, carbon.CarbonAssumptions(incertezza_metodo="manuale", incertezza_pct=0))
+assert close(r0["riduzione_netta_tco2e_anno"], be - pe)
 assert sum(x["tco2e"] for x in r["breakdown"] if x["scenario"] == "progetto") - pe < 1e-3
 print(f"[mano] BE {be:.3f} t | PE {pe:.3f} t | ER {be - pe:.3f} t/anno | {r['riduzione_pct']}%")
 
@@ -61,8 +67,8 @@ a = {x.gruppo: x for x in carbon.activities_from_groups([pool, pend], 10.0)}
 assert close(a["Pool"].km, 400.0) and close(a["Pend"].km, 140.0)
 
 # --- 5. Conservativita': incertezza e WTT non gonfiano la riduzione ---
-r_unc = carbon.quantify(groups, energy, carbon.CarbonAssumptions(incertezza_pct=10))
-assert r_unc["riduzione_netta_tco2e_anno"] < r["riduzione_netta_tco2e_anno"]
+r_unc = carbon.quantify(groups, energy, carbon.CarbonAssumptions(incertezza_metodo="manuale", incertezza_pct=10))
+assert r_unc["riduzione_netta_tco2e_anno"] < r0["riduzione_netta_tco2e_anno"]
 assert close(r_unc["riduzione_netta_tco2e_anno"], r["riduzione_lorda_tco2e"] * 0.9)
 r_bio = carbon.quantify(groups, energy, carbon.CarbonAssumptions(quota_biocarburante_pct=7))
 assert r_bio["riduzione_netta_tco2e_anno"] < r["riduzione_netta_tco2e_anno"]
@@ -104,7 +110,7 @@ v = r_ets["valore_economico"]
 assert v["eur_per_anno"][0] == 0 and v["eur_per_anno"][1] == 0
 assert close(v["eur_per_anno"][2], round(be * 45, 0), tol=1)
 r_ombra = carbon.quantify(groups, energy, carbon.CarbonAssumptions(prezzo_carbonio_modalita="ombra", prezzo_carbonio_eur_t=100))
-assert close(r_ombra["valore_economico"]["eur_anno"], round((be - pe) * 100, 0), tol=1)
+assert close(r_ombra["valore_economico"]["eur_anno"], round(r_ombra["riduzione_netta_tco2e_anno"] * 100, 0), tol=1)
 assert r["valore_economico"]["eur_anno"] == 0
 
 # --- 9. Integrazione con la simulazione: KPI co2 = riduzione netta ---
@@ -148,8 +154,10 @@ ep = engine.run_carbon_ex_post(schemas.CarbonExPostRequest(
     ]))
 be_gen = 100000 / 10 * FE_DIESEL / 1000
 pe_gen = 21500 * FE_EL / 1000
-assert close(ep["periodi"][0]["riduzione_netta_tco2e"], be_gen - pe_gen)
-assert close(ep["totale"]["riduzione_netta_tco2e"], sum(p["riduzione_netta_tco2e"] for p in ep["periodi"]), tol=2e-3)
+assert close(ep["periodi"][0]["riduzione_lorda_tco2e"], be_gen - pe_gen)
+assert close(ep["totale"]["riduzione_lorda_tco2e"], sum(p["riduzione_lorda_tco2e"] for p in ep["periodi"]), tol=2e-3)
+# lo sconto di incertezza si calcola sul totale: la netta totale non e' la somma delle nette dei periodi
+assert ep["totale"]["riduzione_netta_tco2e"] < ep["totale"]["riduzione_lorda_tco2e"]
 assert ep["totale"]["giorni_periodo"] == 59
 assert not [c for c in ep["controlli_qualita"] if c["livello"] == "errore"], ep["controlli_qualita"]
 bad = engine.run_carbon_ex_post(schemas.CarbonExPostRequest(
@@ -208,10 +216,11 @@ be_ev = 30 * 25000 / 10.0 * FE_DIESEL / 1000.0
 pe_ev = 30 * 25000 * 0.22 * FE_EL / 1000.0
 assert close(qr["baseline_tco2e"], be_ev, 0.01), qr["baseline_tco2e"]
 assert close(qr["progetto_tco2e"], pe_ev, 0.01), qr["progetto_tco2e"]
-assert close(qr["riduzione_netta_tco2e_anno"], be_ev - pe_ev, 0.01)
+assert close(qr["riduzione_lorda_tco2e"], be_ev - pe_ev, 0.01)
+assert qr["riduzione_netta_tco2e_anno"] < qr["riduzione_lorda_tco2e"]
 sr = qr["stima_rapida"]
 assert close(sr["baseline_flotta_tco2e_anno"], 50 * 25000 / 10.0 * FE_DIESEL / 1000.0, 0.01)
-assert close(sr["riduzione_pct_flotta"], (be_ev - pe_ev) / sr["baseline_flotta_tco2e_anno"] * 100, 0.1)
+assert close(sr["riduzione_pct_flotta"], qr["riduzione_netta_tco2e_anno"] / sr["baseline_flotta_tco2e_anno"] * 100, 0.1)
 assert sr["ricarica_pubblica_pct"] == 30.0
 # Location-based senza FV: la % in azienda non cambia la CO2; con FV in sito si'
 q0 = engine.run_carbon_quick(schemas.CarbonQuickRequest(n_veicoli=50, elettrificazione_pct=60, ricarica_aziendale_pct=10,
@@ -234,13 +243,260 @@ assert close(qe["valore_economico"]["eur_anno"], round(be_ev * 45), 1.0), qe["va
 assert qe["dicitura"] == carbon.DICITURA_METODOLOGIA
 print("[quick] stima rapida dalla home ok")
 
-# --- 14. Dicitura: mai "certificato/certificazione ISO 14064" nel prodotto ---
+# --- 14. Dicitura: solo le due formule ammesse, mai "certificato ISO", "certificazione ISO 14064",
+#         "verificato da terza parte" (codice, UI e documenti generati) ---
+FORMULE = (carbon.DICITURA_METODOLOGIA, carbon.DICITURA_ASSEVERAZIONE)
 pattern = re.compile(r"certific\w*[^\n]{0,40}14064|14064[^\n]{0,40}certific\w*", re.IGNORECASE)
+vietate = re.compile("|".join(re.escape(f) for f in carbon.FORMULE_VIETATE), re.IGNORECASE)
+definizione = ROOT / "josa_core" / "carbon" / "methodology.py"
 for folder in ("app", "josa_core", "frontend"):
     for f in (ROOT / folder).rglob("*"):
-        if f.suffix in (".py", ".html", ".js", ".json", ".md") and f.is_file():
-            hit = pattern.search(f.read_text(encoding="utf-8", errors="ignore"))
+        if f.suffix in (".py", ".html", ".js", ".json", ".md") and f.is_file() and f != definizione:
+            testo = f.read_text(encoding="utf-8", errors="ignore")
+            hit = pattern.search(testo) or vietate.search(testo)
             assert not hit, f"Dicitura non ammessa in {f}: '{hit.group(0)}'"
 assert "certific" not in carbon.DICITURA_METODOLOGIA.lower()
+assert "certific" not in carbon.DICITURA_ASSEVERAZIONE.lower()
 
-print("OK: Carbon Accounting — quantificazione, ex-post, import sessioni, evidenze e dicitura verificati.")
+
+def verifica_dicitura_documento(testo: str, nome: str):
+    """Nei documenti 'ISO 14064' compare solo dentro le due formule ammesse."""
+    t = re.sub(r"\s+", " ", testo)
+    assert not vietate.search(t), f"{nome}: formula vietata '{vietate.search(t).group(0)}'"
+    assert not pattern.search(t), f"{nome}: dicitura non ammessa"
+    resto = t
+    for fm in FORMULE:
+        resto = re.sub(re.escape(fm), "", resto, flags=re.IGNORECASE)
+    assert "14064" not in resto, f"{nome}: riferimento alla ISO 14064 fuori dalle formule ammesse: " \
+                                 f"'{resto[max(0, resto.find('14064') - 80):resto.find('14064') + 40]}'"
+
+
+# --- 15. Versione metodologia 1.1.0 ---
+assert carbon.METODOLOGIA_VERSIONE == "1.1.0"
+assert r["versione_metodologia"] == "1.1.0"
+assert "1.1.0" in (ROOT / "docs" / "carbon_methodology.md").read_text(encoding="utf-8")
+
+# --- 16. Baseline tra alternative ---
+from josa_core.carbon.quantify import AVVISO_SOSTITUTO
+g_alt = [carbon.GroupActivity(gruppo="Van", n_veicoli=10, km=1000.0, baseline_km_l=10.0, baseline_sostituto_km_l=12.5)]
+ra_cons = carbon.quantify(g_alt, energy, carbon.CarbonAssumptions(incertezza_metodo="manuale"))
+ra_att = carbon.quantify(g_alt, energy, carbon.CarbonAssumptions(incertezza_metodo="manuale", baseline_metodo="veicolo_attuale"))
+ra_sos = carbon.quantify(g_alt, energy, carbon.CarbonAssumptions(incertezza_metodo="manuale", baseline_metodo="sostituto_combustione"))
+# piu_conservativa: il sostituto consuma meno (12,5 km/L) -> baseline piu' bassa
+assert close(ra_cons["baseline_tco2e"], 1000 * 365 / 12.5 * FE_DIESEL / 1000)
+assert close(ra_att["baseline_tco2e"], be) and close(ra_sos["baseline_tco2e"], ra_cons["baseline_tco2e"])
+ba = ra_cons["baseline_alternative"]
+assert ba["metodo"] == "piu_conservativa" and ba["per_gruppo"][0]["scelta"] == "sostituto_combustione"
+alt = {x["alternativa"]: x["tco2e"] for x in ba["alternative_considerate"]}
+assert close(alt["veicolo_attuale"], be) and close(alt["sostituto_combustione"], ra_cons["baseline_tco2e"])
+assert ba["motivazione"]
+# sostituto meno efficiente: con piu_conservativa resta il veicolo attuale
+g_alt2 = [carbon.GroupActivity(gruppo="Van", n_veicoli=10, km=1000.0, baseline_km_l=10.0, baseline_sostituto_km_l=8.0)]
+assert close(carbon.quantify(g_alt2, energy, carbon.CarbonAssumptions())["baseline_tco2e"], be)
+# dopo la fine del contratto si usa sempre il sostituto (anche se meno efficiente): meta' anno 2026
+g_alt3 = [carbon.GroupActivity(gruppo="Van", n_veicoli=10, km=1000.0, baseline_km_l=10.0, baseline_sostituto_km_l=8.0,
+                               data_fine_contratto=date(2026, 7, 1))]
+r3 = carbon.quantify(g_alt3, energy, carbon.CarbonAssumptions(anno_inizio=2026))
+f_post = (date(2026, 12, 31) - date(2026, 7, 1)).days / 365
+atteso3 = 1000 * 365 * ((1 - f_post) / 10 + f_post / 8) * FE_DIESEL / 1000
+assert close(r3["baseline_tco2e"], atteso3), (r3["baseline_tco2e"], atteso3)
+# senza sostituto: avvertenza
+assert any(AVVISO_SOSTITUTO.lower() in w.lower() for w in r["avvertenze"])
+assert not any(AVVISO_SOSTITUTO.lower() in w.lower() for w in ra_cons["avvertenze"])
+# il gruppo flotta accetta i nuovi campi e li passa al calcolo
+fg_alt = schemas.FleetGroup(gruppo="V", profilo="Last-mile", n_veicoli=2, km_per_giro=50, giri_per_veicolo_giorno=1,
+                            baseline_sostituto_km_l=15, data_fine_contratto="2027-03-31")
+ga = carbon.activities_from_groups([fg_alt], 10.0)[0]
+assert ga.baseline_sostituto_km_l == 15 and ga.data_fine_contratto == date(2027, 3, 31)
+
+# --- 17. Baseline storica da fuel card ---
+from josa_core.carbon.monitoring import import_fuel_card_csv
+csv_fc = """targa;data;litri;odometro
+AA111AA;2025-01-05;40;10000
+AA111AA;2025-02-10;45;10600
+AA111AA;2025-06-20;50;11200
+AA111AA;2025-12-20;-3;11300
+BB222BB;2025-01-10;30;5000
+BB222BB;2025-12-30;60;5900
+CC333CC;2025-03-01;40;100
+"""
+fc = import_fuel_card_csv(csv_fc, {"AA111AA": "Last Mile", "BB222BB": "Last Mile"}, date(2026, 1, 1))
+pg = fc["per_gruppo"]["Last Mile"]
+# pieno-pieno: AA 1200 km / 95 L; BB 900 km / 60 L
+assert close(pg["km_l_misurato"], (1200 + 900) / (95 + 60)), pg
+assert pg["n_rifornimenti"] == 5 and pg["periodo_da"] == "2025-01-05" and pg["periodo_a"] == "2025-12-30"
+msgs = " | ".join(c["messaggio"] for c in fc["controlli_qualita"])
+assert "Litri negativi" in msgs and "CC333CC" in msgs and "giorni" in msgs, msgs
+fc_bad = import_fuel_card_csv("gruppo,data,litri,km\nX,2025-01-01,10,400\nX,2025-01-20,10,400\n")
+assert fc_bad["per_gruppo"]["X"]["km_l"] is None and fc_bad["esito_qa"] == "errori"
+# ex-post con baseline storica: la fonte nel breakdown e' storico_fuel_card e la qualita' resta idonea
+periodo_ok = schemas.CarbonMonitoringPeriod(periodo_da=date(2026, 1, 1), periodo_a=date(2026, 1, 31),
+                                           kwh_deposito=20000, kwh_pubblica=1500, km_per_gruppo={"Last Mile": 100000},
+                                           fonte_dati="contatore MID e telematica")
+ep_st = engine.run_carbon_ex_post(schemas.CarbonExPostRequest(
+    gruppi=gruppi, periodi=[periodo_ok], baseline_storica=fc["per_gruppo"],
+    carbon={"quota_biocarburante_pct": 7}))
+tot = ep_st["totale"]
+assert all(b.get("fonte_km_l") == "storico_fuel_card" for b in tot["breakdown"] if b["voce"].startswith("Combustione"))
+assert close(tot["per_gruppo"][0]["baseline_km_l"], pg["km_l"])
+assert tot["qualita_dati"] == carbon.QUALITA_IDONEA, tot["qualita_dati_motivi"]
+assert tot["fonti_dati"]["km"] == "telematica" and tot["fonti_dati"]["kwh_deposito"] == "contatore_mid"
+# senza baseline storica: parametro, avvertenza e non idoneo
+ep_par = engine.run_carbon_ex_post(schemas.CarbonExPostRequest(gruppi=gruppi, periodi=[periodo_ok], carbon={"quota_biocarburante_pct": 7}))
+assert ep_par["totale"]["qualita_dati"] == carbon.QUALITA_NON_IDONEA
+assert any("Baseline da parametro" in w for w in ep_par["totale"]["avvertenze"])
+assert all(b.get("fonte_km_l") == "parametro" for b in ep_par["totale"]["breakdown"] if b["voce"].startswith("Combustione"))
+
+# --- 18. Quota biogenica dalla libreria ---
+voce_bio = lib.quota_bio_gasolio()
+assert voce_bio is not None and voce_bio["valore"] is None and voce_bio["stato"] == "da_compilare"
+assert r["qualita_dati"] == carbon.QUALITA_NON_IDONEA and r["quota_biocarburante_usata_pct"]["diesel"] == 0
+assert any("Quota biogenica" in w for w in r["avvertenze"])
+# con la voce compilata (override tracciato) la quota entra nel calcolo e la qualita' torna idonea
+r_lib = carbon.quantify(groups, energy, carbon.CarbonAssumptions(
+    fattori_override={voce_bio["id"]: {"valore": 7.0, "fonte": "test"}}))
+assert close(r_lib["baseline_tco2e"], be * 0.93) and r_lib["qualita_dati"] == carbon.QUALITA_IDONEA
+assert close(r_bio["baseline_tco2e"], be * 0.93)
+
+# --- 19. Incertezza calcolata (IPCC Approach 1) ---
+import math
+inc = r["incertezza"]
+tab = lib.incertezze()
+u_kml = tab["fonti_dati"]["parametro"]["valore_pct"] / 100
+u_fe = tab["fattori"]["gasolio_combustione"]["valore_pct"] / 100
+assert close(inc["baseline_tco2e"], be * math.sqrt(u_kml ** 2 + u_fe ** 2), tol=1e-3)
+u_er = math.sqrt(inc["baseline_tco2e"] ** 2 + inc["progetto_tco2e"] ** 2 + inc["comune_tco2e"] ** 2)
+assert close(inc["riduzione_tco2e"], u_er, tol=1e-3)
+assert close(inc["sconto_applicato_pct"], u_er / (be - pe) * 100, tol=0.01)
+assert all(c["motivazione"] for c in inc["per_fonte"])
+for sez in ("fonti_dati", "fattori"):
+    assert all(v.get("motivazione") for v in tab[sez].values())
+# dati misurati: incertezza piu' bassa della stima con parametro
+assert tot["incertezza"]["riduzione_pct_calcolata"] < ep_par["totale"]["incertezza"]["riduzione_pct_calcolata"]
+assert r_unc["incertezza"]["metodo"] == "manuale" and r_unc["incertezza"]["sconto_applicato_pct"] == 10
+
+# --- 20. Fattore elettrico in CO2e ---
+v_co2e = lib.electricity_location_co2e(2023)
+assert v_co2e is not None and v_co2e["valore"] is None and v_co2e["stato"] == "da_compilare" and v_co2e["url"]
+assert r["elettricita_gas"] == "co2"
+rig = [x for x in r["confine"] if x["ssr"].startswith("Produzione dell'elettricita'")][0]
+assert "0,68%" in rig["motivazione"] and "Tab. 1.5" in rig["motivazione"]
+try:
+    carbon.quantify(groups, energy, carbon.CarbonAssumptions(elettricita_gas="co2e"))
+    raise AssertionError("co2e con voce da compilare deve essere rifiutato")
+except ValueError:
+    pass
+r_e = carbon.quantify(groups, energy, carbon.CarbonAssumptions(
+    incertezza_metodo="manuale", fattori_override={v_co2e["id"]: {"valore": 0.2363, "fonte": "test"}}))
+assert r_e["elettricita_gas"] == "co2e" and close(r_e["progetto_tco2e"], 200 * 365 * 0.2363 / 1000)
+
+# --- 21. Proponente e doppio conteggio ---
+prop_dip = {"ragione_sociale": "Alfa Srl", "titolarita_ricarica_domestica": "dipendente",
+            "nessun_credito_venduto": True, "nessun_altro_programma": True}
+r_dip = carbon.quantify(groups, energy, carbon.CarbonAssumptions(incertezza_metodo="manuale"), proponente=prop_dip)
+q_home = 40 / 200
+assert close(r_dip["baseline_tco2e"], be * (1 - q_home)) and r_dip["energia_kwh"]["domestica"] == 0
+assert close(r_dip["progetto_tco2e"], 160 * 365 * FE_EL / 1000)
+assert r_dip["doppio_conteggio"]["quota_esclusa_pct"] == 20.0
+r_seg = carbon.quantify(groups, energy, carbon.CarbonAssumptions(incertezza_metodo="manuale", doppio_conteggio_domestica="segnala"),
+                        proponente=prop_dip)
+assert close(r_seg["baseline_tco2e"], be) and r_seg["doppio_conteggio"]["rischi"]
+r_az = carbon.quantify(groups, energy, carbon.CarbonAssumptions(incertezza_metodo="manuale"),
+                       proponente={**prop_dip, "titolarita_ricarica_domestica": "azienda"})
+assert close(r_az["baseline_tco2e"], be) and r_az["doppio_conteggio"] is None
+r_cred = carbon.quantify(groups, energy, carbon.CarbonAssumptions(), proponente={"nessun_credito_venduto": False})
+assert r_cred["doppio_conteggio"]["rischi"]
+qreq_p = qreq.model_copy(update={"proponente": schemas.CarbonProponente(**prop_dip)})
+ev_p = engine.run_carbon_evidence(schemas.CarbonEvidenceRequest(tipo="ex_ante", ex_ante=qreq_p), "test")
+assert ev_p["proponente"]["ragione_sociale"] == "Alfa Srl" and ev_p["proponente"]["ruolo_y35"] == "consulente"
+assert ev_p["baseline_alternative"]["metodo"] == "piu_conservativa" and ev_p["incertezza"]["per_fonte"]
+assert ev_p["hash_input_sha256"] != ev1["hash_input_sha256"]
+
+# --- 22. Documenti per il cliente: Piano di progetto GHG e Relazione asseverata ---
+import io
+from pypdf import PdfReader
+from docx import Document as _Docx
+from app.carbon_documenti import piano_di_progetto, relazione_asseverata
+from josa_core.report_cliente import genera_docx, genera_pdf
+
+
+def _testo_doc(d):
+    out = []
+    for b in d.blocchi:
+        out += [b.get("testo", ""), b.get("didascalia", "")] + b.get("voci", []) + b.get("intest", []) + [c for rr in b.get("righe", []) for c in rr]
+    return " ".join(out + [str(v) for v in d.meta.values()])
+
+
+def _testo_docx(dati):
+    dd = _Docx(io.BytesIO(dati))
+    parti = [p.text for p in dd.paragraphs]
+    for t in dd.tables:
+        for row in t.rows:
+            parti += [c.text for c in row.cells]
+    return " ".join(parti)
+
+
+def _testo_pdf(dati):
+    return " ".join(p.extract_text() or "" for p in PdfReader(io.BytesIO(dati)).pages)
+
+
+plan_req = schemas.CarbonProjectPlanRequest(ex_ante=qreq, proponente=schemas.CarbonProponente(**prop_dip),
+                                            progetto={"titolo": "Elettrificazione flotta furgoni", "sedi": "Bologna"})
+d_plan = piano_di_progetto(plan_req, "test")
+t_plan = _testo_doc(d_plan)
+for sezione in ("Descrizione del progetto", "Proponente e ruoli", "Confine di progetto", "Scenario di baseline e alternative",
+                "Metodo di quantificazione", "Piano di monitoraggio", "Gestione della qualità dei dati e conservazione dei registri",
+                "Incertezza", "Versione della metodologia e dei fattori"):
+    assert sezione in t_plan, sezione
+assert "almeno 5 anni" in t_plan and carbon.DICITURA_METODOLOGIA in t_plan
+verifica_dicitura_documento(t_plan, "piano (blocchi)")
+pdf_plan = genera_pdf(d_plan)
+docx_plan = genera_docx(d_plan)
+assert pdf_plan[:4] == b"%PDF" and docx_plan[:2] == b"PK"
+verifica_dicitura_documento(_testo_docx(docx_plan), "piano (Word)")
+assert not vietate.search(re.sub(r"\s+", " ", _testo_pdf(pdf_plan)))
+
+tecnico = {"nome": "Ing. Mario Rossi", "ordine_ingegneri_di": "Bologna", "numero_iscrizione": "1234/A",
+           "polizza_rc_compagnia": "Compagnia Esempio", "polizza_rc_numero": "RC-0001",
+           "ruolo_rispetto_al_progetto": "consulente che ha predisposto il calcolo"}
+rel_req = schemas.CarbonRelazioneRequest(
+    ex_post=schemas.CarbonExPostRequest(gruppi=gruppi, periodi=[periodo_ok], baseline_storica=fc["per_gruppo"],
+                                        proponente=schemas.CarbonProponente(**prop_dip)),
+    tecnico=tecnico)
+d_rel = relazione_asseverata(rel_req, "test")
+t_rel = _testo_doc(d_rel)
+ev_rel = engine.run_carbon_evidence(schemas.CarbonEvidenceRequest(tipo="ex_post", ex_post=rel_req.ex_post), "test")
+for atteso in ("Ing. Mario Rossi", "Ordine degli Ingegneri di", "1234/A", "Compagnia Esempio", "RC-0001",
+               "consulente che ha predisposto il calcolo", "Firma", "Timbro", ev_rel["hash_input_sha256"],
+               ev_rel["hash_risultato_sha256"], carbon.DICITURA_ASSEVERAZIONE, "Incertezza", "Fonti dati"):
+    assert atteso in t_rel, atteso
+verifica_dicitura_documento(t_rel, "relazione (blocchi)")
+pdf_rel, docx_rel = genera_pdf(d_rel), genera_docx(d_rel)
+verifica_dicitura_documento(_testo_docx(docx_rel), "relazione (Word)")
+assert not vietate.search(re.sub(r"\s+", " ", _testo_pdf(pdf_rel)))
+# il ruolo del tecnico e' obbligatorio
+try:
+    schemas.CarbonTecnico(**{**tecnico, "ruolo_rispetto_al_progetto": ""})
+    raise AssertionError("ruolo del tecnico vuoto accettato")
+except ValueError:
+    pass
+
+# --- 23. Nuovi endpoint via HTTP ---
+if not os.environ.get("ACCESS_PASSWORD"):
+    assert c.post("/api/v1/carbon/baseline/import", json={
+        "csv_text": csv_fc, "assegnazione_targhe": {"AA111AA": "Last Mile", "BB222BB": "Last Mile"},
+        "data_inizio_progetto": "2026-01-01"}).json()["per_gruppo"]["Last Mile"]["n_rifornimenti"] == 5
+    # i documenti per il cliente si emettono solo con l'Accesso team Y35
+    assert c.post("/api/v1/carbon/project-plan", json=plan_req.model_dump(mode="json")).status_code == 403
+    from app import auth as _auth
+    tok = _auth.genera_token("int")
+    if True:
+        rp = c.post("/api/v1/carbon/project-plan", json=plan_req.model_dump(mode="json"), headers={"X-Access-Token": tok})
+        assert rp.status_code == 200 and rp.content[:4] == b"%PDF", rp.text[:300]
+        rr = c.post("/api/v1/carbon/relazione-asseverata", json={**rel_req.model_dump(mode="json"), "formato": "docx"},
+                    headers={"X-Access-Token": tok})
+        assert rr.status_code == 200 and rr.content[:2] == b"PK", rr.text[:300]
+    print("[api] baseline/import, project-plan, relazione-asseverata ok")
+
+print("OK: Carbon Accounting 1.1.0 — quantificazione, alternative di baseline, baseline storica, quota biogenica, "
+      "incertezza, CO2e, doppio conteggio, documenti, evidenze e dicitura verificati.")
