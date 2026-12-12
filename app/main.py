@@ -580,6 +580,56 @@ def carbon_evidence_pack(req: schemas.CarbonEvidenceRequest, _=Depends(auth.rich
         raise HTTPException(status_code=422, detail=str(e))
 
 
+@app.post("/api/v1/carbon/baseline/import", tags=["carbon"])
+def carbon_baseline_import(req: schemas.CarbonBaselineImportRequest, _=Depends(auth.richiede_accesso_valido)):
+    """Baseline ex-post da dati storici misurati: legge l'export fuel card dei 12 mesi prima del
+    progetto (targa o gruppo, data, litri, km o odometro) e restituisce per gruppo i km/L misurati,
+    i rifornimenti, il periodo coperto e i controlli QA/QC. Il campo per_gruppo va passato come
+    baseline_storica a /api/v1/carbon/ex-post."""
+    try:
+        return engine.run_carbon_baseline_import(req)
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e))
+
+
+def _documento_carbon(req, costruisci, nome_file: str, x_access_token: str):
+    from fastapi.responses import Response
+    from josa_core.report_cliente import genera_docx, genera_pdf
+
+    if not auth.token_interno(x_access_token):
+        raise HTTPException(status_code=403, detail="I documenti carbon per il cliente si emettono solo con l'Accesso team Y35.")
+    try:
+        doc = costruisci(req, app.version)
+        dati = genera_pdf(doc) if req.formato == "pdf" else genera_docx(doc)
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e))
+    except Exception as e:
+        raise _errore_interno("documento carbon", e)
+    mime = "application/pdf" if req.formato == "pdf" else \
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+    return Response(content=dati, media_type=mime, headers={
+        "Content-Disposition": f'attachment; filename="{nome_file}.{req.formato}"',
+        "X-Riferimento": doc.meta["riferimento"]})
+
+
+@app.post("/api/v1/carbon/project-plan", tags=["carbon"])
+def carbon_project_plan(req: schemas.CarbonProjectPlanRequest, x_access_token: str = Header(default="")):
+    """Piano di progetto GHG (PDF o Word, stile report cliente Y35): descrizione, proponente e ruoli,
+    confine SSR, baseline e alternative, quantificazione, monitoraggio, qualita' dei dati e registri,
+    incertezza, versioni. Solo con l'Accesso team Y35."""
+    from app.carbon_documenti import piano_di_progetto
+    return _documento_carbon(req, piano_di_progetto, "Y35-Piano-di-progetto-GHG", x_access_token)
+
+
+@app.post("/api/v1/carbon/relazione-asseverata", tags=["carbon"])
+def carbon_relazione_asseverata(req: schemas.CarbonRelazioneRequest, x_access_token: str = Header(default="")):
+    """Relazione tecnica asseverata dell'ex-post (PDF o Word): dati del tecnico e del suo ruolo,
+    perimetro, periodo, risultati, incertezza, fonti dati, hash del pacchetto evidenze, spazio per
+    firma e timbro. Solo con l'Accesso team Y35."""
+    from app.carbon_documenti import relazione_asseverata
+    return _documento_carbon(req, relazione_asseverata, "Y35-Relazione-tecnica-asseverata", x_access_token)
+
+
 @app.post("/api/v1/tco/powertrain", tags=["tco"])
 def tco_powertrain(req: schemas.TCOPowertrainRequest, _=Depends(auth.richiede_accesso_valido)):
     """TCO mensile per modello: canone + energia/carburante per ICE, PHEV e BEV, con il

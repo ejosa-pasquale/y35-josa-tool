@@ -135,6 +135,17 @@ class FleetGroup(BaseModel):
         default=None,
         description="'diesel' o 'benzina': combustibile del veicolo sostituito. None = quello delle ipotesi carbon.",
     )
+    baseline_sostituto_km_l: Optional[float] = Field(
+        default=None, gt=0,
+        description=(
+            "Consumo WLTP (km/L) del modello a combustione che avrebbe sostituito il veicolo "
+            "al rinnovo del noleggio: alternativa di baseline del Carbon Accounting."
+        ),
+    )
+    data_fine_contratto: Optional[date] = Field(
+        default=None,
+        description="Fine del contratto del veicolo attuale: dopo questa data la baseline usa il sostituto, se indicato.",
+    )
     accetta_ricarica_dc: bool = Field(
         default=False,
         description=(
@@ -261,9 +272,13 @@ class CarbonAssumptionsIn(BaseModel):
     profilo_orario_kg_kwh: Optional[list[float]] = Field(default=None, description="24 fattori orari (kgCO2/kWh) applicati alla curva di ricarica del deposito")
     includi_well_to_tank: bool = False
     fe_upstream_elettricita_kg_kwh: Optional[float] = Field(default=None, ge=0, description="Obbligatorio se includi_well_to_tank")
-    quota_biocarburante_pct: float = Field(default=0.0, ge=0, le=100)
+    quota_biocarburante_pct: Optional[float] = Field(default=None, ge=0, le=100, description="Quota biogenica del carburante di baseline (%). None = voce di libreria dell'anno")
     leakage_tco2e_anno: float = Field(default=0.0, ge=0)
-    incertezza_pct: float = Field(default=0.0, ge=0, le=50, description="Sconto conservativo applicato alla riduzione")
+    incertezza_metodo: Literal["calcolata", "manuale"] = Field(default="calcolata", description="calcolata: sconto = incertezza della riduzione al 95% (propagazione in quadratura); manuale: incertezza_pct")
+    incertezza_pct: float = Field(default=0.0, ge=0, le=50, description="Sconto conservativo applicato alla riduzione (solo con incertezza_metodo='manuale')")
+    baseline_metodo: Literal["veicolo_attuale", "sostituto_combustione", "piu_conservativa"] = "piu_conservativa"
+    elettricita_gas: Optional[Literal["co2", "co2e"]] = Field(default=None, description="None = co2e se la voce di libreria e' compilata, altrimenti co2")
+    doppio_conteggio_domestica: Literal["escludi", "segnala"] = Field(default="escludi", description="Ricarica domestica non dell'azienda: escludi i km relativi oppure segnala il rischio")
     giorni_operativi_anno: int = Field(default=365, ge=1, le=366)
     orizzonte_anni: int = Field(default=10, ge=1, le=30)
     anno_inizio: int = Field(default=2026, ge=2000, le=2100)
@@ -277,7 +292,9 @@ class CarbonAssumptionsIn(BaseModel):
     def _campi_vuoti_al_predefinito(cls, data):
         # Una tendina non scelta arriva come "" (o null): si usa il valore predefinito
         if isinstance(data, dict):
-            vuoti = {"anno_fattori", "baseline_combustibile", "metodo_elettricita", "prezzo_carbonio_modalita"}
+            vuoti = {"anno_fattori", "baseline_combustibile", "metodo_elettricita", "prezzo_carbonio_modalita",
+                     "incertezza_metodo", "baseline_metodo", "elettricita_gas", "doppio_conteggio_domestica",
+                     "quota_biocarburante_pct"}
             data = {k: v for k, v in data.items()
                     if not (k in vuoti and (v is None or (isinstance(v, str) and not v.strip())))}
         return data
@@ -845,8 +862,20 @@ class SiteScoringResponse(BaseModel):
 # Metodologia allineata alla ISO 14064-2, verificabile da terza parte.
 # La dicitura arriva sempre dal campo 'dicitura' della risposta.
 
+class CarbonProponente(BaseModel):
+    """Titolarita' delle riduzioni e dichiarazioni contro il doppio conteggio."""
+    ragione_sociale: str = Field(default="", max_length=200)
+    partita_iva: str = Field(default="", max_length=20)
+    referente: str = Field(default="", max_length=200)
+    ruolo_y35: Literal["consulente"] = "consulente"
+    nessun_credito_venduto: Optional[bool] = Field(default=None, description="Il proponente dichiara di non aver venduto crediti per queste riduzioni")
+    nessun_altro_programma: Optional[bool] = Field(default=None, description="Il proponente dichiara che le riduzioni non sono registrate in altri programmi GHG")
+    titolarita_ricarica_domestica: Optional[Literal["azienda", "dipendente", "esclusa"]] = None
+
+
 class CarbonQuantifyRequest(SimulateRequest):
     """Stessi input di /simulate; 'carbon' contiene le ipotesi di quantificazione."""
+    proponente: Optional[CarbonProponente] = None
 
 
 class CarbonQuickRequest(BaseModel):
@@ -881,6 +910,11 @@ class CarbonMonitoringPeriod(BaseModel):
     km_per_gruppo: dict[str, float]
     litri_benzina_phev: float = Field(default=0.0, ge=0)
     fonte_dati: str = Field(default="", description="Es. 'CPMS', 'contatore MID', 'telematica', 'fuel card'")
+    fonte_km: Optional[Literal["telematica", "odometro"]] = None
+    fonte_kwh_deposito: Optional[Literal["contatore_mid", "export_cpms"]] = None
+    fonte_kwh_domestica: Optional[Literal["contatore_mid", "wallbox_con_misura", "rimborsi_casa_stimati"]] = None
+    fonte_kwh_pubblica: Optional[Literal["fatture_cpo", "export_cpms"]] = None
+    fonte_litri_phev: Optional[Literal["fuel_card"]] = None
 
 
 class CarbonExPostRequest(BaseModel):
@@ -888,6 +922,49 @@ class CarbonExPostRequest(BaseModel):
     fuel: FuelCostsIn = FuelCostsIn()
     carbon: CarbonAssumptionsIn = CarbonAssumptionsIn()
     periodi: list[CarbonMonitoringPeriod] = Field(min_length=1, max_length=120)
+    baseline_storica: Optional[dict[str, dict]] = Field(default=None, description="per_gruppo di /api/v1/carbon/baseline/import: km/L storici misurati per gruppo")
+    proponente: Optional[CarbonProponente] = None
+
+
+class CarbonBaselineImportRequest(BaseModel):
+    """Export fuel card dei 12 mesi prima del progetto (CSV: targa o gruppo, data, litri, km o odometro)."""
+    csv_text: str = Field(max_length=20_000_000)
+    assegnazione_targhe: Optional[dict[str, str]] = Field(default=None, description="{targa: gruppo} se il CSV non ha la colonna gruppo")
+    data_inizio_progetto: Optional[date] = Field(default=None, description="Se indicata, si usano solo i 12 mesi precedenti")
+
+
+class CarbonProgetto(BaseModel):
+    titolo: str = Field(default="Elettrificazione della flotta aziendale", max_length=200)
+    descrizione: str = Field(default="", max_length=4000)
+    sedi: str = Field(default="", max_length=500)
+    data_inizio: Optional[date] = None
+    riferimento: str = Field(default="", max_length=60)
+    emesso_da: str = Field(default="", max_length=120)
+
+
+class CarbonProjectPlanRequest(BaseModel):
+    """Piano di progetto GHG (ex-ante) in PDF o Word."""
+    ex_ante: CarbonQuantifyRequest
+    proponente: CarbonProponente
+    progetto: CarbonProgetto = Field(default_factory=CarbonProgetto)
+    formato: Literal["pdf", "docx"] = "pdf"
+
+
+class CarbonTecnico(BaseModel):
+    nome: str = Field(min_length=1, max_length=200)
+    ordine_ingegneri_di: str = Field(min_length=1, max_length=100)
+    numero_iscrizione: str = Field(min_length=1, max_length=40)
+    polizza_rc_compagnia: str = Field(min_length=1, max_length=200)
+    polizza_rc_numero: str = Field(min_length=1, max_length=80)
+    ruolo_rispetto_al_progetto: str = Field(min_length=3, max_length=500, description="Obbligatorio, es. 'consulente che ha predisposto il calcolo'")
+
+
+class CarbonRelazioneRequest(BaseModel):
+    """Relazione tecnica asseverata dell'ex-post in PDF o Word."""
+    ex_post: CarbonExPostRequest
+    tecnico: CarbonTecnico
+    progetto: CarbonProgetto = Field(default_factory=CarbonProgetto)
+    formato: Literal["pdf", "docx"] = "pdf"
 
 
 class CarbonSessionsImportRequest(BaseModel):

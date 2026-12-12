@@ -2356,7 +2356,7 @@
         <div class="cb-market" style="display:none;"><label>Residual mix (kgCO2/kWh)</label><input type="number" id="cb_rm" value="" min="0" step="0.001" placeholder="AIB, anno"></div>
         <div><label>FV in sito per la ricarica (kWh/anno)</label><input type="number" id="cb_fv" value="0" min="0"></div>
         <div><label>Giorni operativi/anno</label><input type="number" id="cb_giorni" value="365" min="1" max="366"></div>
-        <div><label>Sconto di incertezza (%)</label><input type="number" id="cb_inc" value="0" min="0" max="50"></div>
+        <div><label>Sconto di incertezza (%)</label><input type="number" id="cb_inc" value="" min="0" max="50" placeholder="calcolato"></div>
         <div><label>Orizzonte (anni)</label><input type="number" id="cb_orizz" value="10" min="1" max="30"></div>
         <div><label>Valore economico CO2</label>
           <select id="cb_prezzo_mod" onchange="carbonTogglePrice()">
@@ -7449,6 +7449,8 @@ function carbonAssumptions() {
     metodo_elettricita: _cbSel('cb_metodo', 'location'),
     fv_autoconsumo_kwh_anno: num('cb_fv', 0),
     giorni_operativi_anno: Math.round(num('cb_giorni', 365)),
+    // vuoto = incertezza calcolata dalle fonti dati (metodologia 1.1.0); un valore = sconto manuale
+    incertezza_metodo: v('cb_inc').trim() === '' ? 'calcolata' : 'manuale',
     incertezza_pct: num('cb_inc', 0),
     orizzonte_anni: Math.round(num('cb_orizz', 10)),
     anno_inizio: new Date().getFullYear(),

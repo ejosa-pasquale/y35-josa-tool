@@ -1,0 +1,18 @@
+name: Test Carbon Accounting
+
+on:
+  push:
+    paths: ["josa_core/carbon/**", "app/**", "test_carbon.py", "requirements*.txt", "docs/carbon_methodology.md"]
+  pull_request:
+    paths: ["josa_core/carbon/**", "app/**", "test_carbon.py", "requirements*.txt", "docs/carbon_methodology.md"]
+
+jobs:
+  test-carbon:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements-test.txt
+      - run: python test_carbon.py

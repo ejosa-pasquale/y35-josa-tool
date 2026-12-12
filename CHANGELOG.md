@@ -1,5 +1,21 @@
 # Changelog
 
+## Carbon Accounting: metodologia 1.1.0 (2026-12-12)
+
+- Baseline scelta tra alternative (veicolo attuale / sostituto a combustione al rinnovo del noleggio,
+  `baseline_metodo`, default `piu_conservativa`; fine contratto) con sezione `baseline_alternative`.
+- Baseline ex-post da storico fuel card: `POST /api/v1/carbon/baseline/import` con controlli QA/QC;
+  `baseline_storica` in `/carbon/ex-post`; fonte del consumo nel breakdown; `qualita_dati`.
+- Quota biogenica del gasolio da libreria (`quota_bio_gasolio_it_2024`, da compilare) e fattore elettrico
+  CO2e (`elettricita_it_consumi_2023_co2e`, da compilare; ISPRA non lo pubblica per i consumi), opzione
+  `elettricita_gas` con motivazione quantitativa della trascurabilità di CH4/N2O (0,68%, ISPRA Tab. 1.5).
+- Incertezza calcolata in quadratura (IPCC Approach 1, `josa_core/carbon/uncertainty.py`), default dello
+  sconto sulla riduzione netta (`incertezza_metodo`), con incertezze per fonte dati in `factors_it.json`.
+- Blocco `proponente` (titolarità, dichiarazioni, ricarica domestica) e gestione del doppio conteggio.
+- Piano di progetto GHG (`/carbon/project-plan`) e Relazione tecnica asseverata
+  (`/carbon/relazione-asseverata`) in PDF/Word, solo team Y35.
+- `requirements-test.txt` e workflow CI per `test_carbon.py`. Dettagli in `docs/carbon_methodology.md` §13.
+
 ## Confronto costi Gasolio vs Elettrico e misura del risparmio IPMVP (2026-12-02)
 
 - Nuova pagina `/confronto` (pulsante in home, precompilata con i gruppi se l'analisi della flotta è già
