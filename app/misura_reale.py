@@ -177,7 +177,7 @@ def richiede_conducente(x_conducente: str = Header(default="")) -> tuple[str, st
 # ---------------- modelli ----------------
 
 class VeicoloIn(BaseModel):
-    targa: str = Field(min_length=2, max_length=12)
+    targa: str = Field(min_length=2, max_length=16)
     gruppo: str = Field(default="Flotta", min_length=1, max_length=60)
     conducente: str = Field(default="", max_length=80)
     badge: list[str] = Field(default_factory=list, max_length=10, description="idTag RFID usati sulle colonnine aziendali")
@@ -190,8 +190,17 @@ class GruppoIn(BaseModel):
     consumo_kwh_km: float = Field(default=0.20, gt=0.05, le=1.0, description="Consumo di riferimento alla presa (kWh/km)")
 
 
+class StudioIn(BaseModel):
+    """Lo studio da cui nasce la flotta: stima ex-ante della CO2 e gruppi (km, consumi)."""
+    salvato: Optional[str] = Field(default=None, max_length=40)
+    co2_t_anno: float = Field(ge=0, le=1e6, description="CO2 evitata netta stimata dallo studio (t/anno, KPI co2)")
+    km_l: Optional[float] = Field(default=None, gt=0, le=40)
+    gruppi: list[dict] = Field(default_factory=list, max_length=50)
+
+
 class FlottaIn(BaseModel):
     nome: str = Field(min_length=2, max_length=120)
+    studio: Optional[StudioIn] = None
     veicoli: list[VeicoloIn] = Field(min_length=1, max_length=2000)
     gruppi: dict[str, GruppoIn] = Field(default_factory=dict)
     colonnine_mid: bool = Field(default=False, description="Le colonnine aziendali hanno contatore MID: kWh delle sessioni con incertezza 1%")
@@ -265,7 +274,8 @@ def pagina_auto():
 
 # ---------------- API team ----------------
 
-def _flotta_dati(req: FlottaIn, fid: str, creata: str, baseline_storica: Optional[dict] = None) -> dict:
+def _flotta_dati(req: FlottaIn, fid: str, creata: str, baseline_storica: Optional[dict] = None,
+                 studio: Optional[dict] = None) -> dict:
     veicoli, viste = [], set()
     for v in req.veicoli:
         t = misura_reale.norm_targa(v.targa)
@@ -276,7 +286,8 @@ def _flotta_dati(req: FlottaIn, fid: str, creata: str, baseline_storica: Optiona
     gruppi = {g: (req.gruppi.get(g) or GruppoIn()).model_dump() for g in sorted({v["gruppo"] for v in veicoli})}
     return {"id": fid, "nome": req.nome, "creata": creata, "aggiornata": ora().isoformat(),
             "baseline_storica": baseline_storica or {},
-            "veicoli": veicoli, "gruppi": gruppi, "colonnine_mid": req.colonnine_mid}
+            "veicoli": veicoli, "gruppi": gruppi, "colonnine_mid": req.colonnine_mid,
+            "studio": req.studio.model_dump() if req.studio else studio}
 
 
 @router.get("/api/v1/misura/flotte", tags=["misura reale"])
@@ -303,7 +314,7 @@ def aggiorna_flotta(fid: str, req: FlottaIn, _=Depends(richiede_team)):
     with _lock:
         vecchia = flotta(fid)
         _scrivi_json(os.path.join(_dir(fid), "flotta.json"), _flotta_dati(req, fid, vecchia.get("creata", ""),
-                                                                                vecchia.get("baseline_storica")))
+                                                                                vecchia.get("baseline_storica"), vecchia.get("studio")))
     return stato_flotta(fid)
 
 
@@ -426,7 +437,7 @@ def calcola(fid: str, req: RisultatoIn) -> dict:
     agg = misura_reale.aggrega(f, [e for e in ev if e["tipo"] == "lettura_km"],
                                [e for e in ev if e["tipo"] == "ricevuta"], sessioni(fid), req.mese_da, req.mese_a)
     gruppi = misura_reale.gruppi_per_quantificazione(f)
-    out = {"aggregazione": agg, "risultato": None, "richiesta_ex_post": None}
+    out = {"aggregazione": agg, "risultato": None, "richiesta_ex_post": None, "studio": confronto_studio(f, agg)}
     if not agg["periodi"]:
         return out
     periodi_api = [{k: v for k, v in p.items() if k not in ("kwh_stimati_non_documentati", "kwh_casa_ricevute")}
@@ -446,6 +457,17 @@ def calcola(fid: str, req: RisultatoIn) -> dict:
         **({"baseline_storica": storico} if storico else {}),
     }
     return out
+
+
+def confronto_studio(f: dict, agg: dict) -> Optional[dict]:
+    """Stima dello studio (ex-ante) e la stessa stima riportata ai giorni misurati, per il confronto.
+    Finche' non ci sono misure vale la stima dello studio."""
+    st = f.get("studio")
+    if not st:
+        return None
+    giorni = sum((p["periodo_a"] - p["periodo_da"]).days + 1 for p in agg["periodi"])
+    return {"co2_t_anno": st["co2_t_anno"], "salvato": st.get("salvato"), "giorni_misurati": giorni,
+            "co2_t_stessi_giorni": round(st["co2_t_anno"] * giorni / 365.0, 3) if giorni else None}
 
 
 @router.post("/api/v1/misura/flotte/{fid}/risultato", tags=["misura reale"])

@@ -4985,6 +4985,14 @@ function renderResult(ctx) {
   const risp = k.risp ?? 0;
   const co2 = k.co2 ?? 0;
   const trees = k.trees ?? 0;
+  // Studio per la misura reale della CO2 (/misura): gruppi, km e consumi, km/L sostituiti, stima ex-ante
+  try {
+    const kml = parseFloat(((window._reportLastReq || {}).tco_params || {}).km_l);
+    localStorage.setItem('y35_misura_studio', JSON.stringify({
+      salvato: new Date().toISOString(), co2_t_anno: co2, km_l: kml > 0 ? kml : 10,
+      gruppi: (groups || []).filter(g => g.n_veicoli > 0).map(g => ({gruppo: g.gruppo || 'Flotta', n_veicoli: g.n_veicoli,
+        consumo_kwh_km: g.consumo_kwh_km, km_giorno: Math.round((g.km_per_giro || 0) * (g.giri_per_veicolo_giorno || 0))}))}));
+  } catch (e) { /* senza localStorage la misura parte vuota */ }
 
   const candidatiV2G = groups.filter(g => g.tempo_disponibile_min >= 180).reduce((a,g)=>a+g.n_veicoli,0);
 

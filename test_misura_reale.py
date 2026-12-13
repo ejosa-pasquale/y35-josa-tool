@@ -206,6 +206,29 @@ assert r2["risultato"]["totale"]["riduzione_netta_tco2e"] == out["risultato"]["t
 assert client.get("/misura").status_code == 200 and client.get("/auto").status_code == 200
 print("[api] flotta, import OCPP idempotente, link conducente, foto e ricevute, annullamento, risultato, archivio ok")
 
+# --- 3b. Flotta dallo studio: senza misure vale la stima dello studio ---
+studio = {"salvato": "2026-12-13T09:00:00Z", "co2_t_anno": 12.4, "km_l": 14,
+          "gruppi": [{"gruppo": "Commerciali", "n_veicoli": 2, "consumo_kwh_km": 0.19, "km_giorno": 80}]}
+r = client.post("/api/v1/misura/flotte", headers=TEAM, json={
+    "nome": "Dallo studio", "studio": studio,
+    "veicoli": [{"targa": "COMM01", "gruppo": "Commerciali"}, {"targa": "COMM02", "gruppo": "Commerciali"}],
+    "gruppi": {"Commerciali": {"baseline_km_l": 14, "consumo_kwh_km": 0.19}}})
+assert r.status_code == 200, r.text
+fid_s = r.json()["id"]
+out_st = client.post(f"/api/v1/misura/flotte/{fid_s}/risultato", headers=TEAM, json={}).json()
+assert out_st["risultato"] is None and out_st["studio"]["co2_t_anno"] == 12.4, out_st["studio"]
+# la targa vera sostituisce il codice provvisorio; lo studio resta
+r = client.put(f"/api/v1/misura/flotte/{fid_s}", headers=TEAM, json={
+    "nome": "Dallo studio", "veicoli": [{"targa": "GH111AA", "gruppo": "Commerciali", "badge": ["B1"]},
+                                        {"targa": "COMM02", "gruppo": "Commerciali"}]})
+assert r.json()["studio"]["co2_t_anno"] == 12.4
+for d, km in (("2026-01-01", 10000), ("2026-01-31", 12400)):
+    client.post(f"/api/v1/misura/flotte/{fid_s}/letture", headers=TEAM, json={"targa": "GH111AA", "data": d, "km": km})
+out_st = client.post(f"/api/v1/misura/flotte/{fid_s}/risultato", headers=TEAM, json={}).json()
+assert out_st["studio"]["giorni_misurati"] == 30 and close(out_st["studio"]["co2_t_stessi_giorni"], round(12.4 * 30 / 365, 3))
+assert out_st["risultato"] is not None
+print("[studio] flotta dallo studio, stima ex-ante finche' mancano misure, confronto sugli stessi giorni ok")
+
 # --- 4. Dicitura ---
 for nome in ("frontend/misura.html", "frontend/auto.html"):
     testo = open(nome, encoding="utf-8").read().lower()

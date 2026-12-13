@@ -93,6 +93,13 @@ li.errore{color:var(--rosso)}
   <div id="area" class="nascosto" style="display:grid;gap:24px">
     <div class="avviso nascosto" id="avvisoArchivio">Archivio temporaneo: sul server manca MISURA_DIR (disco persistente), quindi foto e letture si perdono al prossimo riavvio. Scarica l'archivio dopo ogni aggiornamento.</div>
 
+    <section class="panel nascosto" id="pannelloStudio" style="border-color:#BFE3BC;background:var(--verde-chiaro)">
+      <h2>Parti dallo studio</h2>
+      <p id="testoStudio" style="margin:0"></p>
+      <p class="note">Gruppi, numero di auto, consumi e km/L dell'auto sostituita arrivano dallo studio. Finché non ci sono misure vale la stima dello studio; quando arrivano ricariche e foto, le misure la sostituiscono auto per auto. Sostituisci i codici provvisori con le targhe e aggiungi i badge prima di mandare i link ai conducenti.</p>
+      <div class="azioni"><button id="btnStudio">Crea la flotta dallo studio</button></div>
+    </section>
+
     <section class="panel">
       <div class="azioni" style="justify-content:space-between">
         <h2 style="margin:0">Flotta</h2>
@@ -195,7 +202,8 @@ const $ = id => document.getElementById(id);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fmt = (n, d = 0) => n == null ? '–' : Number(n).toLocaleString('it-IT', {minimumFractionDigits: d, maximumFractionDigits: d});
 const data = s => s ? new Date(s).toLocaleDateString('it-IT') : '–';
-let FLOTTA = null, ULTIMO = null;
+let FLOTTA = null, ULTIMO = null, STUDIO = null, STUDIO_IN_USO = null;
+try { STUDIO = JSON.parse(localStorage.getItem('y35_misura_studio') || 'null'); } catch (e) { STUDIO = null; }
 
 async function api(path, body, metodo) {
   const r = await fetch(path, {method: metodo || (body ? 'POST' : 'GET'),
@@ -243,7 +251,9 @@ function corpoFlotta() {
     baseline_combustibile: tr.querySelector('select').value,
     baseline_km_l: Number(tr.querySelectorAll('input')[0].value.replace(',', '.')),
     consumo_kwh_km: Number(tr.querySelectorAll('input')[1].value.replace(',', '.'))});
-  return {nome: $('nome').value.trim(), veicoli: righeVeicoli(), gruppi, colonnine_mid: $('mid').checked};
+  const b = {nome: $('nome').value.trim(), veicoli: righeVeicoli(), gruppi, colonnine_mid: $('mid').checked};
+  if (STUDIO_IN_USO) b.studio = STUDIO_IN_USO;
+  return b;
 }
 async function salvaFlotta() {
   const b = corpoFlotta();
@@ -251,12 +261,42 @@ async function salvaFlotta() {
   msg('statoFlotta', 'Salvo…');
   try {
     const d = FLOTTA ? await json('/api/v1/misura/flotte/' + FLOTTA.id, b, 'PUT') : await json('/api/v1/misura/flotte', b);
-    msg('statoFlotta', 'Salvata.'); await elencoFlotte(d.id);
+    msg('statoFlotta', 'Salvata.'); STUDIO_IN_USO = null; await elencoFlotte(d.id);
   } catch (e) { if (e.message !== 'accesso') msg('statoFlotta', e.message, true); }
+}
+// Flotta dallo studio: un codice provvisorio per auto (es. COMM01), da sostituire con la targa.
+function pannelloStudio() {
+  const ok = STUDIO && (STUDIO.gruppi || []).length;
+  $('pannelloStudio').classList.toggle('nascosto', !ok || !!(FLOTTA && FLOTTA.studio && FLOTTA.studio.salvato === STUDIO.salvato));
+  if (!ok) return;
+  const n = STUDIO.gruppi.reduce((a, g) => a + g.n_veicoli, 0);
+  $('testoStudio').innerHTML = `Studio del ${data(STUDIO.salvato)}: <b>${n} auto</b> in ${STUDIO.gruppi.length} grupp${STUDIO.gruppi.length === 1 ? 'o' : 'i'} (${STUDIO.gruppi.map(g => esc(g.gruppo) + ' ' + g.n_veicoli).join(', ')}), CO2 evitata stimata <b>${fmt(STUDIO.co2_t_anno, 2)} t/anno</b>.`;
+}
+function usaStudio() {
+  nuova();
+  const usati = new Set(), righe = [];
+  STUDIO.gruppi.forEach(g => {
+    let pref = (g.gruppo || 'AUTO').normalize('NFD').replace(/[^A-Za-z0-9]/g, '').toUpperCase().slice(0, 4) || 'AUTO';
+    while (usati.has(pref)) pref = pref.slice(0, 3) + String.fromCharCode(65 + usati.size % 26);
+    usati.add(pref);
+    for (let i = 1; i <= g.n_veicoli; i++) righe.push(`${pref}${String(i).padStart(2, '0')}; ${g.gruppo}; ; `);
+  });
+  $('veicoli').value = righe.join('\n');
+  $('nome').value = 'Flotta dallo studio del ' + data(STUDIO.salvato);
+  disegnaGruppi();
+  document.querySelectorAll('#gruppi tr[data-g]').forEach(tr => {
+    const g = STUDIO.gruppi.find(x => x.gruppo === tr.dataset.g) || {};
+    tr.querySelectorAll('input')[0].value = STUDIO.km_l || 10;
+    tr.querySelectorAll('input')[1].value = g.consumo_kwh_km || 0.2;
+  });
+  STUDIO_IN_USO = {salvato: STUDIO.salvato, co2_t_anno: STUDIO.co2_t_anno, km_l: STUDIO.km_l, gruppi: STUDIO.gruppi};
+  $('pannelloStudio').classList.add('nascosto');
+  msg('statoFlotta', 'Controlla e salva: poi sostituisci i codici con le targhe.');
+  $('nome').focus();
 }
 function nuova() {
   FLOTTA = null; $('selFlotta').value = ''; $('nome').value = ''; $('veicoli').value = ''; $('mid').checked = false;
-  disegnaGruppi(); $('dettaglio').classList.add('nascosto'); msg('statoFlotta', '');
+  disegnaGruppi(); $('dettaglio').classList.add('nascosto'); msg('statoFlotta', ''); pannelloStudio();
 }
 async function elencoFlotte(scegli) {
   const d = await json('/api/v1/misura/flotte');
@@ -271,7 +311,7 @@ async function apri(id) {
   FLOTTA = await json('/api/v1/misura/flotte/' + id);
   $('nome').value = FLOTTA.nome; $('mid').checked = !!FLOTTA.colonnine_mid;
   $('veicoli').value = FLOTTA.veicoli.map(v => [v.targa, v.gruppo, v.conducente, (v.badge || []).join(', ')].join('; ')).join('\n');
-  disegnaGruppi(); disegnaDettaglio();
+  disegnaGruppi(); disegnaDettaglio(); pannelloStudio();
 }
 function link(v) { return location.origin + '/auto?t=' + encodeURIComponent(v.token); }
 function disegnaDettaglio() {
@@ -352,7 +392,14 @@ async function calcola() {
   try {
     const d = await json(`/api/v1/misura/flotte/${FLOTTA.id}/risultato`, {mese_da: $('meseDa').value || null, mese_a: $('meseA').value || null});
     ULTIMO = d;
-    if (!d.risultato) { $('risultato').classList.add('nascosto'); msg('statoRisultato', 'Ancora nessun mese calcolabile: per ogni auto servono due letture del contachilometri.'); disegnaControlli(d.aggregazione.controlli); return; }
+    if (!d.risultato) {
+      $('risultato').classList.add('nascosto');
+      $('statoRisultato').innerHTML = d.studio
+        ? `<b>Ancora nessuna misura: vale la stima dello studio, ${fmt(d.studio.co2_t_anno, 2)} t di CO2 evitate all'anno</b> (stima ex-ante, con lo sconto di incertezza dei dati dichiarati). Per misurare servono le sessioni delle colonnine e due foto del contachilometri per auto.`
+        : 'Ancora nessun mese calcolabile: per ogni auto servono due letture del contachilometri.';
+      $('statoRisultato').classList.remove('err');
+      disegnaControlli(d.aggregazione.controlli); return;
+    }
     msg('statoRisultato', ''); $('risultato').classList.remove('nascosto');
     const t = d.risultato.totale, agg = d.aggregazione;
     const kwhDep = agg.periodi.reduce((s, p) => s + p.kwh_deposito, 0);
@@ -361,7 +408,9 @@ async function calcola() {
     const kwhTot = kwhDep + kwhStima + kwhRic || 1;
     $('kpi').innerHTML = `
       <div class="t verde"><div class="v">${fmt(t.riduzione_netta_tco2e, 2)} t</div><div class="l">CO2 evitata netta dal ${data(t.periodo_da)} al ${data(t.periodo_a)}</div></div>
-      <div class="t"><div class="v">${fmt(t.km_periodo)}</div><div class="l">km percorsi in elettrico</div></div>
+      ${d.studio && d.studio.co2_t_stessi_giorni != null
+        ? `<div class="t"><div class="v">${fmt(d.studio.co2_t_stessi_giorni, 2)} t</div><div class="l">stima dello studio per gli stessi ${fmt(d.studio.giorni_misurati)} giorni (${fmt(d.studio.co2_t_anno, 2)} t/anno) · ${fmt(t.km_periodo)} km misurati</div></div>`
+        : `<div class="t"><div class="v">${fmt(t.km_periodo)}</div><div class="l">km percorsi in elettrico</div></div>`}
       <div class="t"><div class="v">${fmt(100 * kwhDep / kwhTot)}%</div><div class="l">energia misurata dalle colonnine</div></div>
       <div class="t"><div class="v">${fmt(t.incertezza.sconto_applicato_pct, 1)}%</div><div class="l">sconto di incertezza (${esc(t.qualita_dati)})</div></div>`;
     $('barraFonti').innerHTML = [['dep', kwhDep], ['ric', kwhRic], ['stima', kwhStima]].map(([k, v]) => `<i style="width:${100 * v / kwhTot}%;background:${COLORI[k]}"></i>`).join('');
@@ -392,7 +441,7 @@ async function avvia() {
 }
 $('btnAccedi').onclick = entra;
 $('pwd').onkeydown = e => { if (e.key === 'Enter') entra(); };
-$('btnNuova').onclick = nuova; $('btnSalva').onclick = salvaFlotta; $('btnCalcola').onclick = calcola;
+$('btnNuova').onclick = nuova; $('btnStudio').onclick = usaStudio; $('btnSalva').onclick = salvaFlotta; $('btnCalcola').onclick = calcola;
 $('selFlotta').onchange = e => apri(e.target.value);
 $('veicoli').oninput = disegnaGruppi;
 $('dicitura').textContent = DICITURA;
