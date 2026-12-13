@@ -41,6 +41,12 @@ vedi l'alternativa PythonAnywhere in fondo).
      Firma le basi di partenza IPMVP del confronto Gasolio vs Elettrico. Non cambiarla più:
      le basi firmate con una chiave diversa non vengono più riconosciute. Se manca si usa
      `ACCESS_TOKEN_SECRET`.
+   - `MISURA_DIR` (per la misura reale della CO2, pagina `/misura`) → percorso di un **disco
+     persistente** di Render (sezione *Disks* del servizio, es. mount path `/var/data`, poi
+     `MISURA_DIR=/var/data/misura`). Lì restano foto del contachilometri, ricevute e sessioni
+     delle colonnine. Senza disco i dati si perdono a ogni riavvio: la pagina lo segnala e
+     permette di scaricare l'archivio. I link dei conducenti sono firmati con
+     `ACCESS_TOKEN_SECRET`: se la cambi, vanno rimandati.
 5. **Create Web Service** → aspetta qualche minuto
 
 Alla fine avrai un unico indirizzo, tipo `https://y35-josa-tool.onrender.com`

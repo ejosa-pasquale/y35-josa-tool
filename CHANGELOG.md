@@ -1,5 +1,19 @@
 # Changelog
 
+## Misura reale della CO2 dalle auto su strada: metodologia 1.2.0 (2026-12-13)
+
+- Pagina team `/misura` (home: "CO2 reale della flotta"): flotta con targhe, gruppi e badge RFID, import
+  delle sessioni delle colonnine (CSV CPMS/OCPP, attribuite all'auto con il badge, reimport senza doppioni),
+  baseline da fuel card, link personale per ogni conducente, CO2 evitata mese per mese con dettaglio per
+  auto, controlli sui dati, evidenze JSON e archivio ZIP scaricabile e ricaricabile.
+- Pagina conducente `/auto?t=...` (pensata per il telefono): foto mensile del contachilometri e ricevute
+  delle ricariche pubbliche o di casa, lette in automatico con Claude (`MISURA_MODELLO`, predefinito
+  claude-opus-5-5) e confermate dal conducente.
+- `josa_core/carbon/misura_reale.py`: km ripartiti tra due letture, energia nella stessa finestra dei km,
+  energia non documentata stimata per eccesso; nuove fonti dati `odometro_foto` e `ricevute_conducente`
+  (5%). Libreria fattori `2026.12-2`. Nessun effetto sui calcoli esistenti (Casi A/B/C identici).
+- Variabile `MISURA_DIR`: cartella su disco persistente per foto e letture (senza, i dati sono temporanei).
+
 ## Carbon Accounting: metodologia 1.1.0 (2026-12-12)
 
 - Baseline scelta tra alternative (veicolo attuale / sostituto a combustione al rinnovo del noleggio,

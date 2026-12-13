@@ -1,7 +1,7 @@
 # Carbon Accounting: descrizione della metodologia
 
 **Metodologia allineata alla ISO 14064-2, verificabile da terza parte.**
-Versione metodologia 1.1.0 · libreria fattori `2026.12-1` · modulo `josa_core/carbon/`. Le modifiche sono nel registro in fondo (§13).
+Versione metodologia 1.2.0 · libreria fattori `2026.12-2` · modulo `josa_core/carbon/`. Le modifiche sono nel registro in fondo (§13).
 
 Questo documento descrive come il tool Y35 quantifica la riduzione delle emissioni GHG ottenuta elettrificando una flotta aziendale. È strutturato come la descrizione di progetto richiesta dalla ISO 14064-2 e va consegnato al verificatore insieme al pacchetto evidenze (`POST /api/v1/carbon/evidence-pack`).
 
@@ -100,7 +100,7 @@ Metodo IPCC 2006, Vol. 1, cap. 3, Approach 1: le incertezze relative (semi-ampie
 - **Componente comune** (solo ex-ante): i km dichiarati determinano sia i litri della baseline sia i kWh del progetto, quindi agiscono direttamente sulla riduzione.
 - `U(ER) = √(U(BE)² + U(PE)² + U(comune)²)`; sconto = `U(ER) / ER_lorda`. Trattare BE e PE come indipendenti sovrastima l'incertezza della differenza: scelta conservativa.
 
-Le incertezze per fonte dati e per fattore sono configurabili in `factors_it.json`, sezione `incertezze`, ciascuna con fonte o motivazione: contatore MID 1% (classe B, EN 50470-3), export CPMS 2%, wallbox con misura 2%, rimborsi casa stimati 20%, fatture CPO 2%, telematica 2%, odometro 4%, fuel card 0,5% (MID, classe 0,5), km dichiarati 10% e simulazione 10% (ex-ante), fattore gasolio 2% e benzina 5% (intervalli IPCC 2006 Vol. 2 Tab. 3.2.1), fattore elettrico 5%. Le voci con stato `ipotesi_motivata` sono default prudenziali che il verificatore può chiedere di modificare.
+Le incertezze per fonte dati e per fattore sono configurabili in `factors_it.json`, sezione `incertezze`, ciascuna con fonte o motivazione: contatore MID 1% (classe B, EN 50470-3), export CPMS 2%, wallbox con misura 2%, rimborsi casa stimati 20%, fatture CPO 2%, ricevute caricate dal conducente 5%, telematica 2%, odometro 4%, foto del contachilometri 5%, fuel card 0,5% (MID, classe 0,5), km dichiarati 10% e simulazione 10% (ex-ante), fattore gasolio 2% e benzina 5% (intervalli IPCC 2006 Vol. 2 Tab. 3.2.1), fattore elettrico 5%. Le voci con stato `ipotesi_motivata` sono default prudenziali che il verificatore può chiedere di modificare.
 
 Nell'ex-post la fonte di ogni grandezza si indica per periodo (`fonte_km`, `fonte_kwh_deposito`, `fonte_kwh_domestica`, `fonte_kwh_pubblica`, `fonte_litri_phev`) oppure viene riconosciuta dal testo `fonte_dati` (es. "contatore MID", "CPMS", "telematica"); in assenza si usa il default prudente (odometro, export CPMS, rimborsi stimati, fatture CPO). Nel totale si usa, per ogni grandezza, la fonte più incerta tra i periodi.
 
@@ -137,9 +137,9 @@ Il risultato riporta in `incertezza` il dettaglio per fonte, le incertezze di BE
 | Parametro | Unità | Fonte dati | Frequenza | Controlli QA/QC |
 |---|---|---|---|---|
 | kWh deposito | kWh | contatore MID o export sessioni CPMS (OCPP) | mensile | sessioni duplicate, energia negativa o > 500 kWh per sessione scartate e riportate |
-| kWh casa | kWh | wallbox con misura o rimborsi | mensile | coerenza kWh/km |
-| kWh pubblica | kWh | fatture e app dei CPO | mensile | coerenza kWh/km |
-| km per gruppo | km | telematica o odometri | mensile | gruppi mancanti o sconosciuti |
+| kWh casa | kWh | wallbox con misura, ricevute del conducente o rimborsi | mensile | coerenza kWh/km; energia mancante stimata per eccesso (§8.1) |
+| kWh pubblica | kWh | fatture e app dei CPO, ricevute del conducente | mensile | coerenza kWh/km; ricevuta caricata due volte rifiutata |
+| km per gruppo | km | telematica, odometri o foto mensile del contachilometri (§8.1) | mensile | gruppi mancanti o sconosciuti; per auto: contachilometri in diminuzione, oltre 1.000 km/giorno, foto mancanti oltre 45 giorni, letture corrette a mano |
 | Litri benzina PHEV | L | fuel card | mensile | — |
 | km/L storici di baseline | km/L | export fuel card dei 12 mesi prima del progetto | una tantum | litri negativi, km/L fuori 5–30, buchi > 45 giorni, targhe non assegnate |
 
@@ -148,6 +148,25 @@ Il risultato riporta in `incertezza` il dettaglio per fonte, le incertezze di BE
 Controlli automatici (`monitoring.quality_checks`): periodi sovrapposti o con buchi, consumo medio fuori 0,10-0,60 kWh/km, gruppi mancanti o non presenti nella flotta, fonte dati non indicata.
 
 **Import sessioni.** `POST /api/v1/carbon/sessions/import` accetta l'export transazioni dei CPMS OCPP (`transactionId`, `chargeBoxId`, `idTag`, `startTimestamp`, `stopTimestamp`, `meterStart`/`meterStop` in Wh) oppure un CSV semplice con una colonna energia in kWh o Wh. Le sessioni sono attribuite al giorno di inizio.
+
+### 8.1 Misura reale per auto: colonnine e app del conducente
+
+Pagine `/misura` (team Y35) e `/auto` (link personale del conducente, firmato HMAC per flotta e targa); modulo `josa_core/carbon/misura_reale.py`. Due fonti, unite per auto e per mese:
+
+1. **Sessioni delle colonnine aziendali** (export CPMS/OCPP, stesso parser dell'import sessioni). Ogni sessione è attribuita all'auto tramite il badge RFID (`idTag`) registrato nella flotta. Fonte `contatore_mid` (1%) se le colonnine hanno contatore MID, altrimenti `export_cpms` (2%). Dato misurato. Le sessioni di badge non associati a un'auto della flotta (ospiti, auto private) restano fuori dal perimetro e sono riportate nei controlli. Le sessioni già importate (stesso `transactionId`, oppure stessi inizio, badge, colonnina e kWh) non si contano due volte.
+2. **App del conducente.** Una volta al mese il conducente fotografa il contachilometri; il numero è letto in automatico (Claude, modello `MISURA_MODELLO`) e confermato o corretto dal conducente; la data è quella di invio registrata dal server. Fonte `odometro_foto` (5%). Le ricevute delle ricariche pubbliche o di casa (foto o PDF) sono lette allo stesso modo: fonte `ricevute_conducente` (5%). Dato dichiarato, con la foto come evidenza (impronta SHA-256, conservata nell'archivio della flotta). Il team può inserire la lettura di partenza (km alla consegna, dal verbale) e annullare un invio sbagliato: l'originale resta nello storico.
+
+Regole di aggregazione (tutte conservative):
+
+- **Km.** I km di un'auto esistono solo tra due letture: la differenza tra letture consecutive è ripartita in modo uniforme sui giorni tra le due (escluso il giorno della prima). Un contachilometri in diminuzione o oltre 1.000 km/giorno esclude l'intervallo ed è segnalato come errore.
+- **Stessa finestra.** Le sessioni e le ricevute di un'auto contano solo nei giorni coperti dalle sue letture, così km e kWh si riferiscono allo stesso intervallo. Quelle fuori finestra entrano nel calcolo con la foto successiva.
+- **Energia non documentata.** Per ogni auto e mese l'energia attesa è km × consumo di riferimento alla presa (dell'auto, del gruppo o 0,20 kWh/km). Se l'energia documentata (colonnine + ricevute) è inferiore, la differenza si aggiunge alla ricarica domestica come stima, con fonte `rimborsi_casa_stimati` (20%): le emissioni di progetto non sono mai sottostimate per una ricevuta dimenticata.
+- **Fonte del periodo.** Se in un mese c'è energia stimata, la fonte della ricarica domestica dell'intero mese è `rimborsi_casa_stimati` (la più incerta), altrimenti `ricevute_conducente`.
+- **Baseline.** km/L per gruppo dalla flotta (parametro, 15%) oppure, dopo l'import della fuel card dei 12 mesi precedenti, storico misurato (4%). Solo con lo storico il risultato può essere idoneo alla verifica.
+
+Il risultato mensile è la quantificazione ex-post standard (§5, §8) sui periodi così costruiti; la stessa richiesta è restituita (`richiesta_ex_post`) per rifarla con `/api/v1/carbon/ex-post` e per il pacchetto evidenze. Esempio (test `test_misura_reale.py`): stessa auto, stesso mese, sconto di incertezza 21% con km/L da parametro e 9% con baseline da fuel card, colonnine MID, foto del contachilometri e una ricevuta.
+
+**Archivio.** Una cartella per flotta sotto `MISURA_DIR` (disco persistente): `flotta.json`, `eventi.jsonl` e `sessioni.jsonl` (solo aggiunte), `allegati/` (foto e ricevute nominate con la loro impronta SHA-256). L'archivio si scarica in ZIP e si può ricaricare.
 
 ## 9. Riproducibilità e verifica (ISO 14064-3)
 
@@ -197,5 +216,8 @@ La richiesta (`/quantify`, `/ex-post`, Piano di progetto) accetta il blocco `pro
 |---|---|---|
 | 1.0.0 | 2026-10-11 | Prima versione: ER = BE − PE − LE, ex-ante dalla simulazione, ex-post da monitoraggio, import sessioni OCPP, pacchetto evidenze con hash, valore economico separato. |
 | 1.1.0 | 2026-12-12 | Baseline scelta tra alternative (veicolo attuale / sostituto a combustione, `baseline_metodo`, fine contratto); baseline ex-post da storico fuel card con QA/QC; quota biogenica di libreria (`da_compilare`) e `qualita_dati`; incertezza calcolata in quadratura (IPCC Approach 1) come sconto di default; opzione `elettricita_gas` con voce CO2e `da_compilare` e motivazione quantitativa della trascurabilità di CH4/N2O; blocco proponente e doppio conteggio della ricarica domestica; Piano di progetto GHG e Relazione tecnica asseverata; seconda dicitura ammessa. Libreria fattori `2026.12-1`. |
+| 1.2.0 | 2026-12-13 | Misura reale per auto (§8.1): sessioni OCPP attribuite all'auto con il badge, foto mensile del contachilometri e ricevute del conducente lette in automatico, stessa finestra per km e kWh, energia non documentata stimata per eccesso. Nuove fonti dati `odometro_foto` (5%) e `ricevute_conducente` (5%). Libreria fattori `2026.12-2` (solo le due nuove voci di incertezza). |
+
+**Effetto sui risultati della 1.2.0.** Nessuno sui calcoli esistenti (ex-ante, stima rapida, confronto, Casi A/B/C): cambiano solo il numero di versione della metodologia e della libreria riportati nei risultati.
 
 **Effetto sui risultati della 1.1.0.** A parità di input la riduzione lorda non cambia. La riduzione netta è più bassa perché lo sconto di incertezza calcolato sostituisce lo 0% di default: con dati dichiarati (ex-ante, km/L da parametro) è circa 20%, con dati misurati (contatore MID, telematica, storico fuel card) circa 7%. Le nuove avvertenze (quota biogenica da compilare, sostituto non indicato) non cambiano i numeri.

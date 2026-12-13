@@ -1,0 +1,402 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>CO2 reale della flotta · Y35</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;600&display=swap">
+<style>
+:root{
+  --bg:#F5F7F9; --panel:#ffffff; --ink:#14232D; --muted:#55656F; --line:#DCE4EA; --tint:#E7F0F4;
+  --blu:#0B5F7D; --verde:#3AA548; --verde-testo:#23772F; --verde-chiaro:#E5F4E4; --giallo:#F9EEDA; --rosso:#B3261E;
+  --f-body:"Montserrat","Segoe UI",system-ui,sans-serif; --f-mono:"JetBrains Mono",ui-monospace,Menlo,Consolas,monospace;
+}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--f-body);font-size:15px;line-height:1.5}
+.wrap{max-width:1180px;margin:0 auto;padding-block:24px 64px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));display:grid;gap:24px}
+a{color:var(--blu)}
+.back{font-size:14px;font-weight:600;text-decoration:none}
+.eyebrow{font-family:var(--f-mono);font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+h1{font-weight:800;font-size:clamp(26px,4vw,36px);line-height:1.15;margin:6px 0 10px;text-wrap:balance}
+h2{font-weight:700;font-size:19px;margin:0 0 4px}
+h3{font-weight:700;font-size:15px;margin:8px 0 0}
+.lead{font-size:16px;max-width:76ch;margin:0;color:var(--muted)}
+.grid2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:18px;display:grid;gap:10px;align-content:start}
+.note{font-size:13px;color:var(--muted);margin:0}
+label{font-size:13px;font-weight:600;display:block;margin-bottom:4px}
+input,select,textarea{font:inherit;font-size:14px;width:100%;padding:9px 10px;border:1px solid var(--line);border-radius:8px;background:#fff;color:var(--ink)}
+input[type=checkbox]{width:auto}
+textarea{resize:vertical;min-height:150px;font-family:var(--f-mono);font-size:13px}
+.row{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;align-items:end}
+button{font:inherit;font-weight:700;font-size:14px;border-radius:8px;padding:10px 16px;border:1px solid var(--blu);background:var(--blu);color:#fff;cursor:pointer}
+button.sec{background:#fff;color:var(--blu)}
+button.mini{padding:5px 10px;font-size:12.5px}
+button:disabled{opacity:.5;cursor:default}
+.stato{font-size:14px;color:var(--muted);min-height:20px}
+.stato.err{color:var(--rosso)}
+.avviso{background:var(--giallo);border-radius:8px;padding:10px 12px;font-size:13.5px}
+table{width:100%;border-collapse:collapse;font-size:13.5px}
+th{text-align:left;font-weight:700;font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.04em;padding:8px;border-bottom:2px solid var(--line);white-space:nowrap}
+td{padding:9px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+td.n,th.n{text-align:right;font-family:var(--f-mono);white-space:nowrap}
+.tabella-wrap{overflow-x:auto}
+.azioni{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.nascosto{display:none !important}
+.kpi{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+.kpi .t{border:1px solid var(--line);border-radius:10px;padding:14px;background:#fff}
+.kpi .v{font-family:var(--f-mono);font-weight:700;font-size:26px;line-height:1.1}
+.kpi .t.verde{background:var(--verde-chiaro);border-color:#BFE3BC}
+.kpi .t.verde .v{color:var(--verde-testo)}
+.kpi .l{font-size:12.5px;color:var(--muted);margin-top:4px}
+.barra-fonti{display:flex;height:14px;border-radius:7px;overflow:hidden;background:var(--tint)}
+.barra-fonti i{display:block;height:100%}
+.legenda{display:flex;gap:14px;flex-wrap:wrap;font-size:12.5px;color:var(--muted)}
+.legenda span::before{content:"";display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px;background:var(--c)}
+.pill{display:inline-block;font-size:12px;font-weight:700;border-radius:999px;padding:2px 9px;white-space:nowrap}
+.pill.ok{background:var(--verde-chiaro);color:var(--verde-testo)}
+.pill.da{background:var(--giallo);color:#6B4E00}
+.pill.no{background:#FBE4E2;color:var(--rosso)}
+ul.controlli{margin:0;padding-left:18px;display:grid;gap:4px;font-size:13.5px}
+li.errore{color:var(--rosso)}
+.dicitura{font-size:12.5px;color:var(--muted);font-style:italic}
+.targa{font-family:var(--f-mono);font-weight:600;letter-spacing:.04em}
+@media (max-width:760px){.grid2,.row,.kpi{grid-template-columns:minmax(0,1fr)} .kpi{grid-template-columns:repeat(2,minmax(0,1fr))}
+  table.carte thead{display:none}
+  table.carte tr{display:grid;grid-template-columns:1fr auto;gap:4px 10px;padding:10px 0;border-bottom:1px solid var(--line)}
+  table.carte td{border:0;padding:0 2px}
+  table.carte td.n{text-align:left}
+  table.carte td[data-l]::before{content:attr(data-l) " ";font-family:var(--f-body);font-size:11.5px;color:var(--muted);font-weight:600}}
+</style>
+</head>
+<body>
+<main class="wrap">
+  <header>
+    <a class="back" href="/">← Torna a Y35</a>
+    <div class="eyebrow" style="margin-top:16px">Solo team Y35 · Misura ex-post</div>
+    <h1>La CO2 che le auto risparmiano davvero</h1>
+    <p class="lead">Uniamo i kWh misurati dalle colonnine aziendali (sessioni OCPP per badge) con la foto mensile del contachilometri e le ricevute delle ricariche fuori sede che ogni conducente invia dal telefono. Il risultato è la CO2 evitata mese per mese, con l'incertezza calcolata in base a quanto il dato è misurato.</p>
+  </header>
+
+  <section class="panel" id="accesso">
+    <h2>Accesso team</h2>
+    <p class="note">Inserisci la password del team Y35.</p>
+    <div class="azioni">
+      <input type="password" id="pwd" placeholder="Password del team" style="max-width:280px" autocomplete="current-password">
+      <button id="btnAccedi">Entra</button>
+    </div>
+    <div class="stato" id="accessoMsg"></div>
+  </section>
+
+  <div id="area" class="nascosto" style="display:grid;gap:24px">
+    <div class="avviso nascosto" id="avvisoArchivio">Archivio temporaneo: sul server manca MISURA_DIR (disco persistente), quindi foto e letture si perdono al prossimo riavvio. Scarica l'archivio dopo ogni aggiornamento.</div>
+
+    <section class="panel">
+      <div class="azioni" style="justify-content:space-between">
+        <h2 style="margin:0">Flotta</h2>
+        <div class="azioni">
+          <select id="selFlotta" style="min-width:220px"></select>
+          <button class="sec" id="btnNuova">Nuova flotta</button>
+        </div>
+      </div>
+      <div class="grid2">
+        <div style="display:grid;gap:10px">
+          <div><label for="nome">Nome</label><input id="nome" placeholder="es. Caso C · sede Bologna"></div>
+          <div><label for="veicoli">Auto: targa; gruppo; conducente; badge RFID (una per riga, più badge separati da virgola)</label>
+            <textarea id="veicoli" placeholder="GH123AB; Commerciali; Mario Rossi; 04A2B9C1&#10;GH456CD; Commerciali; Laura Bianchi; 04A2B9C2&#10;GK789EF; Tecnici; ; 04A2B9C3"></textarea></div>
+          <label style="display:flex;gap:8px;align-items:center;font-weight:500"><input type="checkbox" id="mid"> Le colonnine aziendali hanno contatore MID (incertezza 1% invece di 2%)</label>
+        </div>
+        <div style="display:grid;gap:10px;align-content:start">
+          <h3>Gruppi</h3>
+          <p class="note">km/L dell'auto a combustione che l'elettrica sostituisce e consumo di riferimento alla presa: serve a stimare (per eccesso) la ricarica non documentata.</p>
+          <div class="tabella-wrap"><table><thead><tr><th>Gruppo</th><th>Prima</th><th class="n">km/L</th><th class="n">kWh/km</th></tr></thead><tbody id="gruppi"></tbody></table></div>
+          <div class="azioni"><button id="btnSalva">Salva la flotta</button><span class="stato" id="statoFlotta"></span></div>
+        </div>
+      </div>
+    </section>
+
+    <div id="dettaglio" class="nascosto" style="display:grid;gap:24px">
+      <section class="panel">
+        <h2>Link per i conducenti</h2>
+        <p class="note">Ogni auto ha il suo link personale: il conducente lo apre dal telefono, fotografa il contachilometri una volta al mese e carica le ricevute delle ricariche pubbliche o di casa.</p>
+        <div class="tabella-wrap"><table class="carte"><thead><tr><th>Auto</th><th>Conducente</th><th>Questo mese</th><th class="n">Ultima lettura</th><th class="n">Ricevute</th><th></th></tr></thead><tbody id="conducenti"></tbody></table></div>
+      </section>
+
+      <div class="grid2">
+        <section class="panel">
+          <h2>Sessioni delle colonnine</h2>
+          <p class="note">Export CSV delle transazioni dal sistema di gestione (CPMS/OCPP): badge (idTag), inizio, energia oppure meterStart/meterStop in Wh. Puoi ricaricare lo stesso file: le sessioni già presenti si saltano.</p>
+          <input type="file" id="fileSessioni" accept=".csv,text/csv,text/plain">
+          <div class="stato" id="statoSessioni"></div>
+        </section>
+        <section class="panel">
+          <h2>Consumi prima dell'elettrico</h2>
+          <p class="note">Facoltativo ma consigliato: export fuel card dei 12 mesi precedenti (targa, data, litri, km o odometro). Sostituisce il km/L dichiarato con quello misurato e rende il risultato idoneo alla verifica.</p>
+          <input type="file" id="fileFuel" accept=".csv,text/csv,text/plain">
+          <div class="stato" id="statoFuel"></div>
+          <h3>Lettura di partenza</h3>
+          <p class="note">Km alla consegna dell'auto (dal verbale), se il conducente non ha ancora mandato la prima foto.</p>
+          <div class="row" style="grid-template-columns:1.2fr 1.2fr 1fr auto">
+            <select id="lettTarga" aria-label="Auto"></select><input type="date" id="lettData" aria-label="Data"><input id="lettKm" inputmode="numeric" placeholder="km" aria-label="Chilometri"><button class="sec" id="btnLett">Aggiungi</button>
+          </div>
+          <div class="stato" id="statoLett"></div>
+        </section>
+      </div>
+
+      <section class="panel">
+        <div class="azioni" style="justify-content:space-between">
+          <h2 style="margin:0">CO2 evitata, mese per mese</h2>
+          <div class="azioni">
+            <label style="margin:0">Da</label><input type="month" id="meseDa" style="width:auto">
+            <label style="margin:0">a</label><input type="month" id="meseA" style="width:auto">
+            <button id="btnCalcola">Calcola</button>
+          </div>
+        </div>
+        <div class="stato" id="statoRisultato"></div>
+        <div id="risultato" class="nascosto" style="display:grid;gap:16px">
+          <div class="kpi" id="kpi"></div>
+          <div>
+            <div class="barra-fonti" id="barraFonti"></div>
+            <div class="legenda" id="legendaFonti" style="margin-top:6px"></div>
+          </div>
+          <div class="tabella-wrap"><table class="carte"><thead><tr><th>Periodo</th><th class="n">km</th><th class="n">kWh colonnine</th><th class="n">kWh ricevute</th><th class="n">kWh stimati</th><th class="n">CO2 evitata netta</th><th class="n">Sconto incertezza</th></tr></thead><tbody id="mesi"></tbody></table></div>
+          <details><summary style="cursor:pointer;font-weight:600">Dettaglio per auto</summary>
+            <div class="tabella-wrap"><table class="carte"><thead><tr><th>Mese</th><th>Auto</th><th class="n">km</th><th class="n">kWh colonnine</th><th class="n">kWh ricevute</th><th class="n">kWh stimati</th><th class="n">Documentato</th></tr></thead><tbody id="perAuto"></tbody></table></div>
+          </details>
+          <div><h3>Controlli sui dati</h3><ul class="controlli" id="controlli"></ul></div>
+          <p class="dicitura" id="dicitura"></p>
+          <div class="azioni">
+            <button class="sec" id="btnEvidenze">Scarica le evidenze (JSON)</button>
+            <button class="sec" id="btnArchivio">Scarica l'archivio completo (foto incluse)</button>
+          </div>
+        </div>
+      </section>
+
+      <section class="panel">
+        <h2>Ultimi invii</h2>
+        <div class="tabella-wrap"><table class="carte"><thead><tr><th>Quando</th><th>Auto</th><th>Cosa</th><th class="n">Valore</th><th></th></tr></thead><tbody id="eventi"></tbody></table></div>
+      </section>
+    </div>
+
+    <section class="panel">
+      <h2>Ripristina un archivio</h2>
+      <p class="note">Ricarica un archivio scaricato da questa pagina (es. dopo un riavvio del server senza disco persistente). Letture e sessioni si uniscono a quelle presenti.</p>
+      <input type="file" id="fileArchivio" accept=".zip,application/zip">
+      <div class="stato" id="statoArchivio"></div>
+    </section>
+  </div>
+</main>
+<script>
+const DICITURA = 'Metodologia allineata alla ISO 14064-2, verificabile da terza parte';
+const tok = () => { try { return localStorage.getItem('y35_token') || ''; } catch (e) { return ''; } };
+const $ = id => document.getElementById(id);
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmt = (n, d = 0) => n == null ? '–' : Number(n).toLocaleString('it-IT', {minimumFractionDigits: d, maximumFractionDigits: d});
+const data = s => s ? new Date(s).toLocaleDateString('it-IT') : '–';
+let FLOTTA = null, ULTIMO = null;
+
+async function api(path, body, metodo) {
+  const r = await fetch(path, {method: metodo || (body ? 'POST' : 'GET'),
+    headers: {'Content-Type': 'application/json', 'X-Access-Token': tok()}, body: body ? JSON.stringify(body) : undefined});
+  if (r.status === 403 || r.status === 401) { mostraAccesso('Accesso scaduto: inserisci di nuovo la password del team.'); throw new Error('accesso'); }
+  if (!r.ok) { let d = {}; try { d = await r.json(); } catch (e) {} throw new Error(typeof d.detail === 'string' ? d.detail : ('Errore ' + r.status)); }
+  return r;
+}
+const json = async (p, b, m) => (await api(p, b, m)).json();
+function mostraAccesso(msg) { $('accesso').classList.remove('nascosto'); $('area').classList.add('nascosto'); $('accessoMsg').textContent = msg || ''; }
+async function entra() {
+  $('accessoMsg').textContent = 'Verifica…';
+  try {
+    const r = await fetch('/api/v1/access/verify', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({password: $('pwd').value})});
+    const d = await r.json();
+    if (!r.ok || !d.interno) { $('accessoMsg').textContent = 'Questa non è la password del team.'; return; }
+    localStorage.setItem('y35_token', d.token); avvia();
+  } catch (e) { $('accessoMsg').textContent = 'Errore di rete, riprova.'; }
+}
+function msg(id, testo, err) { $(id).textContent = testo; $(id).classList.toggle('err', !!err); }
+const leggiFile = (f, comeTesto) => new Promise((ok, ko) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = ko; comeTesto ? r.readAsText(f) : r.readAsDataURL(f); });
+
+// ── Flotta ──
+function righeVeicoli() {
+  return $('veicoli').value.split('\n').map(l => l.trim()).filter(Boolean).map(l => {
+    const [targa, gruppo, conducente, badge] = l.split(';').map(s => (s || '').trim());
+    return {targa, gruppo: gruppo || 'Flotta', conducente: conducente || '', badge: (badge || '').split(',').map(s => s.trim()).filter(Boolean)};
+  });
+}
+function disegnaGruppi() {
+  const nomi = [...new Set(righeVeicoli().map(v => v.gruppo))];
+  const prima = {};
+  document.querySelectorAll('#gruppi tr[data-g]').forEach(tr => prima[tr.dataset.g] = {
+    baseline_combustibile: tr.querySelector('select').value, baseline_km_l: tr.querySelectorAll('input')[0].value, consumo_kwh_km: tr.querySelectorAll('input')[1].value});
+  const cfg = g => prima[g] || (FLOTTA && FLOTTA.gruppi[g]) || {};
+  $('gruppi').innerHTML = nomi.length ? nomi.map(g => { const c = cfg(g); return `<tr data-g="${esc(g)}"><td>${esc(g)}</td>
+    <td><select aria-label="Combustibile"><option value="diesel"${c.baseline_combustibile === 'benzina' ? '' : ' selected'}>Diesel</option><option value="benzina"${c.baseline_combustibile === 'benzina' ? ' selected' : ''}>Benzina</option></select></td>
+    <td class="n"><input inputmode="decimal" style="width:80px;text-align:right" value="${esc(c.baseline_km_l ?? 15)}" aria-label="km/L"></td>
+    <td class="n"><input inputmode="decimal" style="width:80px;text-align:right" value="${esc(c.consumo_kwh_km ?? 0.2)}" aria-label="kWh/km"></td></tr>`; }).join('')
+    : '<tr><td colspan="4" class="note">Inserisci le auto a sinistra.</td></tr>';
+}
+function corpoFlotta() {
+  const gruppi = {};
+  document.querySelectorAll('#gruppi tr[data-g]').forEach(tr => gruppi[tr.dataset.g] = {
+    baseline_combustibile: tr.querySelector('select').value,
+    baseline_km_l: Number(tr.querySelectorAll('input')[0].value.replace(',', '.')),
+    consumo_kwh_km: Number(tr.querySelectorAll('input')[1].value.replace(',', '.'))});
+  return {nome: $('nome').value.trim(), veicoli: righeVeicoli(), gruppi, colonnine_mid: $('mid').checked};
+}
+async function salvaFlotta() {
+  const b = corpoFlotta();
+  if (b.nome.length < 2 || !b.veicoli.length) { msg('statoFlotta', 'Servono un nome e almeno un\'auto.', true); return; }
+  msg('statoFlotta', 'Salvo…');
+  try {
+    const d = FLOTTA ? await json('/api/v1/misura/flotte/' + FLOTTA.id, b, 'PUT') : await json('/api/v1/misura/flotte', b);
+    msg('statoFlotta', 'Salvata.'); await elencoFlotte(d.id);
+  } catch (e) { if (e.message !== 'accesso') msg('statoFlotta', e.message, true); }
+}
+function nuova() {
+  FLOTTA = null; $('selFlotta').value = ''; $('nome').value = ''; $('veicoli').value = ''; $('mid').checked = false;
+  disegnaGruppi(); $('dettaglio').classList.add('nascosto'); msg('statoFlotta', '');
+}
+async function elencoFlotte(scegli) {
+  const d = await json('/api/v1/misura/flotte');
+  $('avvisoArchivio').classList.toggle('nascosto', d.archivio_persistente);
+  $('selFlotta').innerHTML = '<option value="">Scegli una flotta…</option>' + d.flotte.map(f => `<option value="${f.id}">${esc(f.nome)} · ${f.veicoli} auto</option>`).join('');
+  const id = scegli || localStorage.getItem('y35_misura_flotta') || (d.flotte[0] || {}).id;
+  if (id && d.flotte.some(f => f.id === id)) { $('selFlotta').value = id; await apri(id); } else nuova();
+}
+async function apri(id) {
+  if (!id) { nuova(); return; }
+  localStorage.setItem('y35_misura_flotta', id);
+  FLOTTA = await json('/api/v1/misura/flotte/' + id);
+  $('nome').value = FLOTTA.nome; $('mid').checked = !!FLOTTA.colonnine_mid;
+  $('veicoli').value = FLOTTA.veicoli.map(v => [v.targa, v.gruppo, v.conducente, (v.badge || []).join(', ')].join('; ')).join('\n');
+  disegnaGruppi(); disegnaDettaglio();
+}
+function link(v) { return location.origin + '/auto?t=' + encodeURIComponent(v.token); }
+function disegnaDettaglio() {
+  const f = FLOTTA; $('dettaglio').classList.remove('nascosto');
+  $('conducenti').innerHTML = f.veicoli.map((v, i) => {
+    const testo = `Ciao${v.conducente ? ' ' + v.conducente.split(' ')[0] : ''}, questo è il link per la tua auto ${v.targa}: una volta al mese fotografa il contachilometri e carica le ricevute delle ricariche fuori dall'azienda. ${link(v)}`;
+    return `<tr><td class="targa">${esc(v.targa)}<div class="note">${esc(v.gruppo)}${v.badge.length ? ' · badge ' + esc(v.badge.join(', ')) : ' · <span style="color:var(--rosso)">nessun badge</span>'}</div></td>
+      <td>${esc(v.conducente || '–')}</td>
+      <td>${v.foto_mese_mancante ? '<span class="pill da">Foto da fare</span>' : '<span class="pill ok">Foto inviata</span>'}</td>
+      <td class="n">${v.ultima_lettura ? fmt(v.ultima_lettura.km) + ' km<div class="note">' + data(v.ultima_lettura.data) + '</div>' : '–'}</td>
+      <td class="n" data-l="Ricevute">${v.ricevute}</td>
+      <td><div class="azioni"><button class="mini sec" data-copia="${i}">Copia link</button><a class="note" href="https://wa.me/?text=${encodeURIComponent(testo)}" target="_blank" rel="noopener">WhatsApp</a></div></td></tr>`;
+  }).join('');
+  document.querySelectorAll('[data-copia]').forEach(b => b.onclick = async () => {
+    const v = f.veicoli[+b.dataset.copia];
+    try { await navigator.clipboard.writeText(link(v)); b.textContent = 'Copiato'; } catch (e) { prompt('Link del conducente', link(v)); }
+  });
+  $('lettTarga').innerHTML = f.veicoli.map(v => `<option>${esc(v.targa)}</option>`).join('');
+  const s = f.sessioni;
+  msg('statoSessioni', s.numero ? `${fmt(s.numero)} sessioni importate (${fmt(s.kwh, 1)} kWh, dal ${data(s.da)} al ${data(s.a)}).` : 'Nessuna sessione importata.');
+  const bs = Object.entries(f.baseline_storica || {});
+  msg('statoFuel', bs.length ? 'Baseline misurata: ' + bs.map(([g, v]) => `${g} ${fmt(v.km_l, 2)} km/L`).join(' · ') : 'Baseline da km/L dichiarato.');
+  const nomi = {lettura_km: 'Contachilometri', ricevuta: 'Ricevuta'};
+  $('eventi').innerHTML = f.eventi.length ? f.eventi.slice(0, 40).map(e => `<tr>
+      <td>${esc(new Date(e.ts).toLocaleString('it-IT', {dateStyle: 'short', timeStyle: 'short'}))}</td>
+      <td class="targa">${esc(e.targa)}</td>
+      <td>${nomi[e.tipo]}${e.tipo === 'ricevuta' ? ' ' + (e.tipo_ricarica === 'casa' ? 'casa' : 'pubblica') + ' del ' + data(e.data) : ''}${e.fonte === 'team' ? ' (team)' : ''}${e.corretto_a_mano ? ' <span class="pill da">corretto a mano</span>' : ''}</td>
+      <td class="n">${e.tipo === 'lettura_km' ? fmt(e.km) + ' km' : fmt(e.kwh, 1) + ' kWh'}</td>
+      <td><div class="azioni">${e.foto_sha ? `<button class="mini sec" data-foto="${e.foto_sha}">Foto</button>` : ''}<button class="mini sec" data-annulla="${e.id}">Annulla</button></div></td></tr>`).join('')
+    : '<tr><td colspan="5" class="note">Ancora nessun invio dai conducenti.</td></tr>';
+  document.querySelectorAll('[data-foto]').forEach(b => b.onclick = async () => {
+    const r = await api(`/api/v1/misura/flotte/${f.id}/allegati/${b.dataset.foto}`); window.open(URL.createObjectURL(await r.blob()), '_blank');
+  });
+  document.querySelectorAll('[data-annulla]').forEach(b => b.onclick = async () => {
+    b.disabled = true; await json(`/api/v1/misura/flotte/${f.id}/eventi/${b.dataset.annulla}/annulla`, {}); await apri(f.id);
+  });
+}
+
+// ── Import ──
+$('fileSessioni').onchange = async e => {
+  const f = e.target.files[0]; if (!f || !FLOTTA) return; msg('statoSessioni', 'Importo…');
+  try {
+    const d = await json(`/api/v1/misura/flotte/${FLOTTA.id}/sessioni`, {csv_text: await leggiFile(f, true)});
+    await apri(FLOTTA.id);
+    msg('statoSessioni', `${fmt(d.nuove)} sessioni nuove (${fmt(d.kwh_nuove, 1)} kWh), ${fmt(d.gia_presenti)} già presenti, ${d.scartate.length} righe scartate.` +
+      (d.non_attribuite.sessioni ? ` ${d.non_attribuite.sessioni} sessioni con badge non associati a un'auto: ${d.non_attribuite.badge.join(', ')}.` : ''));
+  } catch (err) { if (err.message !== 'accesso') msg('statoSessioni', err.message, true); }
+  e.target.value = '';
+};
+$('fileFuel').onchange = async e => {
+  const f = e.target.files[0]; if (!f || !FLOTTA) return; msg('statoFuel', 'Importo…');
+  try {
+    const d = await json(`/api/v1/misura/flotte/${FLOTTA.id}/baseline`, {csv_text: await leggiFile(f, true)});
+    await apri(FLOTTA.id);
+    const err = d.controlli_qualita.filter(c => c.livello === 'errore').length;
+    if (err) msg('statoFuel', $('statoFuel').textContent + ` · ${err} errori nei dati: ` + d.controlli_qualita.filter(c => c.livello === 'errore').map(c => c.messaggio).join(' '), true);
+  } catch (err) { if (err.message !== 'accesso') msg('statoFuel', err.message, true); }
+  e.target.value = '';
+};
+$('btnLett').onclick = async () => {
+  const km = Number(String($('lettKm').value).replace(/[.\s]/g, ''));
+  if (!km || !$('lettData').value) { msg('statoLett', 'Inserisci data e km.', true); return; }
+  try { await json(`/api/v1/misura/flotte/${FLOTTA.id}/letture`, {targa: $('lettTarga').value, data: $('lettData').value, km});
+    msg('statoLett', 'Lettura aggiunta.'); $('lettKm').value = ''; await apri(FLOTTA.id); }
+  catch (err) { if (err.message !== 'accesso') msg('statoLett', err.message, true); }
+};
+$('fileArchivio').onchange = async e => {
+  const f = e.target.files[0]; if (!f) return; msg('statoArchivio', 'Ripristino…');
+  try { const d = await json('/api/v1/misura/archivio', {zip_base64: await leggiFile(f, false)}); msg('statoArchivio', `Ripristinate ${d.flotte.length} flotte.`); await elencoFlotte(d.flotte[0]); }
+  catch (err) { if (err.message !== 'accesso') msg('statoArchivio', err.message, true); }
+  e.target.value = '';
+};
+
+// ── Risultato ──
+const COLORI = {dep: '#0B5F7D', ric: '#3AA548', stima: '#E0A526'};
+async function calcola() {
+  if (!FLOTTA) return; msg('statoRisultato', 'Calcolo…');
+  try {
+    const d = await json(`/api/v1/misura/flotte/${FLOTTA.id}/risultato`, {mese_da: $('meseDa').value || null, mese_a: $('meseA').value || null});
+    ULTIMO = d;
+    if (!d.risultato) { $('risultato').classList.add('nascosto'); msg('statoRisultato', 'Ancora nessun mese calcolabile: per ogni auto servono due letture del contachilometri.'); disegnaControlli(d.aggregazione.controlli); return; }
+    msg('statoRisultato', ''); $('risultato').classList.remove('nascosto');
+    const t = d.risultato.totale, agg = d.aggregazione;
+    const kwhDep = agg.periodi.reduce((s, p) => s + p.kwh_deposito, 0);
+    const kwhStima = agg.periodi.reduce((s, p) => s + p.kwh_stimati_non_documentati, 0);
+    const kwhRic = agg.periodi.reduce((s, p) => s + p.kwh_pubblica + p.kwh_casa_ricevute, 0);
+    const kwhTot = kwhDep + kwhStima + kwhRic || 1;
+    $('kpi').innerHTML = `
+      <div class="t verde"><div class="v">${fmt(t.riduzione_netta_tco2e, 2)} t</div><div class="l">CO2 evitata netta dal ${data(t.periodo_da)} al ${data(t.periodo_a)}</div></div>
+      <div class="t"><div class="v">${fmt(t.km_periodo)}</div><div class="l">km percorsi in elettrico</div></div>
+      <div class="t"><div class="v">${fmt(100 * kwhDep / kwhTot)}%</div><div class="l">energia misurata dalle colonnine</div></div>
+      <div class="t"><div class="v">${fmt(t.incertezza.sconto_applicato_pct, 1)}%</div><div class="l">sconto di incertezza (${esc(t.qualita_dati)})</div></div>`;
+    $('barraFonti').innerHTML = [['dep', kwhDep], ['ric', kwhRic], ['stima', kwhStima]].map(([k, v]) => `<i style="width:${100 * v / kwhTot}%;background:${COLORI[k]}"></i>`).join('');
+    $('legendaFonti').innerHTML = `<span style="--c:${COLORI.dep}">Colonnine aziendali ${fmt(kwhDep)} kWh</span><span style="--c:${COLORI.ric}">Ricevute conducenti ${fmt(kwhRic)} kWh</span><span style="--c:${COLORI.stima}">Ricarica non documentata, stimata per eccesso ${fmt(kwhStima)} kWh</span>`;
+    $('mesi').innerHTML = d.risultato.periodi.map((r, i) => { const p = agg.periodi[i]; const km = Object.values(p.km_per_gruppo).reduce((a, b) => a + b, 0);
+      return `<tr><td>${data(r.periodo_da)} – ${data(r.periodo_a)}</td><td class="n" data-l="km">${fmt(km)}</td><td class="n" data-l="kWh colonnine">${fmt(p.kwh_deposito, 1)}</td><td class="n" data-l="kWh ricevute">${fmt(p.kwh_pubblica + p.kwh_casa_ricevute, 1)}</td><td class="n" data-l="kWh stimati">${fmt(p.kwh_stimati_non_documentati, 1)}</td><td class="n" data-l="CO2 evitata"><b>${fmt(r.riduzione_netta_tco2e, 3)} t</b></td><td class="n" data-l="Sconto">${fmt(r.incertezza.sconto_applicato_pct, 1)}%</td></tr>`; }).join('');
+    $('perAuto').innerHTML = agg.dettaglio_auto.map(a => `<tr><td>${esc(a.mese)}</td><td class="targa">${esc(a.targa)}</td><td class="n" data-l="km">${fmt(a.km)}</td><td class="n" data-l="kWh colonnine">${fmt(a.kwh_colonnine, 1)}</td><td class="n" data-l="kWh ricevute">${fmt(a.kwh_pubblica + a.kwh_casa, 1)}</td><td class="n" data-l="kWh stimati">${fmt(a.kwh_stimati, 1)}</td><td class="n" data-l="Documentato">${a.quota_documentata_pct == null ? '–' : fmt(a.quota_documentata_pct) + '%'}</td></tr>`).join('');
+    disegnaControlli(agg.controlli.concat((d.risultato.controlli_qualita || []).map(c => ({...c, messaggio: c.periodo + ': ' + c.messaggio}))), t.avvertenze);
+    $('dicitura').textContent = DICITURA + `. Metodologia ${t.versione_metodologia}, fattori ${t.versione_fattori}.`;
+  } catch (e) { if (e.message !== 'accesso') msg('statoRisultato', e.message, true); }
+}
+function disegnaControlli(c, avvertenze) {
+  const righe = (c || []).map(x => `<li class="${x.livello === 'errore' ? 'errore' : ''}">${x.targa ? '<span class="targa">' + esc(x.targa) + '</span> ' : ''}${esc(x.messaggio)}</li>`)
+    .concat((avvertenze || []).map(a => `<li>${esc(a)}</li>`));
+  $('controlli').innerHTML = righe.length ? righe.join('') : '<li>Nessuna anomalia.</li>';
+}
+function scarica(blob, nome) { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = nome; a.click(); }
+$('btnEvidenze').onclick = async () => {
+  if (!ULTIMO || !ULTIMO.richiesta_ex_post) return;
+  const d = await json('/api/v1/carbon/evidence-pack', {tipo: 'ex_post', ex_post: ULTIMO.richiesta_ex_post});
+  scarica(new Blob([JSON.stringify(d, null, 1)], {type: 'application/json'}), `Y35-evidenze-CO2-${FLOTTA.id}.json`);
+};
+$('btnArchivio').onclick = async () => scarica(await (await api(`/api/v1/misura/flotte/${FLOTTA.id}/archivio`)).blob(), `Y35-misura-${FLOTTA.id}.zip`);
+
+async function avvia() {
+  $('accesso').classList.add('nascosto'); $('area').classList.remove('nascosto');
+  try { await elencoFlotte(); } catch (e) { if (e.message !== 'accesso') msg('statoFlotta', e.message, true); }
+}
+$('btnAccedi').onclick = entra;
+$('pwd').onkeydown = e => { if (e.key === 'Enter') entra(); };
+$('btnNuova').onclick = nuova; $('btnSalva').onclick = salvaFlotta; $('btnCalcola').onclick = calcola;
+$('selFlotta').onchange = e => apri(e.target.value);
+$('veicoli').oninput = disegnaGruppi;
+$('dicitura').textContent = DICITURA;
+if ((tok().split('.')[1] || '') === 'int') avvia(); else mostraAccesso();
+</script>
+</body>
+</html>
