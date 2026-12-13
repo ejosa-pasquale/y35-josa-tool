@@ -329,3 +329,55 @@ def compute_business_report(
             "attesa_p95_min": round(rb_wait_p95, 1),
         },
     }
+
+
+def allinea_analisi_calibrata(report: dict, cal: dict) -> dict:
+    """Allinea il Business Report all'analisi calibrata della chat (stessi numeri dei risultati e
+    del report cliente): CAPEX con linea elettrica e wallbox, risparmio a regime, payback e VAN del
+    business case Y35, copertura della domanda in sede verificata sulle settimane.
+
+    Il modello generico del report (gasolio su 365 giorni, acquisto veicoli, copertura sul
+    fabbisogno totale incluso quello caricato a casa) resta per i grafici di dettaglio; i KPI di
+    sintesi e i semafori usano i numeri calibrati, cosi' la stessa analisi non mostra due payback."""
+    r = dict(report)
+    capex = float(cal.get("capex_eur") or 0.0)
+    risp = float(cal.get("risparmio_a_regime_eur") or 0.0)
+    pb = cal.get("payback_mesi")
+    cop = float(cal.get("copertura_pct") or r.get("copertura_pct") or 0.0)
+    budget = cal.get("budget_eur") if cal.get("budget_indicato") else None
+    r.update({
+        "fonte_kpi": "analisi calibrata Y35 (chat)",
+        "capex_eur": float(cal.get("capex_hardware_eur") or capex),
+        "infrastruttura_eur": float(cal.get("infrastruttura_eur") or 0.0),
+        "capex_wallbox_casa_eur": float(cal.get("capex_wallbox_casa_eur") or 0.0),
+        "n_wallbox_casa": int(cal.get("n_wallbox_casa") or 0),
+        "capex_totale_eur": capex,
+        "budget_ratio_pct": round(capex / float(budget) * 100.0, 1) if budget else None,
+        "ops_saving_annuo_eur": round(risp, 0),
+        "simple_payback_anni": round(pb / 12.0, 2) if pb else None,
+        "payback_anni": math.ceil(pb / 12.0) if pb else None,
+        "npv_eur": cal.get("van_eur"),
+        "fin_horizon_anni": 5,
+        "copertura_pct": round(cop, 1),
+        "quota_pubblica_pct": round(max(0.0, 100.0 - cop), 1),
+    })
+    st = dict(r.get("status") or {})
+    st["copertura"] = "OK" if cal.get("verifica_superata") and cop >= 95 else ("ATTENZIONE" if cop >= 85 else "REVIEW")
+    st["finanza"] = "OK" if risp > 0 and pb and pb <= 72 else ("ATTENZIONE" if risp > 0 else "REVIEW")
+    r["status"] = st
+    motivi = [m for m in (r.get("reasoning") or []) if "ricarica pubblica" not in m and "saving operativo" not in m]
+    dec = "GO"
+    if st["copertura"] == "REVIEW":
+        dec = "REVIEW"
+        motivi.insert(0, "copertura della domanda di ricarica in sede non verificata")
+    if risp <= 0:
+        dec = "REVIEW"
+        motivi.append("risparmio annuo non positivo")
+    elif not pb or pb > 72:
+        dec = dec if dec == "REVIEW" else "GO CON ATTENZIONE"
+        motivi.append("rientro dell'investimento (punti + linea elettrica) oltre 6 anni")
+    if dec == "GO" and any("peak shaving" in m or "attese" in m for m in motivi):
+        dec = "GO CON ATTENZIONE"
+    r["decisione"] = dec
+    r["reasoning"] = motivi or ["scenario equilibrato su servizio, energia e ritorno economico"]
+    return r

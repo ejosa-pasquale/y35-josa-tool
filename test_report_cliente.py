@@ -111,7 +111,10 @@ guidato = {"gruppi": [dict(gruppo="Auto BEV", n_veicoli=10, consumo_kwh_km=0.18,
 from app.report_cliente import analisi_da_percorso_guidato
 ag = analisi_da_percorso_guidato(guidato)
 assert ag["sedi"][0]["configurazione_raccomandata"] == {"Colonnina AC trifase": 6}
-assert ag["gruppo"]["capex_eur"] == 15000 and ag["sedi"][0]["n_phev"] == 6 and ag["sedi"][0]["n_bev"] == 10
+g_ag = ag["gruppo"]
+assert g_ag["capex_hardware_eur"] == 15000 and g_ag["infrastruttura_eur"] > 0
+assert abs(g_ag["capex_eur"] - 15000 - g_ag["infrastruttura_eur"]) < 1, "CAPEX = punti + linea elettrica"
+assert ag["sedi"][0]["n_phev"] == 6 and ag["sedi"][0]["n_bev"] == 10
 dg = costruisci_report(jsonable_encoder(ag), CLIENTE, grafici)
 assert any(b["t"] == "h1" and b["testo"].endswith("Ricarica Domestica: un Plus da Incentivare, non da Imporre") for b in dg.blocchi)
 res = c.post("/api/v1/report-cliente", json={"percorso_guidato": guidato, "cliente": CLIENTE, "formato": "docx"},

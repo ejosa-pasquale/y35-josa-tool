@@ -145,8 +145,10 @@ bc = g["business_case"]
 print(f"[caso C] chat: {s1['configurazione_raccomandata']} + {g['n_wallbox_casa']} wallbox, CAPEX {g['capex_eur']:.0f} "
       f"(report 67.000), risparmio {g['risparmio_a_regime_eur']:.0f} (report 71.128), payback {bc['payback_mesi']} mesi, "
       f"con rete {bc['con_adeguamento_rete']['payback_mesi']} mesi (report 32 e 47)")
-assert g["n_wallbox_casa"] == 22 and g["capex_eur"] == 67000, "17 punti AC + 22 wallbox come nel report"
-assert g["capex_eur"] == g["capex_hardware_eur"] + g["capex_wallbox_casa_eur"], "la rete e' una voce a parte"
+assert g["n_wallbox_casa"] == 22 and g["capex_hardware_eur"] + g["capex_wallbox_casa_eur"] == 67000, "17 punti AC + 22 wallbox come nel report"
+# CAPEX = punti + wallbox + linea elettrica (dorsale, quadri, scavi: il report del caso C non la contava); la rete e' a parte
+assert g["infrastruttura_eur"] > 0
+assert abs(g["capex_eur"] - (g["capex_hardware_eur"] + g["capex_wallbox_casa_eur"] + g["infrastruttura_eur"])) < 1
 assert abs(g["risparmio_a_regime_eur"] - 71128) / 71128 <= 0.10
 assert s1["economia"]["quota_elettrica_phev_pct"] == 75.0  # 12 kWh / 0,20 = 60 km su 80
 assert s1["economia"]["base_carburante"] == "spesa reale"

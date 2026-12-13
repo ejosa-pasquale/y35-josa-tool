@@ -766,6 +766,24 @@ def sensitivity_analysis(req: dict, _=Depends(auth.richiede_accesso_valido)):
         raise HTTPException(status_code=422, detail=str(e))
 
 
+@app.post("/api/v1/costo-infrastruttura", tags=["analisi"])
+def costo_infrastruttura(req: dict, _=Depends(auth.richiede_accesso_valido)):
+    """Computo della linea elettrica di sede (dorsale, quadri, cavi, lavoro, scavi; colonnine escluse)
+    per una configurazione: stesso calcolo del business case della chat e del report cliente."""
+    from josa_core.costo_infrastruttura import costo_infrastruttura_da_config
+    try:
+        cfg = {str(k): int(v) for k, v in (req.get("config") or {}).items() if int(v or 0) > 0}
+        if not cfg:
+            raise ValueError("Configurazione vuota.")
+        lung = req.get("lunghezza_dorsale_m")
+        lung = float(lung) if lung not in (None, "") else None
+        if lung is not None and not 1 <= lung <= 1000:
+            raise ValueError("Lunghezza della dorsale tra 1 e 1000 m.")
+        return costo_infrastruttura_da_config(cfg, req.get("catalogo_hardware") or [], req.get("policy") or {}, lung)
+    except (ValueError, TypeError) as e:
+        raise HTTPException(status_code=422, detail=str(e))
+
+
 @app.post("/api/v1/business-report", tags=["analisi"])
 def business_report(req: dict, _=Depends(auth.richiede_accesso_valido)):
     """Business Report completo — tutti i KPI del Business Advisor Streamlit:
@@ -822,8 +840,21 @@ def business_report(req: dict, _=Depends(auth.richiede_accesso_valido)):
                         "caricato": s.get("energia_kwh", 0.0),
                     })
 
+        # Percorso guidato: il CAPEX del report comprende anche la linea elettrica di sede (stesso
+        # computo della chat); dalla chat i KPI arrivano gia' calibrati (analisi_calibrata).
+        infra_eur = 0.0
+        if not isinstance(req.get("analisi_calibrata"), dict) and config:
+            from josa_core.costo_infrastruttura import costo_infrastruttura_da_config
+            try:
+                infra_eur = costo_infrastruttura_da_config(
+                    {k: int(v) for k, v in config.items() if v}, req.get("catalogo_hardware", []),
+                    req.get("policy", {}))["totale_eur"]
+            except (ValueError, TypeError):
+                infra_eur = 0.0
+        kpi_base = dict(res_base.get("kpi", {}))
+        kpi_base["c_cap"] = float(kpi_base.get("c_cap", 0.0)) + infra_eur
         report = compute_business_report(
-            kpi=res_base.get("kpi", {}),
+            kpi=kpi_base,
             kpi_stress=res_stress.get("kpi", {}),
             config=config,
             timeline_p=res_base.get("timeline_p_kw", []),
@@ -849,6 +880,12 @@ def business_report(req: dict, _=Depends(auth.richiede_accesso_valido)):
         _carbon_res = eng._carbon_from_kpi(res_base.get("kpi", {}), gruppi, fuel_br, carbon_br, res_base.get("timeline_p_kw"))
         report["carbon"] = eng._carbon_summary(_carbon_res)
         report["carbon"]["valore_economico"] = _carbon_res["valore_economico"]
+        if infra_eur:
+            report["infrastruttura_eur"] = round(infra_eur, 2)
+            report["capex_totale_eur"] = float(report.get("capex_totale_eur") or 0.0)
+        if isinstance(req.get("analisi_calibrata"), dict):
+            from josa_core.business_report import allinea_analisi_calibrata
+            report = allinea_analisi_calibrata(report, req["analisi_calibrata"])
         return report
     except ValueError as e:
         raise HTTPException(status_code=422, detail=str(e))
