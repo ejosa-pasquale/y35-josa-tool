@@ -6,7 +6,7 @@ in UI, report ed export. Non vanno mai riscritte a mano altrove: si importano da
 - DICITURA_ASSEVERAZIONE: solo nella Relazione tecnica asseverata dell'ex-post.
 """
 
-METODOLOGIA_VERSIONE = "1.1.0"
+METODOLOGIA_VERSIONE = "1.2.0"
 
 DICITURA_METODOLOGIA = "Metodologia allineata alla ISO 14064-2, verificabile da terza parte"
 

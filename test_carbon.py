@@ -271,10 +271,10 @@ def verifica_dicitura_documento(testo: str, nome: str):
                                  f"'{resto[max(0, resto.find('14064') - 80):resto.find('14064') + 40]}'"
 
 
-# --- 15. Versione metodologia 1.1.0 ---
-assert carbon.METODOLOGIA_VERSIONE == "1.1.0"
-assert r["versione_metodologia"] == "1.1.0"
-assert "1.1.0" in (ROOT / "docs" / "carbon_methodology.md").read_text(encoding="utf-8")
+# --- 15. Versione metodologia 1.2.0 ---
+assert carbon.METODOLOGIA_VERSIONE == "1.2.0"
+assert r["versione_metodologia"] == "1.2.0"
+assert "1.2.0" in (ROOT / "docs" / "carbon_methodology.md").read_text(encoding="utf-8")
 
 # --- 16. Baseline tra alternative ---
 from josa_core.carbon.quantify import AVVISO_SOSTITUTO
@@ -498,5 +498,5 @@ if not os.environ.get("ACCESS_PASSWORD"):
         assert rr.status_code == 200 and rr.content[:2] == b"PK", rr.text[:300]
     print("[api] baseline/import, project-plan, relazione-asseverata ok")
 
-print("OK: Carbon Accounting 1.1.0 — quantificazione, alternative di baseline, baseline storica, quota biogenica, "
+print("OK: Carbon Accounting 1.2.0 — quantificazione, alternative di baseline, baseline storica, quota biogenica, "
       "incertezza, CO2e, doppio conteggio, documenti, evidenze e dicitura verificati.")

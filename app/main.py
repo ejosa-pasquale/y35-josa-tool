@@ -36,9 +36,11 @@ app.add_middleware(
 
 
 from app.lead import router as lead_router
+from app.misura_reale import router as misura_router
 from josa_core.lead import eventi as lead_eventi
 
 app.include_router(lead_router)
+app.include_router(misura_router)
 
 
 @app.middleware("http")

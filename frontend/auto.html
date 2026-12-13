@@ -1,0 +1,235 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#0B5F7D">
+<title>La mia auto · Y35</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;600&display=swap">
+<style>
+:root{
+  --bg:#F5F7F9; --panel:#ffffff; --ink:#14232D; --muted:#55656F; --line:#DCE4EA; --tint:#E7F0F4;
+  --blu:#0B5F7D; --verde:#3AA548; --verde-testo:#23772F; --verde-chiaro:#E5F4E4; --giallo:#F9EEDA; --rosso:#B3261E;
+  --f-body:"Montserrat","Segoe UI",system-ui,sans-serif; --f-mono:"JetBrains Mono",ui-monospace,Menlo,Consolas,monospace;
+}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--f-body);font-size:16px;line-height:1.5}
+.top{background:var(--blu);color:#fff;padding:calc(14px + env(safe-area-inset-top,0px)) 18px 16px}
+.top .marchio{font-weight:800;font-size:20px;letter-spacing:.02em}
+.top .marchio b{color:#8FD694}
+.top .targa{font-family:var(--f-mono);font-weight:600;font-size:15px;background:#fff;color:var(--ink);border-radius:6px;padding:3px 8px;display:inline-block;margin-top:10px;letter-spacing:.06em}
+.top .chi{font-size:14px;opacity:.9;margin-top:6px}
+.wrap{max-width:560px;margin:0 auto;padding:18px max(16px,env(safe-area-inset-left,0px)) calc(40px + env(safe-area-inset-bottom,0px));display:grid;gap:16px}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:18px;display:grid;gap:12px}
+h1{font-size:19px;font-weight:700;margin:0}
+h2{font-size:17px;font-weight:700;margin:0}
+p{margin:0}
+.note{font-size:13.5px;color:var(--muted)}
+.stato{display:inline-flex;gap:6px;align-items:center;font-size:13px;font-weight:700;border-radius:999px;padding:4px 10px;width:max-content}
+.stato.ok{background:var(--verde-chiaro);color:var(--verde-testo)}
+.stato.da{background:var(--giallo);color:#6B4E00}
+button,.btn{font:inherit;font-weight:700;font-size:16px;border-radius:10px;padding:14px 16px;border:1px solid var(--blu);background:var(--blu);color:#fff;cursor:pointer;width:100%;text-align:center;display:block}
+button.sec,.btn.sec{background:#fff;color:var(--blu)}
+button.verde{background:var(--verde);border-color:var(--verde)}
+button:disabled{opacity:.5}
+input,select{font:inherit;font-size:17px;width:100%;padding:12px;border:1px solid var(--line);border-radius:10px;background:#fff;color:var(--ink)}
+input.km{font-family:var(--f-mono);font-size:24px;font-weight:600;text-align:center;letter-spacing:.04em}
+label{font-size:13.5px;font-weight:600;display:block;margin-bottom:4px}
+input[type=file]{display:none}
+.anteprima{max-width:100%;max-height:220px;border-radius:8px;border:1px solid var(--line);justify-self:center}
+.riga2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.scelta{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.scelta label{margin:0;border:1px solid var(--line);border-radius:10px;padding:12px;text-align:center;font-size:15px;cursor:pointer}
+.scelta input{display:none}
+.scelta input:checked+span{color:var(--blu)}
+.scelta label:has(input:checked){border-color:var(--blu);background:var(--tint)}
+.msg{font-size:14px}
+.msg:empty{display:none}
+.msg.err{color:var(--rosso)}
+.msg.ok{color:var(--verde-testo);font-weight:600}
+ul.storico{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+ul.storico li{display:flex;justify-content:space-between;gap:12px;font-size:14px;border-bottom:1px solid var(--line);padding-bottom:8px}
+ul.storico .v{font-family:var(--f-mono);font-weight:600;white-space:nowrap}
+.nascosto{display:none !important}
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="marchio">Y<b>35</b> · La mia auto</div>
+  <div class="targa" id="targa">…</div>
+  <div class="chi" id="chi"></div>
+</header>
+<main class="wrap">
+  <section class="panel nascosto" id="errore">
+    <h1>Link non valido</h1>
+    <p class="note" id="erroreMsg">Apri il link personale che ti ha mandato il referente della flotta.</p>
+  </section>
+
+  <section class="panel nascosto" id="pannelloKm">
+    <h1>Foto del contachilometri</h1>
+    <span class="stato da" id="statoMese">Da fare questo mese</span>
+    <p class="note">Una volta al mese, a motore acceso, inquadra il contachilometri totale. Il numero lo leggiamo noi: tu controlli solo che sia giusto.</p>
+    <input type="file" id="fileKm" accept="image/*" capture="environment">
+    <button id="btnKm">📷 Scatta la foto</button>
+    <div id="confermaKm" class="nascosto" style="display:grid;gap:12px">
+      <img class="anteprima" id="antKm" alt="Foto del contachilometri">
+      <label for="km">Chilometri totali</label>
+      <input class="km" id="km" inputmode="numeric" autocomplete="off" placeholder="es. 45230">
+      <p class="note" id="notaKm"></p>
+      <button class="verde" id="btnSalvaKm">Conferma i km</button>
+    </div>
+    <div class="msg" id="msgKm" role="status"></div>
+  </section>
+
+  <section class="panel nascosto" id="pannelloRic">
+    <h2>Hai ricaricato fuori dall'azienda?</h2>
+    <p class="note">Carica la ricevuta della colonnina pubblica oppure la schermata dell'app della wallbox di casa. Va bene una foto o un PDF.</p>
+    <input type="file" id="fileRic" accept="image/*,application/pdf">
+    <button class="sec" id="btnRic">➕ Aggiungi una ricevuta</button>
+    <div id="confermaRic" class="nascosto" style="display:grid;gap:12px">
+      <div class="scelta" role="radiogroup" aria-label="Dove hai ricaricato">
+        <label><input type="radio" name="tipo" value="pubblica" checked><span>Colonnina pubblica</span></label>
+        <label><input type="radio" name="tipo" value="casa"><span>A casa</span></label>
+      </div>
+      <div class="riga2">
+        <div><label for="dataRic">Data</label><input type="date" id="dataRic"></div>
+        <div><label for="kwh">kWh</label><input id="kwh" inputmode="decimal" placeholder="es. 32,5"></div>
+      </div>
+      <p class="note" id="notaRic"></p>
+      <button class="verde" id="btnSalvaRic">Conferma la ricevuta</button>
+    </div>
+    <div class="msg" id="msgRic" role="status"></div>
+  </section>
+
+  <section class="panel nascosto" id="pannelloStorico">
+    <h2>Ultimi invii</h2>
+    <ul class="storico" id="storico"></ul>
+    <p class="note">Usiamo solo chilometri e kWh per misurare la CO2 risparmiata dalla flotta. Nessuna posizione GPS. Le ricariche in azienda arrivano già dalle colonnine: non serve caricarle.</p>
+  </section>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmt = (n, d = 0) => Number(n).toLocaleString('it-IT', {minimumFractionDigits: d, maximumFractionDigits: d});
+const MESI = ['gennaio','febbraio','marzo','aprile','maggio','giugno','luglio','agosto','settembre','ottobre','novembre','dicembre'];
+
+// Il link personale arriva come ?t=...; lo teniamo nel telefono per le volte successive.
+let TOKEN = new URLSearchParams(location.search).get('t') || '';
+try { if (TOKEN) localStorage.setItem('y35_auto', TOKEN); else TOKEN = localStorage.getItem('y35_auto') || ''; } catch (e) {}
+let fotoKm = null, fotoRic = null;
+
+async function api(path, body) {
+  const r = await fetch(path, {method: body ? 'POST' : 'GET', headers: {'Content-Type': 'application/json', 'X-Conducente': TOKEN},
+    body: body ? JSON.stringify(body) : undefined});
+  let d = {}; try { d = await r.json(); } catch (e) {}
+  if (r.status === 401) { errore(d.detail); throw new Error(d.detail); }
+  if (!r.ok) throw new Error(d.detail || ('Errore ' + r.status));
+  return d;
+}
+function errore(msg) {
+  ['pannelloKm','pannelloRic','pannelloStorico'].forEach(id => $(id).classList.add('nascosto'));
+  $('errore').classList.remove('nascosto'); if (msg) $('erroreMsg').textContent = msg;
+  $('targa').textContent = '—';
+}
+
+// Foto ridotta a 1600 px in JPEG: si carica in fretta anche con poca rete.
+function riduci(file) {
+  return new Promise((ok, ko) => {
+    if (file.type === 'application/pdf') {
+      const fr = new FileReader(); fr.onload = () => ok({b64: fr.result, type: 'application/pdf', url: null}); fr.onerror = ko; fr.readAsDataURL(file); return;
+    }
+    const img = new Image(); const url = URL.createObjectURL(file);
+    img.onload = () => {
+      const s = Math.min(1, 1600 / Math.max(img.width, img.height));
+      const c = document.createElement('canvas'); c.width = Math.round(img.width * s); c.height = Math.round(img.height * s);
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      ok({b64: c.toDataURL('image/jpeg', 0.85), type: 'image/jpeg', url});
+    };
+    img.onerror = () => ko(new Error('Immagine non leggibile'));
+    img.src = url;
+  });
+}
+
+async function carica() {
+  if (!TOKEN) { errore(); return; }
+  const d = await api('/api/v1/misura/conducente');
+  $('targa').textContent = d.targa;
+  $('chi').textContent = [d.conducente, d.flotta].filter(Boolean).join(' · ');
+  ['pannelloKm','pannelloRic','pannelloStorico'].forEach(id => $(id).classList.remove('nascosto'));
+  const mese = MESI[new Date().getMonth()];
+  $('statoMese').className = 'stato ' + (d.foto_mese_fatta ? 'ok' : 'da');
+  $('statoMese').textContent = d.foto_mese_fatta ? `✓ Foto di ${mese} inviata` : `Da fare a ${mese}`;
+  $('btnKm').textContent = d.foto_mese_fatta ? '📷 Scatta un\'altra foto' : '📷 Scatta la foto';
+  window.ULTIMO_KM = d.ultimo_km;
+  $('storico').innerHTML = d.storico.length ? d.storico.map(e => e.tipo === 'lettura_km'
+      ? `<li><span>${esc(new Date(e.data).toLocaleDateString('it-IT'))} · contachilometri</span><span class="v">${fmt(e.km)} km</span></li>`
+      : `<li><span>${esc(new Date(e.data).toLocaleDateString('it-IT'))} · ricarica ${e.tipo_ricarica === 'casa' ? 'a casa' : 'pubblica'}</span><span class="v">${fmt(e.kwh, 1)} kWh</span></li>`).join('')
+    : '<li><span class="note">Ancora nessun invio.</span></li>';
+}
+
+$('btnKm').onclick = () => $('fileKm').click();
+$('fileKm').onchange = async e => {
+  const f = e.target.files[0]; if (!f) return;
+  $('msgKm').className = 'msg'; $('msgKm').textContent = 'Leggo il contachilometri…'; $('btnKm').disabled = true;
+  try {
+    const foto = await riduci(f);
+    const d = await api('/api/v1/misura/conducente/leggi-km', {file_base64: foto.b64, media_type: foto.type});
+    fotoKm = d.foto_sha;
+    $('antKm').src = foto.url; $('confermaKm').classList.remove('nascosto');
+    const l = d.lettura;
+    if (l && l.leggibile && l.km != null) {
+      $('km').value = l.km; $('notaKm').textContent = 'Letto dalla foto. Se non corrisponde, correggi il numero.';
+    } else {
+      $('km').value = ''; $('notaKm').textContent = (l && l.nota) ? l.nota : 'Scrivi i km che vedi nella foto.';
+    }
+    $('msgKm').textContent = '';
+    $('km').focus();
+  } catch (err) { $('msgKm').className = 'msg err'; $('msgKm').textContent = err.message; }
+  finally { $('btnKm').disabled = false; e.target.value = ''; }
+};
+$('btnSalvaKm').onclick = async () => {
+  const km = Number(String($('km').value).replace(/[.\s]/g, '').replace(',', '.'));
+  if (!km) { $('msgKm').className = 'msg err'; $('msgKm').textContent = 'Inserisci i km.'; return; }
+  try {
+    await api('/api/v1/misura/conducente/km', {foto_sha: fotoKm, km});
+    $('confermaKm').classList.add('nascosto');
+    $('msgKm').className = 'msg ok'; $('msgKm').textContent = `Grazie! ${fmt(km)} km registrati.`;
+    carica();
+  } catch (err) { $('msgKm').className = 'msg err'; $('msgKm').textContent = err.message; }
+};
+
+$('btnRic').onclick = () => $('fileRic').click();
+$('fileRic').onchange = async e => {
+  const f = e.target.files[0]; if (!f) return;
+  $('msgRic').className = 'msg'; $('msgRic').textContent = 'Leggo la ricevuta…'; $('btnRic').disabled = true;
+  try {
+    const foto = await riduci(f);
+    const d = await api('/api/v1/misura/conducente/leggi-ricevuta', {file_base64: foto.b64, media_type: foto.type});
+    fotoRic = d.foto_sha;
+    const l = d.lettura || {};
+    $('dataRic').value = l.data || new Date().toISOString().slice(0, 10);
+    $('kwh').value = l.kwh != null ? String(l.kwh).replace('.', ',') : '';
+    if (l.tipo === 'casa' || l.tipo === 'pubblica') document.querySelector(`input[name=tipo][value=${l.tipo}]`).checked = true;
+    $('notaRic').textContent = l.leggibile ? 'Dati letti dalla ricevuta: controllali prima di confermare.' : (l.nota || 'Inserisci data e kWh della ricarica.');
+    $('confermaRic').classList.remove('nascosto'); $('msgRic').textContent = '';
+  } catch (err) { $('msgRic').className = 'msg err'; $('msgRic').textContent = err.message; }
+  finally { $('btnRic').disabled = false; e.target.value = ''; }
+};
+$('btnSalvaRic').onclick = async () => {
+  const kwh = Number(String($('kwh').value).replace(',', '.'));
+  if (!kwh || !$('dataRic').value) { $('msgRic').className = 'msg err'; $('msgRic').textContent = 'Inserisci data e kWh.'; return; }
+  try {
+    await api('/api/v1/misura/conducente/ricevuta', {foto_sha: fotoRic, data: $('dataRic').value, kwh,
+      tipo: document.querySelector('input[name=tipo]:checked').value});
+    $('confermaRic').classList.add('nascosto');
+    $('msgRic').className = 'msg ok'; $('msgRic').textContent = `Grazie! Ricarica di ${fmt(kwh, 1)} kWh registrata.`;
+    carica();
+  } catch (err) { $('msgRic').className = 'msg err'; $('msgRic').textContent = err.message; }
+};
+
+carica().catch(() => {});
+</script>
+</body>
+</html>

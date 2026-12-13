@@ -1,6 +1,6 @@
 {
   "libreria": "Fattori di emissione Italia",
-  "versione": "2026.12-1",
+  "versione": "2026.12-2",
   "data_caricamento": "2026-12-12",
   "note": "Ogni valore riporta fonte, anno e stato. Aggiornare caricando una nuova versione del file o passando 'fattori_override' nella richiesta: l'override viene tracciato nel pacchetto evidenze.",
   "fattori": [
@@ -141,6 +141,11 @@
         "stato": "ipotesi_motivata",
         "motivazione": "kWh fatturati dai CPO, misurati dal contatore della colonnina pubblica (classe A tipica, +/-2%)."
       },
+      "ricevute_conducente": {
+        "valore_pct": 5.0,
+        "stato": "ipotesi_motivata",
+        "motivazione": "kWh dalle ricevute di ricarica pubblica o domestica caricate dal conducente e lette in automatico: misura del contatore della colonnina o della wallbox (+/-2%) piu' errori di lettura. La completezza non e' garantita: l'energia mancante rispetto a km x consumo di riferimento si aggiunge come stima (rimborsi_casa_stimati)."
+      },
       "telematica": {
         "valore_pct": 2.0,
         "stato": "ipotesi_motivata",
@@ -150,6 +155,11 @@
         "valore_pct": 4.0,
         "stato": "ipotesi_motivata",
         "motivazione": "Km da letture odometro: ordine di grandezza della tolleranza degli strumenti di bordo, piu' errori di trascrizione."
+      },
+      "odometro_foto": {
+        "valore_pct": 5.0,
+        "stato": "ipotesi_motivata",
+        "motivazione": "Km dalla foto mensile del contachilometri, letta in automatico e confermata dal conducente: tolleranza dello strumento di bordo (come 'odometro') piu' il rischio che la foto non sia dell'auto dichiarata. La foto con data e impronta SHA-256 resta come evidenza; le letture corrette a mano sono segnalate nei controlli."
       },
       "fuel_card": {
         "valore_pct": 0.5,

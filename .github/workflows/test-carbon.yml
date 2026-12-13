@@ -2,9 +2,9 @@ name: Test Carbon Accounting
 
 on:
   push:
-    paths: ["josa_core/carbon/**", "app/**", "test_carbon.py", "requirements*.txt", "docs/carbon_methodology.md"]
+    paths: ["josa_core/carbon/**", "app/**", "test_carbon.py", "test_misura_reale.py", "frontend/misura.html", "frontend/auto.html", "requirements*.txt", "docs/carbon_methodology.md"]
   pull_request:
-    paths: ["josa_core/carbon/**", "app/**", "test_carbon.py", "requirements*.txt", "docs/carbon_methodology.md"]
+    paths: ["josa_core/carbon/**", "app/**", "test_carbon.py", "test_misura_reale.py", "frontend/misura.html", "frontend/auto.html", "requirements*.txt", "docs/carbon_methodology.md"]
 
 jobs:
   test-carbon:
@@ -16,3 +16,4 @@ jobs:
           python-version: "3.12"
       - run: pip install -r requirements-test.txt
       - run: python test_carbon.py
+      - run: python test_misura_reale.py

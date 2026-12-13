@@ -910,10 +910,10 @@ class CarbonMonitoringPeriod(BaseModel):
     km_per_gruppo: dict[str, float]
     litri_benzina_phev: float = Field(default=0.0, ge=0)
     fonte_dati: str = Field(default="", description="Es. 'CPMS', 'contatore MID', 'telematica', 'fuel card'")
-    fonte_km: Optional[Literal["telematica", "odometro"]] = None
+    fonte_km: Optional[Literal["telematica", "odometro", "odometro_foto"]] = None
     fonte_kwh_deposito: Optional[Literal["contatore_mid", "export_cpms"]] = None
-    fonte_kwh_domestica: Optional[Literal["contatore_mid", "wallbox_con_misura", "rimborsi_casa_stimati"]] = None
-    fonte_kwh_pubblica: Optional[Literal["fatture_cpo", "export_cpms"]] = None
+    fonte_kwh_domestica: Optional[Literal["contatore_mid", "wallbox_con_misura", "rimborsi_casa_stimati", "ricevute_conducente"]] = None
+    fonte_kwh_pubblica: Optional[Literal["fatture_cpo", "export_cpms", "ricevute_conducente"]] = None
     fonte_litri_phev: Optional[Literal["fuel_card"]] = None
 
 

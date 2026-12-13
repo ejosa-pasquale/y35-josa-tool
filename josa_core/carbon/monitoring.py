@@ -21,10 +21,10 @@ from .uncertainty import fonte_da_testo
 
 # Fonti dati ammesse per ogni grandezza monitorata (chiavi della sezione 'incertezze.fonti_dati').
 FONTI_AMMESSE = {
-    "km": ("telematica", "odometro"),
+    "km": ("telematica", "odometro", "odometro_foto"),
     "kwh_deposito": ("contatore_mid", "export_cpms"),
-    "kwh_domestica": ("contatore_mid", "wallbox_con_misura", "rimborsi_casa_stimati"),
-    "kwh_pubblica": ("fatture_cpo", "export_cpms"),
+    "kwh_domestica": ("contatore_mid", "wallbox_con_misura", "rimborsi_casa_stimati", "ricevute_conducente"),
+    "kwh_pubblica": ("fatture_cpo", "export_cpms", "ricevute_conducente"),
     "litri_phev": ("fuel_card",),
 }
 FONTI_DEFAULT = {"km": "odometro", "kwh_deposito": "export_cpms", "kwh_domestica": "rimborsi_casa_stimati",
@@ -230,13 +230,9 @@ def _num(s: str) -> float:
     return float(s)
 
 
-def import_sessions_csv(text: str, periodo_da: Optional[date] = None, periodo_a: Optional[date] = None) -> dict:
-    """Legge l'export sessioni di un CPMS e restituisce i kWh di deposito aggregati.
-
-    Energia per sessione: colonna energia (kWh o Wh) se presente, altrimenti
-    meterStop - meterStart in Wh (convenzione OCPP). Le sessioni sono attribuite
-    al giorno di inizio. Sessioni duplicate (stesso transactionId) contate una volta.
-    """
+def leggi_sessioni_csv(text: str, periodo_da: Optional[date] = None, periodo_a: Optional[date] = None):
+    """Sessioni valide di un export CPMS: (sessioni, scartate, righe, colonne).
+    Ogni sessione: data, inizio (ISO), kwh, colonnina, id_tag, tx_id."""
     sample = text[:4096]
     try:
         dialect = csv.Sniffer().sniff(sample, delimiters=",;\t")
@@ -293,11 +289,22 @@ def import_sessions_csv(text: str, periodo_da: Optional[date] = None, periodo_a:
         if (periodo_da and d < periodo_da) or (periodo_a and d > periodo_a):
             continue
         sessioni.append({
-            "data": d, "kwh": kwh,
+            "data": d, "inizio": start.isoformat(), "kwh": kwh, "tx_id": tx,
             "colonnina": r[col["charge_point"]].strip() if "charge_point" in col and col["charge_point"] < len(r) else "",
             "id_tag": r[col["id_tag"]].strip() if "id_tag" in col and col["id_tag"] < len(r) else "",
         })
 
+    return sessioni, scartate, rows, col
+
+
+def import_sessions_csv(text: str, periodo_da: Optional[date] = None, periodo_a: Optional[date] = None) -> dict:
+    """Legge l'export sessioni di un CPMS e restituisce i kWh di deposito aggregati.
+
+    Energia per sessione: colonna energia (kWh o Wh) se presente, altrimenti
+    meterStop - meterStart in Wh (convenzione OCPP). Le sessioni sono attribuite
+    al giorno di inizio. Sessioni duplicate (stesso transactionId) contate una volta.
+    """
+    sessioni, scartate, rows, col = leggi_sessioni_csv(text, periodo_da, periodo_a)
     per_mese = {}
     per_colonnina = {}
     for s in sessioni:
