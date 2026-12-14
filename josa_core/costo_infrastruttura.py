@@ -65,7 +65,7 @@ PREZZI = {
     "passo_stalli_m": 2.5, "testa_linea_m": 3.0, "risalita_linea_m": 3.8,
 }
 
-LUNGHEZZA_DORSALE_STANDARD_M = 50.0
+LUNGHEZZA_DORSALE_STANDARD_M = 30.0   # cabina/contatore -> parcheggio, se non indicata
 
 
 def _a_soglia(tab: dict, v: float) -> float:
@@ -111,7 +111,7 @@ def costo_infrastruttura(n_ac: int, n_dc: int, potenza_dorsale_kw: float,
 
     n_ac / n_dc: punti da alimentare; potenza_dorsale_kw: potenza per cui si predispone la dorsale
     (limite del DLM + DC); lunghezza_dorsale_m: distanza quadro esistente/cabina -> quadro di campo
-    (standard 50 m); dlm: misuratore e interfaccia DLM (default: se la potenza nominale dei punti AC
+    (standard 30 m); dlm: misuratore e interfaccia DLM (default: se la potenza nominale dei punti AC
     supera la potenza di dorsale). sezione_mm2 / in_a: per imporre la dorsale di un progetto."""
     P = dict(PREZZI, **(prezzi or {}))
     n = int(n_ac) + int(n_dc)

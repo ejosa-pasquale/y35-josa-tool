@@ -1034,8 +1034,11 @@ def costruisci_report(analisi: dict, cliente: dict, grafici=None) -> Doc:
             "lavoro elettrico, scavi, tubi, pozzetti, basamenti e segnaletica, ingegneria e oneri della sicurezza (3,95%). "
             "Prezzi da offerte EV Field Service 2023 attualizzati al 2026 (ISTAT costo di costruzione ×1,065, rame ×1,30) e "
             "listino di fornitura 2026; opere civili a € 42,6 l'ora. Restano esclusi l'apparato DC, l'adeguamento della "
-            "fornitura con il distributore e gli imprevisti di scavo. La dorsale, se non indicata, è di 50 m: il sopralluogo "
-            "e la planimetria sostituiscono le lunghezze ipotizzate.")
+            "fornitura con il distributore e gli imprevisti di scavo. La linea comprende anche l'impianto interno che i "
+            "report standard stimano a forfait (quadro, distribuzione ai punti, DLM): non si somma un adeguamento della rete "
+            "interna in più. Se la distanza dalla cabina o dal contatore non è indicata, la dorsale è di 30 m e i punti sono "
+            "in fila lungo il parcheggio, uno ogni 2,5 m, con il quadro di campo in testa: il sopralluogo e la planimetria "
+            "sostituiscono queste lunghezze.")
     d.p("I costi unitari sono quelli del catalogo Y35 e vanno confermati con preventivi dopo il sopralluogo. "
         "L'adeguamento della rete è " + ("incluso" if rete_incl else "esposto come voce separata e non incluso") +
         " nel rientro e nel VAN principali.")
@@ -1057,22 +1060,33 @@ def costruisci_report(analisi: dict, cliente: dict, grafici=None) -> Doc:
     cumul = bc.get("cashflow_cumulativo_eur") or []
     rampa = bc.get("rampa_adozione") or []
     capex_anni = bc.get("capex_per_anno_eur") or []
+    conv = bc.get("veicoli_convertiti_per_anno") or []
     righe = []
     for a in range(len(flussi)):
-        righe.append([f"Anno {a + 1}", pct((rampa[a] if a < len(rampa) else 1.0) * 100),
-                      eur(capex_anni[a] if a < len(capex_anni) else 0), eur(flussi[a]), eur(cumul[a] if a < len(cumul) else None)])
-    d.tab("Flusso di cassa del piano (flussi a fine anno)", ["Anno", "Risparmio realizzato", "Investimento", "Flusso netto", "Cumulato"], righe)
+        r = rampa[a] if a < len(rampa) else 1.0
+        inv = capex_anni[a] if a < len(capex_anni) else 0
+        righe.append([f"Anno {a + 1}"] + ([num(conv[a] if a < len(conv) else 0)] if conv else []) +
+                     [pct(r * 100), eur(risparmio * r), eur(inv), eur(flussi[a]), eur(cumul[a] if a < len(cumul) else None)])
+    d.tab("Flusso di cassa del piano, anno per anno", ["Anno"] + (["Veicoli convertiti"] if conv else []) +
+          ["Quota del risparmio", "Risparmio", "Investimento", "Flusso netto", "Cumulato"], righe)
     if grafici and flussi:
         d.img(grafici.flusso_cassa(flussi, cumul), "Flusso di cassa annuo e cumulato", larghezza=0.8)
     d.p(("Il calendario segue le scadenze dei contratti: investimento e risparmio crescono con i veicoli convertiti. "
+         + ("Il rientro è contato mese per mese: ogni veicolo risparmia dal mese della sua scadenza e l'investimento "
+            "di ogni anno si paga all'inizio dell'anno. " if bc.get("payback_metodo") == "mensile" else "")
          if bc.get("da_calendario_nlt") else
          f"Rampa di adozione standard Y35: {', '.join(pct(r * 100) for r in rampa)} del risparmio a regime nei primi anni. ") +
         f"VAN calcolato al {num(tasso * 100)}% sui 5 anni.")
     d.sez("Adeguamento della rete")
-    d.tab("Rientro e VAN con e senza l'adeguamento della rete", ["Caso", "Rientro", "VAN a 5 anni"], [
-        ["Senza adeguamento della rete", mesi_txt(senza_rete.get("payback_mesi")), eur(senza_rete.get("van_eur"))],
-        [f"Con adeguamento della rete ({eur(rete)})", mesi_txt(con_rete.get("payback_mesi")), eur(con_rete.get("van_eur"))],
-    ], larghezze=[4.4, 2, 2.4])
+    if rete > 0:
+        d.tab("Rientro e VAN con e senza l'adeguamento della rete", ["Caso", "Rientro", "VAN a 5 anni"], [
+            ["Senza adeguamento della rete", mesi_txt(senza_rete.get("payback_mesi")), eur(senza_rete.get("van_eur"))],
+            [f"Con adeguamento della rete ({eur(rete)})", mesi_txt(con_rete.get("payback_mesi")), eur(con_rete.get("van_eur"))],
+        ], larghezze=[4.4, 2, 2.4])
+    else:
+        d.p("L'impianto interno (quadri, dorsale, distribuzione ai punti, DLM) è già nella linea elettrica del CAPEX. "
+            "Un eventuale adeguamento della fornitura con il distributore (aumento di potenza) non è indicato: "
+            "si verifica con il sopralluogo e, se serve, si aggiunge come voce separata.")
     n_conv = int(sum(s["economia"].get("veicoli_nel_risparmio") or 0 for s in sedi)) or n_veicoli
     canone_rif = next((float(m["canone_ice_mese_eur"]) for m in (profilo.get("modelli") or [])
                        if isinstance(m, dict) and m.get("canone_ice_mese_eur")), None)
@@ -1103,10 +1117,11 @@ def costruisci_report(analisi: dict, cliente: dict, grafici=None) -> Doc:
         righe = []
         for o in ondate:
             dett = "; ".join(f"{x['nome']} {x['plugin']} {'veicolo' if x['plugin'] == 1 else 'veicoli'}, {x['punti_ac']} AC" for x in o["per_sede"]) if multi else ""
-            righe.append([f"Entro il mese {12 * o['anno']}", o["plugin"], o["punti_ac"]] + ([dett] if multi else []))
-        d.tab("Plug-in in flotta e punti AC cumulati per ondata", ["Ondata", "Plug-in in flotta", "Punti AC cumulati"] +
+            inv = capex_anni[o["anno"] - 1] if o["anno"] - 1 < len(capex_anni) else 0
+            righe.append([f"Anno {o['anno']} (entro il mese {12 * o['anno']})", o["plugin"], o["punti_ac"], eur(inv)] + ([dett] if multi else []))
+        d.tab("Piano anno per anno: plug-in in flotta, punti AC cumulati e investimento", ["Anno", "Plug-in in flotta", "Punti AC cumulati", "Investimento"] +
               (["Dettaglio per sede"] if multi else []), righe,
-              allinea="lrr" + ("l" if multi else ""), larghezze=[1.8, 1.4, 1.4] + ([4.6] if multi else []))
+              allinea="lrrr" + ("l" if multi else ""), larghezze=[2.2, 1.3, 1.3, 1.4] + ([4.2] if multi else []))
         d.p("I punti di ogni ondata sono il minimo che serve i veicoli già convertiti nella giornata tipo, in proporzione "
             "alla configurazione a regime (almeno 2 per sede, mai più dei veicoli presenti); si installano qualche mese "
             "prima delle scadenze che li richiedono. " + ("Calendario dalle scadenze dei contratti indicate." if

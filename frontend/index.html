@@ -6616,10 +6616,14 @@ function _chatSummaryHtml(d) {
     righe + totale + `</table>` +
     `CAPEX ${eur(g.capex_eur)} (colonnine ${eur(g.capex_hardware_eur)}` +
     (g.infrastruttura_eur ? ` + linea elettrica ${eur(g.infrastruttura_eur)}, cioè dorsale, quadri, cavi, lavoro e scavi, ±25%: ${eur(g.infrastruttura_min_eur)}–${eur(g.infrastruttura_max_eur)}` : '') +
-    (g.n_wallbox_casa ? ` + ${g.n_wallbox_casa} wallbox domestiche ${eur(g.capex_wallbox_casa_eur)}` : '') + `) · ` +
+    (g.n_wallbox_casa ? (g.capex_wallbox_casa_eur ? ` + ${g.n_wallbox_casa} wallbox domestiche ${eur(g.capex_wallbox_casa_eur)}` : `; ${g.n_wallbox_casa} wallbox domestiche a carico dei dipendenti`) : '') + `) · ` +
     `risparmio a regime ${eur(g.risparmio_a_regime_eur)}/anno · payback ${pb(bc)} · VAN ${m.tasso_sconto_pct ?? 10}% a 5 anni ${eur(bc.van_eur)}` +
-    (bc.da_calendario_nlt ? ' (risparmio e investimento seguono le scadenze dei contratti)' : '') + `.` +
-    (bc.adeguamento_rete_incluso
+    (bc.da_calendario_nlt ? ' (risparmio e investimento seguono le scadenze dei contratti' + (bc.payback_metodo === 'mensile' ? ', rientro contato mese per mese' : '') + ')' : '') + `.` +
+    (bc.da_calendario_nlt && (bc.cashflow_annuo_eur || []).length ? `<br><span style="font-size:11px;">Anno per anno: ` +
+      bc.cashflow_annuo_eur.map((f, i) => `anno ${i + 1}${(bc.veicoli_convertiti_per_anno || [])[i] != null ? ` ${bc.veicoli_convertiti_per_anno[i]} veicoli,` : ''} investimento ${eur((bc.capex_per_anno_eur || [])[i] || 0)}, netto ${eur(f)}, cumulato ${eur((bc.cashflow_cumulativo_eur || [])[i])}`).join(' · ') + `</span>` : '') +
+    (!g.adeguamento_rete_eur
+      ? `<br>Impianto interno (quadri, dorsale, distribuzione, DLM) già nella linea elettrica; adeguamento della fornitura con il distributore da verificare al sopralluogo.`
+      : bc.adeguamento_rete_incluso
       ? `<br>Payback e VAN includono l'adeguamento della rete (${eur(g.adeguamento_rete_eur)}); senza: payback ${pb(bc.senza_adeguamento_rete)}, VAN ${eur((bc.senza_adeguamento_rete || {}).van_eur)}.`
       : `<br>Adeguamento rete ${eur(g.adeguamento_rete_eur)} come voce separata: con questa voce payback ${pb(bc.con_adeguamento_rete)}, VAN ${eur((bc.con_adeguamento_rete || {}).van_eur)}.`) +
     (g.flessibilita && g.flessibilita.kwh_giorno_per_fascia ? `<br>Fasce orarie: in sede si carica ` +

@@ -56,7 +56,8 @@ out = run_chat_analysis(dict(finestra_inizio="09:00", finestra_fine="17:00", sed
 assert [s["nome"] for s in out["sedi"]] == ["Nord", "Sud"]
 assert out["gruppo"]["n_veicoli"] == 14
 assert out["gruppo"]["capex_eur"] == sum(s["capex_eur"] for s in out["sedi"])
-assert out["sedi"][1]["adeguamento_rete_eur"] == 20000  # sede minore, ipotesi standard Y35
+# l'impianto interno e' nella linea elettrica stimata: niente adeguamento standard in piu' (doppio conteggio)
+assert out["sedi"][1]["adeguamento_rete_eur"] == 0 and out["sedi"][1]["infrastruttura_eur"] > 0
 assert out["soluzioni"] == out["sedi"][0]["soluzioni"]  # compatibile con il frontend
 print("[chat] due sedi, totale di gruppo coerente")
 

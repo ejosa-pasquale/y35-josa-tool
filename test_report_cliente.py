@@ -57,7 +57,7 @@ casa = next(b for b in doc.blocchi if b["t"] == "tab" and "Scenari di ricarica a
 assert [r[0] for r in casa["righe"]] == ["0%", "25%", "30% (piano)", "50%"], [r[0] for r in casa["righe"]]
 piano = casa["righe"][2]
 assert piano[3].rstrip(" *") == str(g["punti_ac"]) and piano[9] == eur(g["business_case"]["van_eur"]), piano
-ond = next(b for b in doc.blocchi if b["t"] == "tab" and "per ondata" in b["didascalia"])
+ond = next(b for b in doc.blocchi if b["t"] == "tab" and "Piano anno per anno" in b["didascalia"])
 assert int(ond["righe"][-1][2]) == g["punti_ac"]
 cav = next(b for b in doc.blocchi if b["t"] == "tab" and "cavidotto" in b["didascalia"])
 assert len(cav["righe"]) == 4 and all(r[-1].startswith("DN ") for r in cav["righe"])
