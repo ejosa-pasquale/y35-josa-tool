@@ -303,7 +303,7 @@ def _payload_quota_chat(profilo: dict, cat0):
 def scenari_casa(analisi: dict, payload_quota, stimatori: dict, quote=(0, 25, 50), piano_con_wallbox: bool = True) -> list:
     """Scenari di ricarica a casa: per ogni quota di conducenti con wallbox, energia in sede,
     punti AC stimati, CAPEX, costo dell'energia, risparmio, rientro e VAN (stessa rampa del piano)."""
-    from app.chat_analysis import _capex_hw, _n_wallbox, _punti_nuovi, _risparmio_annuo
+    from app.chat_analysis import _capex_hw, _infrastruttura, _n_wallbox, _punti_nuovi, _risparmio_annuo
     sedi = analisi["sedi"]
     g = analisi["gruppo"]
     bc = g["business_case"]
@@ -327,7 +327,9 @@ def scenari_casa(analisi: dict, payload_quota, stimatori: dict, quote=(0, 25, 50
             cfg = _cfg_ac(st.cfg, n_ac)
             e = _risparmio_annuo(p, ec)
             wb = _n_wallbox(dict(p, gruppi=gs))
-            capex_q = _capex_hw(_punti_nuovi(cfg, p), cat) + wb * ec["costo_wallbox_casa_eur"]
+            nuovi_q = _punti_nuovi(cfg, p)
+            # stessa linea elettrica dell'analisi (dorsale, quadri, scavi) con i punti dello scenario
+            capex_q = _capex_hw(nuovi_q, cat) + wb * ec["costo_wallbox_casa_eur"] + _infrastruttura(cfg, nuovi_q, p)["totale_eur"]
             risp = e["risparmio_energia_eur_anno"] + manut.get(p["nome"], 0.0)
             # se la potenza della sede non basta, l'energia non caricata in sede va sulla rete pubblica
             cov = st.copertura(gs, p["policy"], n_ac)
@@ -527,7 +529,7 @@ def analisi_da_percorso_guidato(req: dict) -> dict:
     """Analisi nel formato della chat dai dati del percorso guidato (inserimento manuale):
     configurazione scelta nei risultati, verifica settimanale, risparmio e business case
     con le stesse funzioni della chat. Nessun ricalcolo del dimensionamento."""
-    from app.chat_analysis import _business_case, _capex_hw, _energia, _risparmio_annuo, _verifica, _ok
+    from app.chat_analysis import _business_case, _capex_hw, _energia, _infrastruttura, _risparmio_annuo, _verifica, _ok
     gruppi_d = [g for g in (req.get("gruppi") or []) if int(g.get("n_veicoli") or 0) > 0]
     cfg = {k: int(v) for k, v in (req.get("config") or {}).items() if v and int(v) > 0}
     if not gruppi_d or not cfg:
@@ -566,7 +568,11 @@ def analisi_da_percorso_guidato(req: dict) -> dict:
     ver = dict(ver, scenari_non_superati=[sc["scenario"] for sc in ver["scenari"] if not _ok(sc)])
     e = _risparmio_annuo(_per_risparmio(p), econ)
     risp = float(e["risparmio_energia_eur_anno"])
-    capex = _capex_hw(cfg, cat)
+    capex_hw = _capex_hw(cfg, cat)
+    infra = _infrastruttura(cfg, cfg, dict(p, catalogo_hardware=cat_j, policy=pol_d,
+                                           lunghezza_dorsale_m=req.get("lunghezza_dorsale_m"),
+                                           costo_infrastruttura_eur=req.get("costo_infrastruttura_eur")))
+    capex = capex_hw + infra["totale_eur"]
     tasso = econ["tasso_sconto_pct"] / 100.0
     bc = _business_case(capex, 0.0, risp, tasso, None, False)
     sede = {
@@ -577,8 +583,8 @@ def analisi_da_percorso_guidato(req: dict) -> dict:
         "energia_sede_kwh_giorno": round(float(k.get("e_int", 0.0)), 1),
         "copertura_pct": round(float(k.get("copertura_reale_pct", k.get("perc", 0.0))), 1),
         "picco_kw": round(max(tl), 1) if tl else 0.0, "verifica_settimanale": ver, "stress_wallbox_non_usata": None,
-        "capex_hardware_eur": capex, "n_wallbox_casa": 0, "capex_wallbox_casa_eur": 0.0, "adeguamento_rete_eur": 0.0,
-        "adeguamento_rete_ipotesi": False, "capex_eur": capex,
+        "capex_hardware_eur": capex_hw, "n_wallbox_casa": 0, "capex_wallbox_casa_eur": 0.0, "adeguamento_rete_eur": 0.0,
+        "adeguamento_rete_ipotesi": False, "capex_eur": capex, "infrastruttura_eur": infra["totale_eur"], "infrastruttura": infra,
         "economia": dict(e, risparmio_manutenzione_eur_anno=0, risparmio_a_regime_eur=round(risp)),
         "business_case": bc, "n_plugin_gia_in_flotta": 0,
         "payload_usato": {"gruppi": gruppi_j, "catalogo_hardware": cat_j, "policy": pol_d,
@@ -587,7 +593,8 @@ def analisi_da_percorso_guidato(req: dict) -> dict:
     gruppo = {
         "n_sedi": 1, "n_veicoli": p["n_phev"] + p["n_bev"], "punti_ac": _n_ac(cfg), "punti_dc": _n_dc(cfg),
         "punti_ac_nuovi": _n_ac(cfg), "punti_dc_nuovi": _n_dc(cfg), "energia_sede_kwh_giorno": sede["energia_sede_kwh_giorno"],
-        "capex_hardware_eur": capex, "n_wallbox_casa": 0, "capex_wallbox_casa_eur": 0.0, "adeguamento_rete_eur": 0.0,
+        "capex_hardware_eur": capex_hw, "n_wallbox_casa": 0, "capex_wallbox_casa_eur": 0.0, "adeguamento_rete_eur": 0.0,
+        "infrastruttura_eur": infra["totale_eur"], "infrastruttura_min_eur": infra["min_eur"], "infrastruttura_max_eur": infra["max_eur"],
         "capex_eur": capex, "risparmio_a_regime_eur": round(risp), "business_case": bc,
         "tutte_verificate": bool(ver.get("superata")), "stress_wallbox_non_usata": None, "flessibilita": {},
     }
@@ -599,6 +606,7 @@ def analisi_da_percorso_guidato(req: dict) -> dict:
         "tolleranza tra un veicolo e il successivo sulla stessa colonnina: 60 min (prudente)",
         f"tasso di sconto VAN: {num(econ['tasso_sconto_pct'])}%, rampa di adozione 30/90/100%",
         "adeguamento della rete non indicato: escluso",
+    ] + ([f"{nome}: {infra['ipotesi']}"] if infra.get("ipotesi") else []) + [
         "risparmio di manutenzione non indicato: escluso dal business case",
     ]
     return {"sedi": [sede], "gruppo": gruppo, "profilo_conversazionale": {}, "ipotesi": ipotesi, "tco_modelli": [],
@@ -753,9 +761,12 @@ def costruisci_report(analisi: dict, cliente: dict, grafici=None) -> Doc:
         d.p("Dove ci sono già punti installati, il numero indicato è il totale a regime; il CAPEX riguarda solo i punti "
             f"nuovi ({g.get('punti_ac_nuovi', 0)} AC" + (f" e {g.get('punti_dc_nuovi', 0)} DC" if g.get("punti_dc_nuovi") else "") + ").")
     righe_bc = [["CAPEX colonnine in sede", eur(g.get("capex_hardware_eur"))]]
+    if g.get("infrastruttura_eur"):
+        righe_bc.append(["Linea elettrica (dorsale, quadri, cavi, lavoro, scavi; ±25%)",
+                         f"{eur(g.get('infrastruttura_eur'))} ({eur(g.get('infrastruttura_min_eur'))} – {eur(g.get('infrastruttura_max_eur'))})"])
     if g.get("n_wallbox_casa"):
         righe_bc.append([f"Wallbox domestiche ({g['n_wallbox_casa']})", eur(g.get("capex_wallbox_casa_eur"))])
-    righe_bc += [["CAPEX hardware totale", eur(capex)],
+    righe_bc += [["CAPEX totale", eur(capex)],
                  ["Adeguamento della rete", eur(rete) + (" (incluso nel business case)" if rete_incl else " (voce separata)")],
                  ["Risparmio a regime", eur(risparmio) + " l'anno"],
                  ["Rientro", mesi_txt(pb)],
@@ -1002,14 +1013,29 @@ def costruisci_report(analisi: dict, cliente: dict, grafici=None) -> Doc:
 
     # ── 7. Piano economico ──
     d.cap("econ", "Piano Economico")
-    d.chiave(f"Messaggio chiave. Con {eur(capex)} di hardware il piano risparmia {eur(risparmio)} l'anno a regime: "
+    d.chiave(f"Messaggio chiave. Con {eur(capex)} di investimento" + (" (punti di ricarica e linea elettrica)" if g.get("infrastruttura_eur") else " di hardware") + f" il piano risparmia {eur(risparmio)} l'anno a regime: "
              f"rientro in {mesi_txt(pb)} e VAN a 5 anni di {eur(van)}.")
-    d.sez("Investimento in hardware")
-    righe = [[s["nome"], eur(s["capex_hardware_eur"]), eur(s.get("capex_wallbox_casa_eur")), eur(s["capex_eur"]), eur(s.get("adeguamento_rete_eur"))] for s in sedi]
+    d.sez("Investimento: punti di ricarica e linea elettrica")
+    righe = [[s["nome"], eur(s["capex_hardware_eur"]), eur(s.get("infrastruttura_eur")), eur(s.get("capex_wallbox_casa_eur")), eur(s["capex_eur"]), eur(s.get("adeguamento_rete_eur"))] for s in sedi]
     if multi:
-        righe.append(["Totale", eur(g.get("capex_hardware_eur")), eur(g.get("capex_wallbox_casa_eur")), eur(capex), eur(rete)])
-    d.tab("CAPEX per sede", ["Sede", "Colonnine in sede", "Wallbox domestiche", "CAPEX hardware", "Adeguamento rete"],
+        righe.append(["Totale", eur(g.get("capex_hardware_eur")), eur(g.get("infrastruttura_eur")), eur(g.get("capex_wallbox_casa_eur")), eur(capex), eur(rete)])
+    d.tab("CAPEX per sede", ["Sede", "Colonnine in sede", "Linea elettrica", "Wallbox domestiche", "CAPEX totale", "Adeguamento rete"],
           righe, totale=multi)
+    linee = [s for s in sedi if (s.get("infrastruttura") or {}).get("categorie")]
+    if linee:
+        cats = ["Quadri", "Linee elettriche", "Lavoro elettrico", "Scavi e opere civili"]
+        righe = [[s["nome"], f"{num((s['infrastruttura'].get('dorsale') or {}).get('lunghezza_m'))} m, {(s['infrastruttura'].get('dorsale') or {}).get('cavo', '')}"]
+                 + [eur(s["infrastruttura"]["categorie"].get(c)) for c in cats]
+                 + [eur(s["infrastruttura"]["ingegneria_eur"] + s["infrastruttura"]["oneri_sicurezza_eur"]), eur(s["infrastruttura_eur"])]
+                 for s in linee]
+        d.tab("Costo della linea elettrica per sede (colonnine escluse; valori centrali, intervallo ±25%)",
+              ["Sede", "Dorsale", *cats, "Ingegneria e sicurezza", "Totale"], righe)
+        d.p("La linea comprende dorsale dal quadro esistente, quadro generale e quadro di campo, linee e protezioni di punto, "
+            "lavoro elettrico, scavi, tubi, pozzetti, basamenti e segnaletica, ingegneria e oneri della sicurezza (3,95%). "
+            "Prezzi da offerte EV Field Service 2023 attualizzati al 2026 (ISTAT costo di costruzione ×1,065, rame ×1,30) e "
+            "listino di fornitura 2026; opere civili a € 42,6 l'ora. Restano esclusi l'apparato DC, l'adeguamento della "
+            "fornitura con il distributore e gli imprevisti di scavo. La dorsale, se non indicata, è di 50 m: il sopralluogo "
+            "e la planimetria sostituiscono le lunghezze ipotizzate.")
     d.p("I costi unitari sono quelli del catalogo Y35 e vanno confermati con preventivi dopo il sopralluogo. "
         "L'adeguamento della rete è " + ("incluso" if rete_incl else "esposto come voce separata e non incluso") +
         " nel rientro e nel VAN principali.")

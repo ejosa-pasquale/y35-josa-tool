@@ -2735,7 +2735,7 @@ function apriConfrontoCosti() {
     try {
       localStorage.removeItem('y35_confronto_flotta');
       if (lastAnalysisResult) {
-        const gruppi = collectGroups().filter(g => g.n_veicoli > 0).map(g => ({
+        const gruppi = _gruppiFlotta().filter(g => g.n_veicoli > 0).map(g => ({
           nome: g.gruppo || 'Gruppo', n_veicoli: g.n_veicoli,
           km_anno: Math.round(g.km_per_giro * g.giri_per_veicolo_giorno * GIORNI_UTILIZZO_CONFRONTO),
           consumo_el_kwh100km: Math.round(g.consumo_kwh_km * 1000) / 10,
@@ -3411,6 +3411,19 @@ function flessibilitaHtml(fl) {
     `<div style="font-size:var(--fs-xs);color:var(--text-faint);margin-top:6px;">${fl.nota || ''}</div></div></details></div>`;
 }
 
+// Normativa DM 28/10/2025 nei risultati: mai "verificato" senza i posti auto (dalla chat arrivano per sede)
+function _testoNormativa(c) {
+  if (!c) return 'Verifica DM 28/10/2025 <b>da fare</b>: servono i posti auto del parcheggio. Indicali in chat o in "Verifica DM" e il tool calcola i punti minimi.';
+  if (c.esente) return 'Il tuo profilo risulta <b>esente</b> dagli obblighi DM 28/10/2025.';
+  const min = (c.punti_tipologia_a_applicabili_oggi ?? 0) + (c.punti_tipologia_b_applicabili_oggi ?? 0);
+  const cf = c.confronto_con_configurazione;
+  const posti = c.posti_auto ? ` con ${c.posti_auto} posti auto` : '';
+  if (!cf) return `Obbligo normativo stimato${posti}: almeno <b>${min} punti</b>.`;
+  return cf.conforme_su_soglia_aggregata
+    ? `Obbligo normativo stimato${posti}: almeno <b>${min} punti</b>; la configurazione proposta ne ha ${cf.equivalente_tipologia_a_installato} (equivalenti AC): <b>soglia rispettata</b>.`
+    : `Obbligo normativo stimato${posti}: almeno <b>${min} punti</b>; la configurazione proposta ne ha ${cf.equivalente_tipologia_a_installato}: <b>ne mancano ${cf.equivalente_tipologia_a_richiesto - cf.equivalente_tipologia_a_installato}</b> per la soglia del DM.`;
+}
+
 // Sustainability Score Y35 (SS-1.0): indice interno 0-100, blocco separato dai KPI economici
 function sustainabilityHtml(ss) {
   if (!ss || ss.score == null) return '';
@@ -3458,6 +3471,7 @@ function renderKpiSections(kpi) {
 // ---------- PREVENTIVO: lettura + verifica nei due sensi ----------
 function apriVerificaPreventivoPdf() {
   goToStage('verifica');
+  _ppDaStudio();
   setTimeout(() => {
     const c = document.getElementById('pdfPrevCard');
     if (c) c.scrollIntoView({behavior: 'smooth', block: 'start'});
@@ -3508,6 +3522,7 @@ async function leggiPreventivoPdf() {
       (data.totale_imponibile_eur ? `, totale ${fmtEur(data.totale_imponibile_eur)} + IVA` : '') + '.' +
       (data.avvisi.length ? `<div class="note-box" style="margin-top:8px;">${data.avvisi.map(_ppEsc).join('<br>')}</div>` : '');
     document.getElementById('pp_form').style.display = '';
+    _ppDaStudio();
   } catch (e) {
     stato.innerHTML = `<span style="color:var(--bad);">${_ppEsc(e.message || e)}</span>`;
   }
@@ -3596,7 +3611,7 @@ async function runSimulate() {
   btn.disabled = true; btn.textContent = 'Calcolo in corso…';
   try {
     const body = {
-      gruppi: collectGroups(),
+      gruppi: _gruppiStudio(),
       catalogo_hardware: collectHardware('hwContainerSim'),
       configurazione: { quantita: collectConfig('configContainer') },
       policy: {
@@ -4445,8 +4460,9 @@ function _usaPostiOsm() {
   const t = _ssOsmTotale();
   const inp = document.getElementById('ss_parcheggio');
   if (inp) { inp.value = t.posti; inp.dispatchEvent(new Event('input')); }
+  ['c_posti', 'c2_posti'].forEach(id => { const el = document.getElementById(id); if (el) el.value = t.posti; });
   const ok = document.getElementById('ssOsmOk');
-  if (ok) ok.textContent = `✓ ${t.posti} posti inseriti in "Disponibilità parcheggio".`;
+  if (ok) ok.textContent = `✓ ${t.posti} posti inseriti in "Disponibilità parcheggio" e nella verifica DM.`;
 }
 
 function _ssOsmTotale() {
@@ -4986,7 +5002,7 @@ function renderResult(ctx) {
   const co2 = k.co2 ?? 0;
   const trees = k.trees ?? 0;
   // Studio per la misura reale della CO2 (/misura): gruppi, km e consumi, km/L sostituiti, stima ex-ante
-  try {
+  if (!_studioChat()) try {
     const kml = parseFloat(((window._reportLastReq || {}).tco_params || {}).km_l);
     localStorage.setItem('y35_misura_studio', JSON.stringify({
       salvato: new Date().toISOString(), co2_t_anno: co2, km_l: kml > 0 ? kml : 10,
@@ -5045,7 +5061,7 @@ function renderResult(ctx) {
     <div class="result-headline">
       <div class="eyebrow">Il tuo progetto di elettrificazione</div>
       <h2>Con <b>${cfgDescConCasa}</b>, ${top.ammissibile === false ? 'la migliore opzione trovata copre' : 'copri'} il <b>${top.copertura_pct.toFixed(0)}%</b> del fabbisogno della tua flotta
-      con un investimento di <b>${fmtEur(capexTotale)}</b>${nWallboxCasa > 0 ? ` (colonnine ${fmtEur(top.capex_eur)} + wallbox casa ${fmtEur(costoWallboxCasa)})` : ''}.</h2>
+      con un investimento di <b id="rrInvest">${fmtEur(capexTotale)}</b><span id="rrInvestDett">${nWallboxCasa > 0 ? ` (colonnine ${fmtEur(top.capex_eur)} + wallbox casa ${fmtEur(costoWallboxCasa)})` : ''}</span>.</h2>
       <button type="button" class="gs-open" onclick="apriGiornataSede()">▶ Rivedi la giornata in sede</button>
       <button type="button" class="gs-open oe-open" onclick="apriOrchestrazione()">⚡ Orchestrazione energetica 30 giorni</button>
     </div>
@@ -5139,6 +5155,7 @@ function renderResult(ctx) {
         <span style="font-size:12.5px;color:var(--text-dim);">Totale hardware + installazione</span>
         <span style="font-family:var(--disp);font-size:22px;font-weight:700;">${fmtEur(top.capex_eur)}</span>
       </div>
+      <div id="rrInfra" style="font-size:12.5px;color:var(--text-faint);margin-top:8px;">⏳ Linea elettrica (dorsale, quadri, cavi, lavoro, scavi)…</div>
       <div class="note-box" style="margin-top:12px;">💡 Usa questi numeri come riferimento quando ricevi un preventivo da un installatore — se ti propone più punti, meno punti, o un prezzo molto diverso, chiedi il perché. Puoi anche verificare direttamente <em>la sua</em> proposta con "Verifica una configurazione" qui sotto.</div>
     </div>
 
@@ -5160,15 +5177,13 @@ function renderResult(ctx) {
           </div>
           <div class="insight-card">
             <div class="ic-icon">📋</div>
-            <div class="ic-text">${complianceData?.esente
-              ? 'Il tuo profilo risulta <b>esente</b> dagli obblighi DM 28/10/2025.'
-              : `Obbligo normativo stimato: almeno <b>${(complianceData?.punti_tipologia_a_applicabili_oggi ?? 0) + (complianceData?.punti_tipologia_b_applicabili_oggi ?? 0)} punti</b> — la configurazione proposta ne prevede di più, se copre bene il fabbisogno operativo.`}</div>
+            <div class="ic-text">${_testoNormativa(complianceData)}</div>
           </div>
         </div>
 
         <div class="dims-badge" id="dimsBadgeResult" style="margin:26px 0 4px;"></div>
         <div style="text-align:center;font-size:11.5px;color:var(--text-faint);">
-          Tecnico: simulazione completata · Economico: risparmio stimato · Normativo: DM 28/10/2025 verificato ·
+          Tecnico: simulazione completata · Economico: risparmio stimato · Normativo: ${complianceData ? 'DM 28/10/2025 verificato sui posti auto indicati' : 'DM 28/10/2025 da verificare (posti auto non indicati)'} ·
           Energetico: idoneità V2G valutata · ESG: impatto CO2 stimato
         </div>
 
@@ -5317,6 +5332,35 @@ function renderResult(ctx) {
 
   window.__compareData = { risp, co2, trees };
   switchCompare('economico');
+  _rrInfrastruttura(top, catalogo, ctxPolicy, capexTotale, costoWallboxCasa);
+}
+
+// Linea elettrica di sede nei risultati: dalla chat e' gia' nel business case calibrato,
+// dal percorso guidato si calcola con lo stesso computo (report Muno, ±25%)
+async function _rrInfrastruttura(top, catalogo, pol, capexTotale, costoWallboxCasa) {
+  const box = document.getElementById('rrInfra');
+  if (!box) return;
+  const scrivi = inf => {
+    if (!inf || !inf.totale_eur) { box.textContent = ''; return; }
+    const tot = capexTotale + inf.totale_eur;
+    box.innerHTML = `<div style="display:flex;justify-content:space-between;align-items:baseline;">
+        <span style="color:var(--text-dim);">+ Linea elettrica: dorsale ${inf.dorsale ? _chatEsc(inf.dorsale.cavo) + ' da ' + Math.round(inf.dorsale.lunghezza_m) + ' m' : ''}, quadri, cavi, lavoro e scavi (±25%: ${fmtEur(inf.min_eur)}–${fmtEur(inf.max_eur)})</span>
+        <span style="font-family:var(--disp);font-size:18px;font-weight:700;color:var(--text);">${fmtEur(inf.totale_eur)}</span></div>
+      <div style="display:flex;justify-content:space-between;align-items:baseline;margin-top:6px;">
+        <span style="color:var(--text-dim);">Investimento totale (punti + linea${costoWallboxCasa ? ' + wallbox casa' : ''})</span>
+        <span style="font-family:var(--disp);font-size:22px;font-weight:700;color:var(--text);">${fmtEur(tot)}</span></div>`;
+    const h = document.getElementById('rrInvest');
+    if (h) h.textContent = fmtEur(tot);
+    const dt = document.getElementById('rrInvestDett');
+    if (dt) dt.textContent = ` (colonnine ${fmtEur(top.capex_eur)} + linea elettrica ${fmtEur(inf.totale_eur)}${costoWallboxCasa ? ' + wallbox casa ' + fmtEur(costoWallboxCasa) : ''})`;
+  };
+  const d = _studioChat();
+  if (d) { scrivi((d.sedi[window.__sedeSel || 0] || {}).infrastruttura); return; }
+  try {
+    const r = await apiFetch('/api/v1/costo-infrastruttura', {method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({config: top.config, catalogo_hardware: catalogo, policy: pol || ((window._reportLastReq || {}).policy) || {}})});
+    scrivi(r.ok ? await r.json() : null);
+  } catch (e) { box.textContent = ''; }
 }
 
 function switchCompare(which) {
@@ -5810,7 +5854,7 @@ function renderBusinessReport(d) {
         ['Copertura base', fmtPct(d.copertura_pct)],
         ['Copertura stress', fmtPct(d.copertura_stress_pct)],
         ['CAPEX / Budget', fmtPct(d.budget_ratio_pct)],
-        ['CAPEX', fmtK(d.capex_eur)],
+        [d.infrastruttura_eur ? 'CAPEX punti + linea' : 'CAPEX', fmtK(d.capex_totale_eur ?? d.capex_eur)],
         ['Payback infra', d.simple_payback_anni ? d.simple_payback_anni.toFixed(1)+' anni' : 'N/A'],
       ].map(([l,v]) => `<div class="card" style="padding:12px;"><div style="font-size:10px;color:var(--text-faint);text-transform:uppercase;">${l}</div><div style="font-size:18px;font-weight:700;margin-top:4px;">${v}</div></div>`).join('')}
     </div>
@@ -5917,7 +5961,7 @@ function renderBusinessReport(d) {
         ['Saving OPEX/anno', fmtK(d.ops_saving_annuo_eur)],
         ['Costo diesel/anno', fmtK(d.ops_diesel_annuo_eur)],
         ['Costo EV/anno', fmtK(d.ops_ev_annuo_eur)],
-        ['CAPEX infra', fmtK(d.capex_eur)],
+        [d.infrastruttura_eur ? 'CAPEX punti + linea' : 'CAPEX infra', fmtK(d.capex_totale_eur ?? d.capex_eur)],
         ['Delta TCO ('+d.tco_periodo_mesi+'m)', fmtK(d.delta_tco_eur)],
       ].map(([l,v]) => `<div class="card" style="padding:10px;">
         <div style="font-size:9px;color:var(--text-faint);text-transform:uppercase;">${l}</div>
@@ -6364,6 +6408,7 @@ async function chatAnalyze() {
       ganttData: [], ganttOrizzonteH: 24,
       policy: payload.policy || {}, wallboxCasaNelCapex: false
     };
+    _applicaStudioChat(0);
 
     goToStage(5);
     await new Promise(res => setTimeout(res, 150));
@@ -6414,15 +6459,16 @@ async function chatAnalyze() {
     vmFlottaCounter = 0;
     const _marca = chatProfile.marca_modello_attuale ? chatProfile.marca_modello_attuale.split(' ')[0] : '';
     const _modello = chatProfile.marca_modello_attuale ? chatProfile.marca_modello_attuale.split(' ').slice(1).join(' ') : (chatProfile.categoria_veicolo || '');
-    vmFlotta.push({
+    // un veicolo tipo per ogni gruppo di ogni sede dello studio (numero di auto e km reali)
+    _gruppiFlotta().filter(g => g.n_veicoli > 0).forEach(g => vmFlotta.push({
       id: ++vmFlottaCounter,
-      marca: _marca, modello: _modello,
+      marca: _marca, modello: _modello || g.gruppo,
       alimentazione: chatProfile.alimentazione_attuale || 'Diesel',
       potenza: parseInt(chatProfile.potenza_cv_attuale) || 150,
-      km_annui: Math.round(kmGg * 250),
-      n_veicoli: parseInt(chatProfile.n_veicoli) || 1,
+      km_annui: Math.round((g.km_per_giro || kmGg) * (g.giri_per_veicolo_giorno || 1) * 250),
+      n_veicoli: g.n_veicoli,
       prezzo: 30000,
-    });
+    }));
     // Aggiorna la lista nel Vehicle Matching subito
     vmRenderList();
 
@@ -6440,6 +6486,101 @@ async function chatAnalyze() {
 let vmFlotta = [];
 let vmFlottaCounter = 0;
 
+
+// ── Studio dalla chat: una sola fonte per tutte le pagine ───────────────────────
+// Le pagine per sede (risultati, giornata, orchestrazione, relazione tecnica, business report,
+// sensitivity, gantt, scenari, verifica configurazione, diagnosi) usano la sede selezionata nel
+// riepilogo; quelle di flotta (CO2, misura, confronto costi, vehicle matching, report cliente)
+// usano tutte le sedi. Senza chat valgono i dati del percorso guidato.
+window.__sedeSel = 0;
+function _studioChat() {
+  const d = window.__chatAnalysis;
+  return window.__reportFonte === 'chat' && d && (d.sedi || []).length ? d : null;
+}
+function _gruppiStudio() {
+  return _studioChat() && lastAnalysisResult && lastAnalysisResult.groups ? lastAnalysisResult.groups : collectGroups();
+}
+function _gruppiFlotta() {
+  const d = _studioChat();
+  if (!d) return collectGroups();
+  return d.sedi.flatMap(s => ((s.payload_usato || {}).gruppi || []).map(g =>
+    Object.assign({}, g, {gruppo: (d.sedi.length > 1 ? s.nome + ' · ' : '') + (g.gruppo || 'Flotta')})));
+}
+function _tcoParamsChat(d, s) {
+  const pr = d.profilo_conversazionale || {};
+  // km/L dell'auto sostituita: solo se indicato in chat, altrimenti lo standard del motore, cosi'
+  // risultati, Carbon Accounting e misura reale mostrano la stessa CO2
+  const l100 = parseFloat(pr.consumo_carburante_l100km);
+  const t = {c_pri_medio: (s.economia || {}).prezzo_energia_medio_eur_kwh || 0.32,
+             e_l: parseFloat(pr.prezzo_carburante_eur_l) || 1.85, fin_discount_rate: ((d.metodo || {}).tasso_sconto_pct ?? 10) / 100};
+  if (l100 > 0) t.km_l = Math.round(1000 / l100) / 10;
+  if (pr.prezzo_energia_pubblica_eur_kwh) t.c_pub = parseFloat(pr.prezzo_energia_pubblica_eur_kwh);
+  return t;
+}
+function _applicaStudioChat(i) {
+  const d = _studioChat();
+  const s = d && d.sedi[i];
+  if (!s) return;
+  window.__sedeSel = i;
+  const pu = s.payload_usato || {};
+  const bc = s.business_case || {};
+  const top = (s.soluzioni || [])[0] || {};
+  if (lastAnalysisResult) lastAnalysisResult.complianceData = s.normativa || null;
+  window._reportLastReq = _reportLastReq = {
+    gruppi: pu.gruppi, catalogo_hardware: pu.catalogo_hardware, policy: pu.policy, budget_max_eur: pu.budget_max_eur,
+    config: s.configurazione_raccomandata, nome_sede: s.nome,
+    soluzioni: (s.soluzioni || []).slice(0, 5).map(x => ({config: x.config, kpi: x.kpi || {}})),
+    tco_params: _tcoParamsChat(d, s),
+    // il Business Report mostra gli stessi numeri dei risultati (punti + linea elettrica + wallbox)
+    analisi_calibrata: {capex_eur: s.capex_eur, capex_hardware_eur: s.capex_hardware_eur, infrastruttura_eur: s.infrastruttura_eur,
+      capex_wallbox_casa_eur: s.capex_wallbox_casa_eur, n_wallbox_casa: s.n_wallbox_casa,
+      risparmio_a_regime_eur: (s.economia || {}).risparmio_a_regime_eur, payback_mesi: bc.payback_mesi, van_eur: bc.van_eur,
+      copertura_pct: s.copertura_pct, verifica_superata: !!(s.verifica_settimanale || {}).superata,
+      budget_indicato: !!s.budget_indicato, budget_eur: pu.budget_max_eur},
+  };
+  _sensitivityLastReq = {gruppi: pu.gruppi, catalogo_hardware: pu.catalogo_hardware, policy: pu.policy, budget_max_eur: pu.budget_max_eur};
+  const set = (id, v) => { const el = document.getElementById(id); if (el && v != null && v !== '') el.value = v; };
+  // normativa: posti auto della sede nei moduli di verifica DM e Valuta il sito
+  const posti = (s.normativa || {}).posti_auto;
+  ['c_posti', 'c2_posti', 'ss_parcheggio'].forEach(id => set(id, posti));
+  if (s.normativa && s.normativa.tipo_intervento) ['c_intervento', 'c2_intervento'].forEach(id => set(id, s.normativa.tipo_intervento));
+  // verifica configurazione: stessa potenza e stesse regole della sede
+  const pol = pu.policy || {};
+  set('s_p_rete', pol.p_rete_kw); set('s_p_shaving', pol.p_shaving_kw); set('s_limite_ora', pol.limite_ora_turno);
+  set('s_buffer_pct', pol.company_buffer_pct); set('ss_potenza_rete', pol.p_rete_kw);
+  const hy = document.getElementById('s_hybrid'); if (hy) hy.checked = !!pol.hybrid_private_home_charging;
+  try {
+    // diagnosi energetica: la flotta della sede selezionata
+    const [fi, ff] = (s.finestra || '08:00-18:00').split('-');
+    localStorage.setItem('y35_studio', JSON.stringify({salvato: new Date().toISOString(), sede: s.nome,
+      n_phev: s.n_phev, n_bev: s.n_bev, km_giornalieri: s.km_giornalieri, finestra_inizio: fi, finestra_fine: ff,
+      p_rete_kw: pol.p_rete_kw, n_posti_auto: posti || null,
+      punti_ac: Object.entries(s.configurazione_raccomandata || {}).filter(([k]) => !/DC/i.test(k)).reduce((a, [, q]) => a + q, 0),
+      punti_dc: Object.entries(s.configurazione_raccomandata || {}).filter(([k]) => /DC/i.test(k)).reduce((a, [, q]) => a + q, 0)}));
+    // misura reale della CO2: tutte le sedi, CO2 ex-ante = somma delle sedi
+    const co2 = d.sedi.reduce((a, x) => a + (((x.soluzioni || [])[0] || {}).kpi || {}).co2 || 0, 0);
+    localStorage.setItem('y35_misura_studio', JSON.stringify({salvato: new Date().toISOString(), co2_t_anno: Math.round(co2 * 1000) / 1000,
+      km_l: _reportLastReq.tco_params.km_l || 10,
+      gruppi: _gruppiFlotta().filter(g => g.n_veicoli > 0).map(g => ({gruppo: g.gruppo || 'Flotta', n_veicoli: g.n_veicoli,
+        consumo_kwh_km: g.consumo_kwh_km, km_giorno: Math.round((g.km_per_giro || 0) * (g.giri_per_veicolo_giorno || 0))}))}));
+  } catch (e) { /* senza localStorage le pagine esterne partono vuote */ }
+}
+// Verifica preventivo: auto, km e ricarica a casa dello studio (si correggono a mano)
+function _ppDaStudio() {
+  const d = _studioChat();
+  if (!d) return;
+  const set = (id, v) => { const el = document.getElementById(id); if (el && v != null) el.value = v; };
+  const n = d.sedi.reduce((a, s) => a + s.n_phev + s.n_bev, 0);
+  set('pp_auto', n);
+  set('pp_km', Math.round(d.sedi.reduce((a, s) => a + s.km_giornalieri * (s.n_phev + s.n_bev), 0) / Math.max(1, n)));
+  set('pp_casa', Math.round(d.sedi.reduce((a, s) => a + s.pct_casa * (s.n_phev + s.n_bev), 0) / Math.max(1, n)));
+  const righe = Array.from(document.querySelectorAll('#pp_sedi .pp-sede'));
+  righe.forEach((r, k) => {
+    const nome = (r.querySelector('.pp-nome').value || '').toLowerCase();
+    const s = d.sedi.find(x => nome && x.nome.toLowerCase() === nome) || (righe.length === d.sedi.length ? d.sedi[k] : null);
+    if (s && r.querySelector('.pp-auto').value === '') r.querySelector('.pp-auto').value = s.n_phev + s.n_bev;
+  });
+}
 
 function _chatEsc(x) {
   return String(x ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -6473,7 +6614,8 @@ function _chatSummaryHtml(d) {
     `<table style="width:100%;font-size:11px;border-collapse:collapse;margin:8px 0;"><tr style="text-align:left;color:var(--text-dim);">` +
     `<th>Sede</th><th>Veicoli</th><th>Configurazione</th><th>Energia in sede</th><th>Verifica settimanale</th><th>CAPEX</th><th>Payback</th><th></th></tr>` +
     righe + totale + `</table>` +
-    `CAPEX hardware ${eur(g.capex_eur)} (colonnine ${eur(g.capex_hardware_eur)}` +
+    `CAPEX ${eur(g.capex_eur)} (colonnine ${eur(g.capex_hardware_eur)}` +
+    (g.infrastruttura_eur ? ` + linea elettrica ${eur(g.infrastruttura_eur)}, cioè dorsale, quadri, cavi, lavoro e scavi, ±25%: ${eur(g.infrastruttura_min_eur)}–${eur(g.infrastruttura_max_eur)}` : '') +
     (g.n_wallbox_casa ? ` + ${g.n_wallbox_casa} wallbox domestiche ${eur(g.capex_wallbox_casa_eur)}` : '') + `) · ` +
     `risparmio a regime ${eur(g.risparmio_a_regime_eur)}/anno · payback ${pb(bc)} · VAN ${m.tasso_sconto_pct ?? 10}% a 5 anni ${eur(bc.van_eur)}` +
     (bc.da_calendario_nlt ? ' (risparmio e investimento seguono le scadenze dei contratti)' : '') + `.` +
@@ -6544,6 +6686,7 @@ function chatShowSite(i) {
   window.__lastOptResult = optData;
   lastAnalysisResult = { optData, complianceData: null, groups, catalogo, budget: payload.budget_max_eur,
     ganttData: [], ganttOrizzonteH: 24, policy: payload.policy || {}, wallboxCasaNelCapex: false };
+  _applicaStudioChat(i);
   renderResult(lastAnalysisResult);
   _chatPrependSummary(s.nome);
   window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -7539,6 +7682,36 @@ async function runCarbonQuick() {
   }
 }
 
+// Studio multi-sede dalla chat: riduzione di ogni sede e totale del gruppo sopra il dettaglio
+async function _carbonTutteSedi(reqSel) {
+  const d = _studioChat();
+  if (!d || d.sedi.length < 2) return;
+  const wrap = document.getElementById('carbonResult');
+  const box = document.createElement('div');
+  box.className = 'card'; box.style.marginBottom = '14px';
+  box.innerHTML = '<div style="font-size:12px;color:var(--text-faint);">⏳ CO2 di tutte le sedi…</div>';
+  wrap.prepend(box);
+  const righe = [];
+  for (const s of d.sedi) {
+    const pu = s.payload_usato || {};
+    try {
+      const r = await apiFetch('/api/v1/carbon/quantify', {method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify(Object.assign({}, reqSel, {gruppi: pu.gruppi, catalogo_hardware: pu.catalogo_hardware, policy: pu.policy,
+          configurazione: {quantita: s.configurazione_raccomandata}}))});
+      const x = await r.json();
+      if (!r.ok) throw new Error();
+      righe.push([s.nome, x.baseline_tco2e, x.progetto_tco2e, x.riduzione_netta_tco2e]);
+    } catch (e) { righe.push([s.nome, null, null, null]); }
+  }
+  const t = i => righe.reduce((a, r) => a + (r[i] || 0), 0);
+  const f = v => v == null ? '–' : _cbT(v);
+  box.innerHTML = `<div style="font-size:13px;font-weight:700;margin-bottom:6px;">🌍 Tutte le sedi (tCO2e/anno)</div>
+    <table style="width:100%;font-size:12px;border-collapse:collapse;"><tr style="text-align:left;color:var(--text-dim);"><th>Sede</th><th>Baseline</th><th>Scenario elettrico</th><th>Riduzione netta</th></tr>
+    ${righe.map(r => `<tr><td>${_chatEsc(r[0])}</td><td>${f(r[1])}</td><td>${f(r[2])}</td><td>${f(r[3])}</td></tr>`).join('')}
+    <tr style="font-weight:700;"><td>Totale gruppo</td><td>${f(t(1))}</td><td>${f(t(2))}</td><td>${f(t(3))}</td></tr></table>
+    <div style="font-size:11px;color:var(--text-dim);margin-top:4px;">Sotto: dettaglio, fattori ed evidenze di <b>${_chatEsc(d.sedi[window.__sedeSel || 0].nome)}</b> (cambia sede dal riepilogo dei risultati).</div>`;
+}
+
 async function runCarbonQuantify() {
   const wrap = document.getElementById('carbonResult');
   const base = window._reportLastReq;
@@ -7561,6 +7734,7 @@ async function runCarbonQuantify() {
     if (!r.ok) throw new Error(_cbErrore(d.detail, r.status));
     _carbonLastQuant = { req, res: d, base };
     renderCarbon(d);
+    _carbonTutteSedi(req);
   } catch (e) {
     wrap.innerHTML = _cbErrBox('Carbon Accounting non completato', e);
   }

@@ -411,6 +411,19 @@ function drawV2G(){
 
 
 const tok = () => { try { return localStorage.getItem('y35_token') || localStorage.getItem('y35AccessToken') || ''; } catch (e) { return ''; } };
+// Flotta dello studio fatto in chat (sede selezionata nei risultati), se c'e': si corregge a mano
+(function studioDallaChat() {
+  try {
+    const st = JSON.parse(localStorage.getItem('y35_studio') || 'null');
+    if (!st) return;
+    const set = (id, v) => { const el = document.getElementById(id); if (el && v != null && v !== '') el.value = v; };
+    set('phev', st.n_phev); set('bev', st.n_bev); set('km', Math.round(st.km_giornalieri));
+    set('inizio', st.finestra_inizio); set('fine', st.finestra_fine); set('prete', st.p_rete_kw);
+    set('ac', st.punti_ac); set('dc', st.punti_dc);
+    const lg = [...document.querySelectorAll('legend')].find(l => l.textContent.trim() === 'Flotta e ricarica');
+    if (lg) lg.textContent = `Flotta e ricarica · dallo studio (${st.sede || 'sede'}), modificabile`;
+  } catch (e) { /* storage non disponibile: valori di esempio */ }
+})();
 const val = id => document.getElementById(id).value;
 const num = id => Number(val(id));
 const ore = s => { const [h, m] = s.split(':').map(Number); return h * 60 + m; };

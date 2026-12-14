@@ -465,6 +465,47 @@ def _stress_gruppo(sedi_out: list) -> Optional[dict]:
     }
 
 
+def _infrastruttura(cfg: dict, nuovi: dict, p: dict) -> dict:
+    """Costo della linea della sede per i punti nuovi. Con un preventivo indicato vale quello
+    (tutto in quota fissa); con punti gia' installati si assume una linea nuova dedicata ai punti nuovi."""
+    from josa_core.costo_infrastruttura import costo_infrastruttura_da_config
+    if p.get("costo_infrastruttura_eur") is not None:
+        v = float(p["costo_infrastruttura_eur"])
+        return {"totale_eur": v, "quota_fissa_eur": v, "quota_variabile_eur": 0.0, "min_eur": v, "max_eur": v,
+                "voci": [], "categorie": {}, "da_preventivo": True, "ipotesi": None,
+                "metodo": "Costo della linea indicato dal cliente (preventivo)."}
+    if not any(v for v in nuovi.values()):
+        return {"totale_eur": 0.0, "quota_fissa_eur": 0.0, "quota_variabile_eur": 0.0, "min_eur": 0.0, "max_eur": 0.0,
+                "voci": [], "categorie": {}, "da_preventivo": False, "ipotesi": None, "metodo": "Nessun punto nuovo."}
+    try:
+        out = costo_infrastruttura_da_config(cfg, p["catalogo_hardware"], p["policy"], p.get("lunghezza_dorsale_m"),
+                                             punti=nuovi)
+    except ValueError as e:
+        return {"totale_eur": 0.0, "quota_fissa_eur": 0.0, "quota_variabile_eur": 0.0, "min_eur": 0.0, "max_eur": 0.0,
+                "voci": [], "categorie": {}, "da_preventivo": False, "metodo": str(e),
+                "ipotesi": f"linea elettrica non stimata ({e}): esclusa dal CAPEX, da quotare"}
+    out["da_preventivo"] = False
+    L = out["dorsale"]["lunghezza_m"]
+    out["ipotesi"] = None if p.get("lunghezza_dorsale_m") else (
+        f"linea elettrica stimata con dorsale standard di {L:.0f} m dal quadro esistente, "
+        f"{out['totale_eur']:,.0f} € (±25%, colonnine escluse)".replace(",", "."))
+    return out
+
+
+def _normativa(p: dict, cfg: dict, cat: list) -> Optional[dict]:
+    """Verifica DM 28/10/2025 della sede se i posti auto sono noti; None = da fare (mai 'verificato' senza dati)."""
+    if p.get("n_posti_auto") is None:
+        return None
+    req = schemas.ComplianceDM2025Request(
+        posti_auto=int(p["n_posti_auto"]), tipo_intervento=p.get("tipo_intervento") or "esistente",
+        accesso_pubblico=bool(p.get("accesso_pubblico")),
+        configurazione_da_verificare=schemas.HardwareConfig(quantita=cfg), catalogo_hardware=cat)
+    out = engine.run_compliance_check(req)
+    out["posti_auto"] = int(p["n_posti_auto"])
+    out["tipo_intervento"] = req.tipo_intervento
+    return out
+
+
 def _lista(x) -> list:
     return [float(v) for v in x] if isinstance(x, (list, tuple)) else []
 
@@ -502,8 +543,11 @@ def run_chat_analysis(profile: dict, catalogo: Optional[list] = None) -> dict:
         capex_hw = _capex_hw(nuovi, cat)
         n_wallbox = _n_wallbox(p)
         capex_wallbox = n_wallbox * economia["costo_wallbox_casa_eur"]
-        # CAPEX hardware = punti di sede + wallbox domestiche; l'adeguamento della rete e' a parte
-        capex = capex_hw + capex_wallbox
+        # Infrastruttura elettrica di sede (dorsale, quadri, linee, scavi; colonnine escluse) per i
+        # punti nuovi, con il computo del report Muno; da preventivo se l'utente lo ha indicato.
+        infra = _infrastruttura(cfg, nuovi, p)
+        # CAPEX = punti di sede + infrastruttura elettrica + wallbox domestiche; l'adeguamento della rete e' a parte
+        capex = capex_hw + infra["totale_eur"] + capex_wallbox
         flex = _flessibilita_su_giorni(sim["kpi"].get("flessibilita") or {}, economia["giorni_lavorativi_anno"])
         # Con prezzi per fascia, l'energia in sede costa il prezzo medio pesato sulla curva
         # simulata di questa sede; senza fasce resta il prezzo in azienda (invariato).
@@ -514,7 +558,13 @@ def run_chat_analysis(profile: dict, catalogo: Optional[list] = None) -> dict:
         risparmio = econ["risparmio_energia_eur_anno"] + manut
         mesi = _mesi_conversione(p)
         n_es = p["n_bev_esistenti"] + p["n_phev_esistenti"]
-        piano = _piano_temporale(mesi, n_es, p["n_phev"] + p["n_bev"], capex) if mesi else None
+        piano = None
+        if mesi:
+            # la quota fissa della linea (dorsale, quadri, opere comuni) si sostiene nel primo anno;
+            # punti, quota variabile della linea e wallbox seguono le conversioni
+            rampa, capex_anni = _piano_temporale(mesi, n_es, p["n_phev"] + p["n_bev"], capex - infra["quota_fissa_eur"])
+            capex_anni[0] += round(infra["quota_fissa_eur"])
+            piano = (rampa, capex_anni)
         bc = _business_case(capex, p["adeguamento_rete_eur"], risparmio, tasso, piano, economia["rete_nel_business_case"])
         sedi_out.append({
             "nome": p["nome"], "n_phev": p["n_phev"], "n_bev": p["n_bev"], "pct_casa": p["pct_casa"],
@@ -530,6 +580,8 @@ def run_chat_analysis(profile: dict, catalogo: Optional[list] = None) -> dict:
             "stress_wallbox_non_usata": stress_wb,
             "flessibilita": flex,
             "capex_hardware_eur": capex_hw, "n_wallbox_casa": n_wallbox, "capex_wallbox_casa_eur": capex_wallbox,
+            "infrastruttura_eur": infra["totale_eur"], "infrastruttura": infra,
+            "normativa": _normativa(p, cfg, cat),
             "adeguamento_rete_eur": p["adeguamento_rete_eur"],
             "adeguamento_rete_ipotesi": p["adeguamento_rete_ipotesi"], "capex_eur": capex,
             "economia": dict(econ, risparmio_manutenzione_eur_anno=round(manut), risparmio_a_regime_eur=round(risparmio)),
@@ -541,6 +593,10 @@ def run_chat_analysis(profile: dict, catalogo: Optional[list] = None) -> dict:
         })
         if p["adeguamento_rete_ipotesi"]:
             ipotesi.append(f"{p['nome']}: adeguamento rete {p['adeguamento_rete_eur']:,.0f} € (ipotesi standard Y35)".replace(",", "."))
+        if infra.get("ipotesi"):
+            ipotesi.append(f"{p['nome']}: {infra['ipotesi']}")
+        if p.get("n_posti_auto") is None:
+            ipotesi.append(f"{p['nome']}: posti auto non indicati, verifica del DM 28/10/2025 da fare")
         if p["notte_in_sede_ipotesi"]:
             ipotesi.append(f"{p['nome']}: " + (
                 "di notte le auto restano in sede (non indicato)" if p["notte_in_sede"] else
@@ -562,6 +618,9 @@ def run_chat_analysis(profile: dict, catalogo: Optional[list] = None) -> dict:
         "capex_hardware_eur": sum(s["capex_hardware_eur"] for s in sedi_out),
         "n_wallbox_casa": sum(s["n_wallbox_casa"] for s in sedi_out),
         "capex_wallbox_casa_eur": sum(s["capex_wallbox_casa_eur"] for s in sedi_out),
+        "infrastruttura_eur": round(sum(s["infrastruttura_eur"] for s in sedi_out), 2),
+        "infrastruttura_min_eur": round(sum(s["infrastruttura"]["min_eur"] for s in sedi_out), 2),
+        "infrastruttura_max_eur": round(sum(s["infrastruttura"]["max_eur"] for s in sedi_out), 2),
         "adeguamento_rete_eur": sum(s["adeguamento_rete_eur"] for s in sedi_out),
         "capex_eur": capex_tot,
         "risparmio_a_regime_eur": risp_tot,

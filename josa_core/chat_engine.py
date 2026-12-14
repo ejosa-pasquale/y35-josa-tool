@@ -60,6 +60,9 @@ OPTIONAL_FIELDS = [
     "modelli",          # canoni NLT per modello (TCO per modello)
     "sedi",             # piu' sedi nella stessa conversazione
     "fv_kw", "n_posti_auto", "tipo_edificio", "marca_modello_ev", "scenario",
+    "accesso_pubblico",                           # parcheggio aperto al pubblico (DM 28/10/2025)
+    "lunghezza_dorsale_m",                        # distanza quadro esistente/cabina -> parcheggio (costo della linea)
+    "costo_infrastruttura_eur",                   # costo della linea da preventivo, se l'utente lo ha
 ]
 
 # Ipotesi standard della metodologia Y35 (report sui casi reali). Si usano solo
@@ -161,6 +164,8 @@ REGOLE:
   "fv_kw": null,
   "n_posti_auto": null,
   "tipo_edificio": null,
+  "lunghezza_dorsale_m": null,
+  "costo_infrastruttura_eur": null,
   "marca_modello_attuale": null,
   "categoria_veicolo": null,
   "alimentazione_attuale": null,
@@ -184,7 +189,8 @@ MIX DEI VEICOLI (fondamentale per il dimensionamento):
 PIÙ SEDI:
 - Se la flotta è distribuita su più sedi, compila "sedi" con un oggetto per sede:
   {"nome": "...", "n_phev": .., "n_bev": .., "km_giornalieri": .., "pct_casa": .., "p_rete_kw": ..,
-   "finestra_inizio": "HH:MM", "finestra_fine": "HH:MM", "notte_in_sede": null, "adeguamento_rete_eur": null, "budget_eur": null}
+   "finestra_inizio": "HH:MM", "finestra_fine": "HH:MM", "notte_in_sede": null, "adeguamento_rete_eur": null, "budget_eur": null,
+   "n_posti_auto": null, "lunghezza_dorsale_m": null}
 - I dati comuni (prezzi, carburante, presenza, modelli) restano nei campi generali.
 - Per ogni sede servono veicoli, km giornalieri, finestra e potenza disponibile.
 - Con una sola sede lascia "sedi" vuoto e usa i campi generali.
@@ -198,6 +204,14 @@ ORARIO DI PARTENZA E NOTTE: la fine della finestra di ricarica è l'ora in cui l
 Chiedi sempre se di notte le auto restano parcheggiate in sede (auto pool, furgoni) oppure se i dipendenti
 le portano a casa. Imposta "notte_in_sede": true se restano in sede, false se vanno via. Con false la ricarica
 in sede deve finire entro la fine della finestra.
+
+POSTI AUTO E NORMATIVA: chiedi sempre quanti posti auto ha il parcheggio della sede ("n_posti_auto", per sede
+se sono piu' sedi) e, nella stessa domanda, se l'edificio e' esistente, nuovo o in ristrutturazione importante
+("tipo_edificio"). Servono per verificare gli obblighi del DM 28/10/2025: senza i posti auto la verifica resta
+"da fare". Se l'utente non lo sa lascia null.
+LINEA ELETTRICA (facoltativo, non insistere): se l'utente conosce la distanza tra il quadro elettrico (o la cabina)
+e il parcheggio salvala in "lunghezza_dorsale_m"; se ha gia' un preventivo delle opere elettriche (dorsale, quadri,
+scavi) salvalo in "costo_infrastruttura_eur". Senza dati si usa una dorsale standard di 50 m.
 
 POTENZA DISPONIBILE: chiedi sempre i kW disponibili per la ricarica in sede (p_rete_kw). Se l'utente non lo sa,
 spiega che serve per dimensionare e chiedi una stima (es. potenza del contatore meno i consumi dell'edificio).
@@ -244,7 +258,7 @@ lascia budget_eur=null: il motore cercherà la configurazione con il CAPEX minim
 Se l'utente menziona un budget non chiaro, chiedi a cosa si riferisce.
 
 Imposta pronto_per_analisi=true quando, per ogni sede, hai: veicoli (meglio con il mix PHEV/BEV), km_giornalieri,
-finestra di ricarica, p_rete_kw, sai se di notte le auto restano in sede, e hai già chiesto budget e prezzi (budget_chiesto=true, prezzi_chiesti=true)."""
+finestra di ricarica, p_rete_kw, sai se di notte le auto restano in sede, hai chiesto i posti auto, e hai già chiesto budget e prezzi (budget_chiesto=true, prezzi_chiesti=true)."""
 
 
 def build_messages(history: list[dict], new_message: str) -> list[dict]:
@@ -467,7 +481,8 @@ def sedi_dal_profilo(profile: dict) -> list[dict]:
         merged["nome"] = s.get("nome") or f"Sede {i + 1}"
         # n_veicoli/mix della sede non vanno ereditati dal totale di flotta
         for k in ("n_veicoli", "n_phev", "n_bev", "n_bev_esistenti", "n_phev_esistenti",
-                  "punti_ac_esistenti", "punti_dc_esistenti",
+                  "punti_ac_esistenti", "punti_dc_esistenti", "n_posti_auto",
+                  "lunghezza_dorsale_m", "costo_infrastruttura_eur",
                   "spesa_carburante_eur_anno", "conversioni_per_anno", "scadenze_nlt_mesi"):
             merged[k] = s.get(k)
         out.append(merged)
@@ -645,7 +660,24 @@ def payload_sede(sede: dict, economia: dict, catalogo: Optional[list] = None) ->
         "adeguamento_rete_eur": adeg, "adeguamento_rete_ipotesi": adeg_ipotesi,
         "notte_in_sede": notte_in_sede, "notte_in_sede_ipotesi": notte_ipotesi,
         "finestra": f"{ini.strftime('%H:%M')}-{fine.strftime('%H:%M')}",
+        # Normativa DM 28/10/2025: posti auto del parcheggio (None = da chiedere, non si inventa)
+        "n_posti_auto": int(_num(sede.get("n_posti_auto"))) if _num(sede.get("n_posti_auto")) else None,
+        "tipo_intervento": _tipo_intervento(sede.get("tipo_edificio")),
+        "accesso_pubblico": _vero(sede.get("accesso_pubblico")) if sede.get("accesso_pubblico") is not None else False,
+        # Infrastruttura elettrica (dorsale, quadri, scavi): distanza o costo da preventivo, se noti
+        "lunghezza_dorsale_m": _num(sede.get("lunghezza_dorsale_m")),
+        "costo_infrastruttura_eur": _num(sede.get("costo_infrastruttura_eur")),
     }
+
+
+def _tipo_intervento(tipo_edificio) -> str:
+    """Tipo di intervento per il DM 28/10/2025 dal tipo di edificio indicato in chat (default: esistente)."""
+    t = str(tipo_edificio or "").lower()
+    if "nuov" in t or "costruz" in t:
+        return "nuova_costruzione"
+    if "ristruttur" in t:
+        return "ristrutturazione_importante"
+    return "esistente"
 
 
 def profile_to_analysis_payload(profile: dict, catalogo_default: Optional[list] = None) -> dict:
