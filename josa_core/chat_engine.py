@@ -63,6 +63,8 @@ OPTIONAL_FIELDS = [
     "accesso_pubblico",                           # parcheggio aperto al pubblico (DM 28/10/2025)
     "lunghezza_dorsale_m",                        # distanza quadro esistente/cabina -> parcheggio (costo della linea)
     "costo_infrastruttura_eur",                   # costo della linea da preventivo, se l'utente lo ha
+    "wallbox_a_carico_azienda",                   # False = wallbox domestiche pagate dai dipendenti (fuori CAPEX)
+    "rotazione_gestita",                          # True = cambio auto gestito con notifiche del CPMS (30 min)
 ]
 
 # Ipotesi standard della metodologia Y35 (report sui casi reali). Si usano solo
@@ -79,7 +81,8 @@ STANDARD_Y35 = {
     "adeguamento_rete_eur": 50000.0,          # per sede
     "adeguamento_rete_sede_minore_eur": 20000.0,
     "soglia_sede_minore_veicoli": 25,
-    "tolleranza_tra_veicoli_min": 60.0,
+    "tolleranza_tra_veicoli_min": 60.0,       # cambio auto senza gestione (report caso A)
+    "tolleranza_rotazione_gestita_min": 30.0, # cambio auto con notifica del CPMS (report caso D)
     "tasso_sconto_pct": 10.0,
     "quota_ricarica_pubblica_pct": 10.0,      # quota dell'energia caricata alla colonnina pubblica
     "costo_wallbox_casa_eur": 1500.0,         # wallbox domestica per ogni conducente che ricarica a casa
@@ -166,6 +169,8 @@ REGOLE:
   "tipo_edificio": null,
   "lunghezza_dorsale_m": null,
   "costo_infrastruttura_eur": null,
+  "wallbox_a_carico_azienda": null,
+  "rotazione_gestita": null,
   "marca_modello_attuale": null,
   "categoria_veicolo": null,
   "alimentazione_attuale": null,
@@ -209,9 +214,18 @@ POSTI AUTO E NORMATIVA: chiedi sempre quanti posti auto ha il parcheggio della s
 se sono piu' sedi) e, nella stessa domanda, se l'edificio e' esistente, nuovo o in ristrutturazione importante
 ("tipo_edificio"). Servono per verificare gli obblighi del DM 28/10/2025: senza i posti auto la verifica resta
 "da fare". Se l'utente non lo sa lascia null.
-LINEA ELETTRICA (facoltativo, non insistere): se l'utente conosce la distanza tra il quadro elettrico (o la cabina)
-e il parcheggio salvala in "lunghezza_dorsale_m"; se ha gia' un preventivo delle opere elettriche (dorsale, quadri,
-scavi) salvalo in "costo_infrastruttura_eur". Senza dati si usa una dorsale standard di 50 m.
+LINEA ELETTRICA: chiedi la distanza in metri tra la cabina (o il contatore / quadro generale) e il parcheggio dove
+andranno le colonnine e salvala in "lunghezza_dorsale_m" (per sede). Se ha gia' un preventivo delle opere elettriche
+(dorsale, quadri, scavi) salvalo in "costo_infrastruttura_eur". Se non la sa lascia null: si assume una dorsale di
+30 m e i punti in fila lungo il parcheggio, ipotesi dichiarata nei risultati. Non insistere oltre una domanda.
+WALLBOX DOMESTICHE: se pct_casa > 0 chiedi chi paga le wallbox a casa: l'azienda (true) o i dipendenti / rimborso
+dei soli kWh (false). Salva in "wallbox_a_carico_azienda". Se non lo sa lascia null (incluse nel CAPEX, prudente).
+CAMBIO AUTO: se le auto sono piu' dei punti chiedi se il cambio auto sulle colonnine sara' gestito con notifiche
+del sistema di gestione (il conducente riceve un avviso a ricarica finita e sposta l'auto). Si' -> "rotazione_gestita":
+true (30 min tra un'auto e la successiva); no o non sa -> null (60 min, prudente).
+SCADENZE DEI NOLEGGI: chiedi una volta quando scadono i contratti dei veicoli da convertire: un mese per veicolo
+("scadenze_nlt_mesi", es. [3, 7, 7, 15, ...]) o quanti veicoli per anno ("conversioni_per_anno"). Con le date
+mensili il risparmio, l'investimento e il rientro seguono le scadenze reali. Se non le sa lascia null.
 
 POTENZA DISPONIBILE: chiedi sempre i kW disponibili per la ricarica in sede (p_rete_kw). Se l'utente non lo sa,
 spiega che serve per dimensionare e chiedi una stima (es. potenza del contatore meno i consumi dell'edificio).
@@ -522,7 +536,14 @@ def parametri_economici(profile: dict) -> tuple[dict, list[str]]:
     out["quota_elettrica_phev_pct"] = q_phev if q_phev is not None else STANDARD_Y35["quota_elettrica_phev_pct"]
     out["quota_elettrica_phev_indicata"] = q_phev is not None
     out["tasso_sconto_pct"] = STANDARD_Y35["tasso_sconto_pct"]
-    out["tolleranza_tra_veicoli_min"] = STANDARD_Y35["tolleranza_tra_veicoli_min"]
+    # Cambio auto sulla stessa colonnina: scelta operativa del cliente. Con la rotazione gestita
+    # (notifica del CPMS a ricarica finita) 30 min, altrimenti 60 min (prudente).
+    out["rotazione_gestita"] = profile.get("rotazione_gestita") is True
+    out["tolleranza_tra_veicoli_min"] = STANDARD_Y35["tolleranza_rotazione_gestita_min" if out["rotazione_gestita"]
+                                                     else "tolleranza_tra_veicoli_min"]
+    # Wallbox domestiche nel CAPEX solo se le paga l'azienda (non indicato = incluse, prudente)
+    out["wallbox_a_carico_azienda"] = profile.get("wallbox_a_carico_azienda") is not False
+    out["wallbox_a_carico_indicato"] = profile.get("wallbox_a_carico_azienda") in (True, False)
     q_wb = _num(profile.get("quota_wallbox_non_usata_pct"))
     out["quota_wallbox_non_usata_pct"] = q_wb if q_wb is not None else STANDARD_Y35["quota_wallbox_non_usata_pct"]
     out["risparmio_manutenzione_eur_anno"] = _num(profile.get("risparmio_manutenzione_eur_anno")) or 0.0
@@ -531,7 +552,9 @@ def parametri_economici(profile: dict) -> tuple[dict, list[str]]:
     if q_phev is None:
         ipotesi.append(f"PHEV: {out['quota_elettrica_phev_pct']:g}% dei km in elettrico con ricarica regolare (ipotesi standard Y35)"
                        " se i km dei PHEV non sono indicati; altrimenti la quota consentita dalla batteria")
-    ipotesi.append(f"tolleranza tra un veicolo e il successivo sulla stessa colonnina: {out['tolleranza_tra_veicoli_min']:g} min (prudente)")
+    ipotesi.append(f"tolleranza tra un veicolo e il successivo sulla stessa colonnina: {out['tolleranza_tra_veicoli_min']:g} min "
+                   + ("(rotazione gestita con notifica del sistema di gestione)" if out["rotazione_gestita"]
+                      else "(prudente, cambio auto senza notifiche; 30 min con rotazione gestita)"))
     ipotesi.append(f"tasso di sconto VAN: {out['tasso_sconto_pct']:g}%, rampa di adozione 30/90/100%")
     if not out["risparmio_manutenzione_eur_anno"]:
         ipotesi.append("risparmio di manutenzione non indicato: escluso dal business case")
