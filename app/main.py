@@ -9,6 +9,7 @@ e frontend sono UN SOLO servizio da mettere online — niente Netlify separato,
 niente indirizzo da copiare a mano tra i due.
 """
 
+import json
 import os
 
 from fastapi import Depends, FastAPI, Header, HTTPException
@@ -965,6 +966,54 @@ async def vehicle_matching(req: dict, _=Depends(auth.richiede_accesso_valido), _
         raise _errore_interno("vehicle matching", e, 502)
     except Exception as e:
         raise _errore_interno("vehicle matching", e, 502)
+
+
+# ============== STUDIO SALVATO E PREVISTO VS REALE ==============
+
+def _studio_errore(e: ValueError):
+    return HTTPException(status_code=422, detail=str(e))
+
+
+@app.post("/api/v1/studio/salva", tags=["studio"])
+def studio_salva(req: dict, _=Depends(auth.richiede_accesso_valido)):
+    """Salva lo studio come file firmato (nessun database): il server estrae il piano per
+    sede dai risultati (punti, energia, sessioni, picco, CO2), aggiunge l'impronta SHA-256
+    e la firma HMAC. Il file si riapre con /api/v1/studio/apri ed e' il piano bloccato
+    per il controllo previsto vs reale."""
+    from josa_core import studio
+    dati = req.get("dati") or {}
+    if len(json.dumps(dati, default=str)) > studio.MAX_FILE_BYTES:
+        raise HTTPException(status_code=413, detail="Studio troppo grande per essere salvato.")
+    try:
+        return studio.salva(req.get("titolo") or "", req.get("analisi"), dati)
+    except ValueError as e:
+        raise _studio_errore(e)
+
+
+@app.post("/api/v1/studio/apri", tags=["studio"])
+def studio_apri(req: dict, _=Depends(auth.richiede_accesso_valido)):
+    """Riapre uno studio salvato: controlla impronta e firma e restituisce piano e dati.
+    Il file va passato come testo (campo 'file'), cosi' com'e' stato scaricato."""
+    from josa_core import studio
+    try:
+        return studio.apri(req.get("file"))
+    except ValueError as e:
+        raise _studio_errore(e)
+
+
+@app.post("/api/v1/studio/previsto-reale", tags=["studio"])
+def studio_previsto_reale(req: dict, _=Depends(auth.richiede_accesso_valido)):
+    """Previsto vs reale: lo studio salvato contro l'export sessioni delle colonnine
+    (CPMS/OCPP o MID). Per sede: energia per giorno lavorativo e per veicolo, sessioni per
+    punto, picco di potenza stimato, energia annua e CO2 evitata (stima proporzionale),
+    con l'esito del dimensionamento (ha tenuto / da verificare)."""
+    from josa_core import studio
+    try:
+        return studio.previsto_vs_reale(req.get("file"), req.get("csv"),
+                                        req.get("tolleranza_pct") or studio.TOLLERANZA_DEFAULT_PCT,
+                                        req.get("n_veicoli_reali") or None, req.get("colonnine_per_sede") or None)
+    except ValueError as e:
+        raise _studio_errore(e)
 
 
 @app.post("/api/v1/traduci", tags=["meta"])

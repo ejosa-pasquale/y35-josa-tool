@@ -124,7 +124,7 @@ r = client.post(f"/api/v1/misura/flotte/{fid}/sessioni", headers=TEAM, json={"cs
 assert r.status_code == 422 and "badge" in r.json()["detail"], r.text
 
 # Conducente: link non valido, poi foto del contachilometri senza lettura automatica (chiave assente)
-assert client.get("/api/v1/misura/conducente", headers={"X-Conducente": tok[:-1] + "0"}).status_code == 401
+assert client.get("/api/v1/misura/conducente", headers={"X-Conducente": tok[:-1] + ("1" if tok.endswith("0") else "0")}).status_code == 401
 r = client.get("/api/v1/misura/conducente", headers=GUIDA)
 assert r.status_code == 200 and r.json()["targa"] == "AB123CD" and not r.json()["lettura_automatica"], r.text
 png = base64.b64encode(b"\x89PNG\r\n\x1a\n" + os.urandom(64)).decode()

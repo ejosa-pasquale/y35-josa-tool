@@ -1,0 +1,166 @@
+"""
+Studio salvato (file firmato), previsto vs reale, accesso al wizard e traduzione EN dal server.
+
+Uso: python3 test_studio.py
+"""
+import json
+import os
+import random
+from datetime import date, datetime, timedelta
+
+os.environ["ACCESS_PASSWORD"] = "password-di-prova"
+os.environ["ACCESS_TOKEN_SECRET"] = "chiave-di-prova"
+os.environ.pop("STUDIO_FIRMA_SECRET", None)
+os.environ.pop("IPMVP_FIRMA_SECRET", None)
+os.environ.pop("ANTHROPIC_API_KEY", None)
+
+from fastapi.testclient import TestClient  # noqa: E402
+
+from app import auth  # noqa: E402
+from app.main import app  # noqa: E402
+from josa_core import studio, traduzione  # noqa: E402
+
+client = TestClient(app)
+EMAIL = {"x-access-token": auth.genera_token("email")}
+PWD = {"x-access-token": auth.genera_token("pwd")}
+
+
+def _sede(nome, n, ac, dc=0, energia=500.0, sessioni=40, picco=95.0, co2=200.0):
+    cfg = {"Colonnina AC trifase": ac}
+    if dc:
+        cfg["Colonnina DC 50 kW"] = dc
+    return {"nome": nome, "n_phev": n - 3, "n_bev": 3, "configurazione_raccomandata": cfg,
+            "energia_sede_kwh_giorno": energia, "picco_kw": picco,
+            "payload_usato": {"policy": {"p_rete_kw": 100, "max_ac_veicoli_per_punto": 4, "max_dc_veicoli_per_punto": 6}},
+            "soluzioni": [{"kpi": {"sim_days": 1, "sessions_total": sessioni, "co2": co2}}]}
+
+
+ANALISI_1 = {"sedi": [_sede("Sede", 44, 15, energia=530.9, sessioni=43, picco=99.1, co2=228.282)]}
+ANALISI_2 = {"sedi": [_sede("Bologna", 30, 10, 1, energia=400, sessioni=30), _sede("Milano", 20, 6, energia=250, sessioni=20, picco=60)]}
+
+
+def _csv(colonnine, giorni=120, auto=40, inizio_h=8, finestra_min=540, durata=(2.5, 5.0), kwh=(8, 16), seed=1):
+    random.seed(seed)
+    righe = ["transactionId;chargeBoxId;idTag;startTimestamp;stopTimestamp;energy_kwh"]
+    tx = 0
+    for k in range(giorni):
+        g = date(2027, 1, 4) + timedelta(days=k)
+        if g.weekday() >= 5:
+            continue
+        for v in range(auto):
+            tx += 1
+            st = datetime(g.year, g.month, g.day, inizio_h) + timedelta(minutes=random.randint(0, finestra_min))
+            fine = st + timedelta(hours=random.uniform(*durata))
+            righe.append(f"{tx};{colonnine[v % len(colonnine)]};TAG{v};{st:%Y-%m-%d %H:%M:%S};{fine:%Y-%m-%d %H:%M:%S};"
+                         f"{random.uniform(*kwh):.2f}".replace(".", ",", 0))
+    return "\n".join(righe)
+
+
+def test_wizard_richiede_password():
+    r = client.post("/api/v1/optimize", headers=EMAIL, json={})
+    assert r.status_code == 403, r.status_code
+    r = client.post("/api/v1/optimize", headers=PWD, json={})
+    assert r.status_code == 422, r.status_code          # passa il controllo, poi la validazione
+    r = client.post("/api/v1/optimize", headers={"x-access-token": auth.genera_token("int")}, json={})
+    assert r.status_code == 422
+    r = client.post("/api/v1/simulate", headers=EMAIL, json={})
+    assert r.status_code == 422                          # chat e strumenti restano aperti all'email
+    print("[accesso] /optimize: email 403, password e team ok; gli strumenti restano con l'email")
+
+
+def test_traduzione_dal_server():
+    r = client.post("/api/v1/traduci", json={"testi": ["Ciao"]})
+    assert r.status_code == 503, r.status_code
+    r = client.post("/api/v1/traduci", json={"testi": ["x"] * 61})
+    assert r.status_code == 413
+    r = client.post("/api/v1/traduci", json={"testi": ["x" * 601]})
+    assert r.status_code == 413
+    chiamate = []
+    orig = traduzione._chiedi
+    traduzione._chiedi = lambda t: chiamate.append(list(t)) or [x.upper() for x in t]
+    os.environ["ANTHROPIC_API_KEY"] = "finta"
+    try:
+        a = client.post("/api/v1/traduci", json={"testi": ["ciao", "sede", "ciao"]}).json()
+        b = client.post("/api/v1/traduci", json={"testi": ["sede", "ciao"]}).json()
+    finally:
+        traduzione._chiedi = orig
+        os.environ.pop("ANTHROPIC_API_KEY", None)
+    assert a["traduzioni"] == ["CIAO", "SEDE", "CIAO"] and b["traduzioni"] == ["SEDE", "CIAO"]
+    assert chiamate == [["ciao", "sede"]], chiamate     # la seconda richiesta viene tutta dalla cache
+    with open("frontend/index.html", encoding="utf-8") as f:
+        assert "https://api.anthropic.com" not in f.read(), "il browser chiama ancora Claude direttamente"
+    print("[EN] traduzione sul server, cache in memoria, nessuna chiamata a Claude dal browser")
+
+
+def test_salva_e_riapri():
+    r = client.post("/api/v1/studio/salva", headers=EMAIL, json={"titolo": "Caso A <b>", "analisi": ANALISI_1, "dati": {"fonte": "chat", "x": 5.0}})
+    assert r.status_code == 200, r.text
+    testo = r.text
+    f = json.loads(testo)
+    assert f["firmato"] and f["titolo"] == "Caso A b" and f["riferimento"].startswith("Y35-ST-")
+    p = f["piano"]["sedi"][0]
+    assert (p["punti_ac"], p["punti_dc"], p["energia_sede_kwh_giorno"], p["sessioni_per_punto_giorno"]) == (15, 0, 530.9, 2.87)
+    assert p["energia_sede_kwh_anno"] == round(530.9 * 220)
+    a = client.post("/api/v1/studio/apri", headers=EMAIL, json={"file": testo}).json()
+    assert a["valido"] and a["stato"] == "valido" and a["dati"]["x"] == 5
+    # il browser riscrive 5.0 come 5: la firma resta valida
+    assert studio.apri(testo.replace('"x": 5.0', '"x": 5'))["valido"]
+    g = json.loads(testo)
+    g["piano"]["sedi"][0]["punti_ac"] = 12
+    assert studio.apri(json.dumps(g))["stato"] == "modificato"
+    os.environ["ACCESS_TOKEN_SECRET"] = "altra-chiave"
+    try:
+        assert studio.apri(testo)["stato"] == "firma_non_valida"
+    finally:
+        os.environ["ACCESS_TOKEN_SECRET"] = "chiave-di-prova"
+    assert client.post("/api/v1/studio/apri", headers=EMAIL, json={"file": "{}"}).status_code == 422
+    assert client.post("/api/v1/studio/salva", headers=EMAIL, json={"analisi": {}}).status_code == 422
+    assert client.post("/api/v1/studio/salva", json={"analisi": ANALISI_1}).status_code == 401
+    print(f"[studio] salvato {f['riferimento']}: 15 AC, 530,9 kWh/giorno; riaperto valido; modifica e chiave diversa riconosciute")
+
+
+def test_previsto_reale_una_sede():
+    testo = json.dumps(studio.salva("Caso A", ANALISI_1, {}))
+    out = studio.previsto_vs_reale(testo, _csv([f"CP{i:02d}" for i in range(1, 16)]), 15, {"Sede": 40})
+    s = out["sedi"][0]
+    ind = {i["chiave"]: i for i in s["indicatori"]}
+    assert out["studio"]["valido"] and s["esito"] == "tenuto", s["esito_testo"]
+    assert ind["sessioni_giorno"]["reale"] == 40.0 and ind["energia_giorno"]["stato"] == "in linea"
+    assert ind["picco"]["reale"] is not None and ind["picco"]["reale"] < 100
+    assert s["colonnine_nell_export"] == 15 and s["badge_nell_export"] == 40
+    # tutte le auto attaccate alle 8: il picco supera i 100 kW disponibili
+    stretto = studio.previsto_vs_reale(testo, _csv([f"CP{i:02d}" for i in range(1, 16)], finestra_min=30, durata=(2, 3)))
+    assert stretto["sedi"][0]["esito"] == "da_verificare", stretto["sedi"][0]["esito_testo"]
+    # piu' auto del previsto: la domanda e' superiore
+    di_piu = studio.previsto_vs_reale(testo, _csv([f"CP{i:02d}" for i in range(1, 16)], auto=50, kwh=(12, 20)))
+    assert di_piu["sedi"][0]["esito"] in ("domanda_superiore", "da_verificare")
+    print(f"[previsto vs reale] una sede: {s['esito_testo']}")
+
+
+def test_previsto_reale_piu_sedi():
+    testo = json.dumps(studio.salva("Due sedi", ANALISI_2, {}))
+    colonnine = [f"BOLOGNA-{i}" for i in range(1, 12)] + [f"MILANO-{i}" for i in range(1, 7)] + ["IGNOTA-1"]
+    out = studio.previsto_vs_reale(testo, _csv(colonnine, auto=57))
+    per = {s["nome"]: s for s in out["sedi"]}
+    assert per["Bologna"]["colonnine_nell_export"] == 11 and per["Milano"]["colonnine_nell_export"] == 6
+    assert "IGNOTA-1" in out["colonnine_senza_sede"] and out["avvertenze"]
+    m = studio.previsto_vs_reale(testo, _csv(["X1", "X2"]), colonnine_per_sede={"Milano": ["X1", "X2"]})
+    assert m["sedi"][1]["sessioni"] > 0 and m["sedi"][0]["esito"] == "dati_insufficienti"
+    print("[previsto vs reale] piu' sedi: abbinamento dal nome nella colonnina o dall'elenco")
+
+
+def test_esportazione_carbon_invariata():
+    from josa_core.carbon.monitoring import import_sessions_csv
+    out = import_sessions_csv("startTimestamp,stopTimestamp,energy_kwh\n2027-01-04 08:00:00,2027-01-04 10:00:00,10\n")
+    assert out["kwh_deposito_totale"] == 10.0 and out["sessioni_valide"] == 1
+    print("[carbon] import sessioni invariato")
+
+
+if __name__ == "__main__":
+    test_wizard_richiede_password()
+    test_traduzione_dal_server()
+    test_salva_e_riapri()
+    test_previsto_reale_una_sede()
+    test_previsto_reale_piu_sedi()
+    test_esportazione_carbon_invariata()
+    print("OK")
