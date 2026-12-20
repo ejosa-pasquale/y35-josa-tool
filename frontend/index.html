@@ -2474,35 +2474,33 @@
       <div id="stApriMsg" style="margin-top:10px;font-size:13px;"></div>
     </div>
 
-    <div class="card" style="border-color:var(--brand-green);">
+    <div class="card" id="stPvrCard" style="border-color:var(--brand-green);">
       <div class="card-head"><h2>3 · Previsto vs reale</h2></div>
       <p class="field-why" style="margin-top:0;">Carica lo studio salvato e i dati reali. Puoi usare tre fonti, dalla più completa alla più semplice.</p>
       <div class="row">
         <div><label for="st_pvr_studio">Studio salvato</label><input type="file" id="st_pvr_studio" accept=".json,application/json" onchange="_pvrSediDaStudio(this)"></div>
-        <div id="st_pvr_sede_wrap" style="display:none;"><label for="st_pvr_sede">Sede del contatore</label><select id="st_pvr_sede"></select></div>
+        <div id="st_pvr_sede_wrap" style="display:none;"><label for="st_pvr_sede">Sede della curva del contatore</label><select id="st_pvr_sede"></select></div>
       </div>
-      <label>Da dove arrivano i dati reali</label>
-      <div style="display:flex;flex-direction:column;gap:6px;margin:6px 0 10px;font-size:13px;">
-        <label style="text-transform:none;font-weight:400;"><input type="radio" name="st_pvr_fonte" value="colonnine" checked onchange="_pvrFonte()"> Export delle colonnine (CSV del gestore o OCPP): energia, sessioni, punti usati e picco</label>
-        <label style="text-transform:none;font-weight:400;"><input type="radio" name="st_pvr_fonte" value="dedicato" onchange="_pvrFonte()"> Contatore dedicato (MID) sulla linea delle colonnine: energia e picco esatti della ricarica</label>
-        <label style="text-transform:none;font-weight:400;"><input type="radio" name="st_pvr_fonte" value="pod" onchange="_pvrFonte()"> Contatore generale (curva del POD a 15 minuti): picco della sede, energia delle auto stimata</label>
+      <p class="field-why" style="margin-top:0;">Usa l'export delle colonnine, la curva del contatore o tutti e due: ogni numero viene dalla fonte più precisa e le due fonti si controllano a vicenda.</p>
+      <div style="font-weight:700;font-size:13px;margin:8px 0 4px;">Colonnine <span style="font-weight:400;color:var(--text-faint);">· sessioni, punti usati, rotazione</span></div>
+      <p class="field-why" style="margin-top:0;">CSV del gestore o OCPP: inizio, fine, kWh, colonnina, badge. Se lo studio ha più sedi, basta il nome della sede nell'ID colonnina.</p>
+      <div class="row">
+        <div><label for="st_pvr_csv">Export sessioni (CSV)</label><input type="file" id="st_pvr_csv" accept=".csv,text/csv,text/plain"></div>
+        <div><label for="st_pvr_veicoli">Auto elettriche oggi in flotta (facoltativo)</label><input type="number" id="st_pvr_veicoli" min="0" placeholder="Se vuoto contiamo i badge nell'export"></div>
       </div>
-      <div id="st_pvr_col">
-        <p class="field-why" style="margin-top:0;">Colonne: inizio, fine, kWh, colonnina, badge. Se lo studio ha più sedi, basta il nome della sede nell'ID colonnina.</p>
-        <div class="row">
-          <div><label for="st_pvr_csv">Export sessioni (CSV)</label><input type="file" id="st_pvr_csv" accept=".csv,text/csv,text/plain"></div>
-          <div><label for="st_pvr_veicoli">Auto elettriche oggi in flotta (facoltativo)</label><input type="number" id="st_pvr_veicoli" min="0" placeholder="Se vuoto contiamo i badge nell'export"></div>
-        </div>
+      <div style="font-weight:700;font-size:13px;margin:12px 0 4px;">Contatore <span style="font-weight:400;color:var(--text-faint);">· energia e picchi</span></div>
+      <div class="row">
+        <div><label for="st_pvr_tipo">Quale contatore</label>
+          <select id="st_pvr_tipo" onchange="_pvrFonte()">
+            <option value="dedicato">Contatore dedicato (MID) sulla linea delle colonnine</option>
+            <option value="pod">Contatore generale della sede (curva del POD)</option>
+          </select></div>
+        <div><label for="st_pvr_curva">Curva a 15 minuti (CSV)</label><input type="file" id="st_pvr_curva" accept=".csv,text/csv,text/plain"></div>
       </div>
-      <div id="st_pvr_cont" style="display:none;">
-        <p class="field-why" style="margin-top:0;" id="st_pvr_cont_nota"></p>
-        <div class="row">
-          <div><label for="st_pvr_curva">Curva a 15 minuti dopo le colonnine (CSV)</label><input type="file" id="st_pvr_curva" accept=".csv,text/csv,text/plain"></div>
-          <div class="solo-pod"><label for="st_pvr_prima">Curva di prima, senza colonnine (facoltativa)</label><input type="file" id="st_pvr_prima" accept=".csv,text/csv,text/plain"></div>
-        </div>
-        <div class="row solo-pod">
-          <div><label for="st_pvr_contratto">Potenza del contratto (kW)</label><input type="number" id="st_pvr_contratto" min="0" placeholder="Dalla bolletta"></div>
-        </div>
+      <p class="field-why" style="margin-top:0;" id="st_pvr_cont_nota"></p>
+      <div class="row solo-pod" style="display:none;">
+        <div><label for="st_pvr_prima">Curva di prima, senza colonnine (facoltativa)</label><input type="file" id="st_pvr_prima" accept=".csv,text/csv,text/plain"></div>
+        <div><label for="st_pvr_contratto">Potenza del contratto (kW)</label><input type="number" id="st_pvr_contratto" min="0" placeholder="Dalla bolletta"></div>
       </div>
       <div class="row">
         <div><label for="st_pvr_tol">Tolleranza sullo scostamento (%)</label><input type="number" id="st_pvr_tol" value="15" min="1" max="50"></div>
@@ -6576,6 +6574,7 @@ async function chatAnalyze() {
 
 function apriPaginaStudio() {
   const conAnalisi = !!lastAnalysisResult;
+  _pvrFonte();
   const card = document.getElementById('stSalvaCard');
   if (card) card.style.display = conAnalisi ? '' : 'none';
   const tit = document.getElementById('st_titolo');
@@ -6692,23 +6691,17 @@ function _fmtNum(x, dec) {
   return Number(x).toLocaleString('it-IT', {minimumFractionDigits: dec || 0, maximumFractionDigits: dec || 0});
 }
 
-function _pvrFonteSel() {
-  return (document.querySelector('input[name="st_pvr_fonte"]:checked') || {}).value || 'colonnine';
-}
 function _pvrFonte() {
-  const f = _pvrFonteSel();
-  document.getElementById('st_pvr_col').style.display = f === 'colonnine' ? '' : 'none';
-  document.getElementById('st_pvr_cont').style.display = f === 'colonnine' ? 'none' : '';
-  document.querySelectorAll('#st_pvr_cont .solo-pod').forEach(el => { el.style.display = f === 'pod' ? '' : 'none'; });
-  document.getElementById('st_pvr_cont_nota').textContent = f === 'pod'
-    ? "Il contatore generale misura sede + ricarica: il picco della sede è esatto, l'energia delle auto si stima solo con la curva di un periodo prima delle colonnine. Sessioni e punti usati non si vedono."
-    : "Il contatore sulla linea delle colonnine misura solo la ricarica: energia e picco sono esatti. Sessioni e punti usati non si vedono.";
-  _pvrSedeVisibile();
+  const pod = document.getElementById('st_pvr_tipo').value === 'pod';
+  document.querySelectorAll('#stPvrCard .solo-pod').forEach(el => { el.style.display = pod ? '' : 'none'; });
+  document.getElementById('st_pvr_cont_nota').textContent = pod
+    ? "Il contatore generale misura sede + ricarica: il picco della sede è esatto; l'energia delle auto si stima solo con la curva di un periodo prima delle colonnine."
+    : "Il contatore sulla linea delle colonnine misura solo la ricarica: energia e picco sono esatti.";
 }
 let _pvrSedi = [];
 function _pvrSedeVisibile() {
   const wrap = document.getElementById('st_pvr_sede_wrap');
-  if (wrap) wrap.style.display = (_pvrSedi.length > 1 && _pvrFonteSel() !== 'colonnine') ? '' : 'none';
+  if (wrap) wrap.style.display = _pvrSedi.length > 1 ? '' : 'none';
 }
 async function _pvrSediDaStudio(input) {
   _pvrSedi = [];
@@ -6724,31 +6717,22 @@ async function eseguiPrevistoReale() {
   const out = document.getElementById('stPvrRis');
   const btn = document.getElementById('btnPrevistoReale');
   btn.disabled = true; out.textContent = 'Confronto in corso…';
+  const leggi = async id => (document.getElementById(id).files[0] ? await _leggiFileTesto(document.getElementById(id)) : null);
   try {
     const file = await _leggiFileTesto(document.getElementById('st_pvr_studio'));
-    const tol = parseFloat(document.getElementById('st_pvr_tol').value) || 15;
-    const fonte = _pvrFonteSel();
-    let url, body;
-    if (fonte === 'colonnine') {
-      const csv = await _leggiFileTesto(document.getElementById('st_pvr_csv'));
-      const nv = parseInt(document.getElementById('st_pvr_veicoli').value);
-      let nVeicoli = null;
-      if (nv > 0) {
-        const piano = (JSON.parse(file).piano || {}).sedi || [];
-        if (piano.length === 1) nVeicoli = {[piano[0].nome]: nv};
-      }
-      url = '/api/v1/studio/previsto-reale';
-      body = {file, csv, tolleranza_pct: tol, n_veicoli_reali: nVeicoli};
-    } else {
-      const csv = await _leggiFileTesto(document.getElementById('st_pvr_curva'));
-      const prima = (fonte === 'pod' && document.getElementById('st_pvr_prima').files[0])
-        ? await _leggiFileTesto(document.getElementById('st_pvr_prima')) : null;
-      url = '/api/v1/studio/previsto-reale-contatore';
-      body = {file, tipo: fonte, csv, csv_prima: prima, tolleranza_pct: tol,
-        contratto_kw: parseFloat(document.getElementById('st_pvr_contratto').value) || null,
-        sede: _pvrSedi.length > 1 ? document.getElementById('st_pvr_sede').value : null};
-    }
-    const r = await apiFetch(url, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
+    const csv = await leggi('st_pvr_csv');
+    const curva = await leggi('st_pvr_curva');
+    if (!csv && !curva) throw new Error("carica l'export delle colonnine, la curva del contatore o tutti e due.");
+    const tipo = document.getElementById('st_pvr_tipo').value;
+    const nv = parseInt(document.getElementById('st_pvr_veicoli').value);
+    const piano = (JSON.parse(file).piano || {}).sedi || [];
+    const body = {file, csv, curva, tipo_curva: tipo,
+      csv_prima: tipo === 'pod' ? await leggi('st_pvr_prima') : null,
+      contratto_kw: tipo === 'pod' ? (parseFloat(document.getElementById('st_pvr_contratto').value) || null) : null,
+      sede: (curva && piano.length > 1) ? document.getElementById('st_pvr_sede').value : null,
+      tolleranza_pct: parseFloat(document.getElementById('st_pvr_tol').value) || 15,
+      n_veicoli_reali: (nv > 0 && piano.length === 1) ? {[piano[0].nome]: nv} : null};
+    const r = await apiFetch('/api/v1/studio/previsto-reale', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
     const d = await r.json();
     if (!r.ok) throw new Error(d.detail || ('errore ' + r.status));
     out.innerHTML = _previstoRealeHtml(d);
@@ -6777,8 +6761,10 @@ function _previstoRealeHtml(d) {
         <td style="color:${col[i.stato]};font-weight:600;white-space:nowrap;">${i.stato === 'n/d' ? '' : _chatEsc(i.stato)}</td></tr>`;
     });
     h += '</table></div>';
-    if ((s.controlli || []).length) h += '<ul style="font-size:12px;color:var(--text-dim);margin:8px 0 0 18px;">' +
-      s.controlli.map(c => `<li>${c.ok ? '✅' : '❌'} ${_chatEsc(c.nome)}: ${_chatEsc(c.dettaglio)}</li>`).join('') + '</ul>';
+    const ctr = (s.controlli || []).concat((s.verifiche_fonti || []).map(v => Object.assign({}, v, {avviso: true})));
+    if (ctr.length) h += '<ul style="font-size:12px;color:var(--text-dim);margin:8px 0 0 18px;">' +
+      ctr.map(c => `<li>${c.ok ? '✅' : (c.avviso ? '⚠️' : '❌')} ${_chatEsc(c.nome)}: ${_chatEsc(c.dettaglio)}</li>`).join('') + '</ul>';
+    if ((s.fonti || []).length) h += `<div style="font-size:11px;color:var(--text-faint);margin-top:6px;">Fonti: ${s.fonti.map(_chatEsc).join(' · ')}</div>`;
   });
   if (d.n_sessioni_scartate) h += `<div style="font-size:11px;color:var(--text-faint);margin-top:10px;">${d.n_sessioni_scartate} righe dell'export scartate (date o energie non leggibili, duplicati).</div>`;
   return h;

@@ -93,7 +93,7 @@ def _num(x, default=None):
 
 
 def _piano_sede(nome: str, config: dict, kpi: dict, policy: dict, energia_giorno=None, picco_kw=None,
-                n_veicoli=None) -> dict:
+                n_veicoli=None, risparmio=None) -> dict:
     ac, dc = _punti(config)
     sim_days = max(1.0, _num(kpi.get("sim_days"), 1.0))
     sessioni = _num(kpi.get("sessions_total"), 0.0) / sim_days
@@ -118,6 +118,7 @@ def _piano_sede(nome: str, config: dict, kpi: dict, policy: dict, energia_giorno
         "max_veicoli_per_punto_ac": _num((policy or {}).get("max_ac_veicoli_per_punto")),
         "max_veicoli_per_punto_dc": _num((policy or {}).get("max_dc_veicoli_per_punto")),
         "co2_evitata_t_anno": round(co2, 3) if co2 is not None else None,
+        "risparmio_eur_anno": round(_num(risparmio)) if _num(risparmio) is not None else None,
     }
 
 
@@ -133,14 +134,15 @@ def piano_da_analisi(analisi: dict) -> dict:
             policy = (s.get("payload_usato") or {}).get("policy") or {}
             config = s.get("configurazione_raccomandata") or s.get("configurazione_ottimizzatore") or {}
             sedi.append(_piano_sede(s.get("nome"), config, kpi, policy, s.get("energia_sede_kwh_giorno"),
-                                    s.get("picco_kw"), int(s.get("n_phev") or 0) + int(s.get("n_bev") or 0)))
+                                    s.get("picco_kw"), int(s.get("n_phev") or 0) + int(s.get("n_bev") or 0),
+                                    (s.get("economia") or {}).get("risparmio_a_regime_eur")))
         fonte = "chat"
     elif analisi.get("soluzioni"):
         top = analisi["soluzioni"][0] or {}
         kpi = top.get("kpi") or {}
         n = sum(int(g.get("n_veicoli") or 0) for g in (analisi.get("gruppi") or [])) or None
         sedi.append(_piano_sede(analisi.get("nome") or "Sede", top.get("config") or {}, kpi,
-                                analisi.get("policy") or {}, n_veicoli=n))
+                                analisi.get("policy") or {}, n_veicoli=n, risparmio=kpi.get("risp")))
         fonte = "percorso guidato"
     else:
         raise ValueError("Studio senza soluzioni: fai prima l'analisi.")
@@ -161,6 +163,7 @@ def piano_da_analisi(analisi: dict) -> dict:
             "energia_sede_kwh_anno": somma("energia_sede_kwh_anno"),
             "sessioni_giorno": somma("sessioni_giorno"),
             "co2_evitata_t_anno": somma("co2_evitata_t_anno"),
+            "risparmio_eur_anno": somma("risparmio_eur_anno"),
         },
     }
 
@@ -274,6 +277,8 @@ def _picchi_giornalieri(sessioni: list[dict]) -> dict:
 
 def _it(x: float, dec: int, segno: bool = False) -> str:
     """Numero all'italiana per i testi (virgola decimale, punto delle migliaia)."""
+    if float(x).is_integer() and not segno:
+        dec = 0
     t = f"{x:{'+' if segno else ''},.{dec}f}"
     return t.replace(",", "§").replace(".", ",").replace("§", ".")
 
@@ -606,3 +611,144 @@ def previsto_vs_reale_contatore(testo_studio: str, tipo: str, csv_curva: str, cs
                              contratto if contratto and contratto > 0 else None, tol)
     return {"studio": ver, "tolleranza_pct": tol, "sedi": [r], "esito": r["esito"],
             "avvertenze": ([] if ver["valido"] else [ver["motivo"]]) + r["avvertenze"]}
+
+
+
+# ── previsto vs reale con colonnine e contatore insieme ─────────────────────
+#
+# Ogni dato viene dalla fonte piu' precisa che c'e':
+#   sessioni, punti usati, rotazione, veicoli  -> export delle colonnine
+#   energia e picco della ricarica             -> contatore dedicato, poi colonnine, poi POD (stima)
+#   picco della sede contro il contratto       -> POD
+# Le due fonti si controllano a vicenda (energia colonnine vs contatore). Risparmio e
+# CO2 si calcolano sull'energia della fonte migliore, in proporzione al piano.
+
+COERENZA_FONTI_PCT = 10.0
+
+
+def _esito(controlli: list[dict], sc_e: Optional[float], tol: float, con_dati: bool) -> tuple[str, str]:
+    if not con_dati:
+        return "dati_insufficienti", "Nessun dato utile per questa sede: controlla i file o l'abbinamento delle colonnine."
+    falliti = [c for c in controlli if not c["ok"]]
+    if falliti:
+        return "da_verificare", "Il dimensionamento va rivisto: " + "; ".join(c["dettaglio"] for c in falliti) + "."
+    if not controlli:
+        return "dati_insufficienti", "Per dire se il dimensionamento ha tenuto servono la potenza o le sessioni."
+    if sc_e is not None and sc_e > tol:
+        return "domanda_superiore", (f"Il dimensionamento ha tenuto, ma l'energia è {_it(sc_e, 1, True)}% rispetto al piano: "
+                                     "conviene ripetere lo studio con i dati reali prima di nuove auto.")
+    testo = "Il dimensionamento ha tenuto: " + ", ".join(c["nome"].lower() for c in controlli) + " entro i limiti."
+    if sc_e is not None and sc_e < -tol:
+        testo += f" L'energia è {_it(sc_e, 1, True)}% rispetto al piano (meno auto elettriche o meno km del previsto)."
+    return "tenuto", testo
+
+
+def _unisci_sede(p: dict, col: Optional[dict], cont: Optional[dict], tipo: Optional[str], tol: float) -> dict:
+    ind = {}
+    ordine = []
+    fonti = []
+    for sorgente in (col, cont):
+        for i in (sorgente or {}).get("indicatori", []):
+            if i["chiave"] not in ind:
+                ordine.append(i["chiave"])
+            # il contatore dedicato vince su energia e picco; le colonnine vincono sul POD stimato
+            if i["chiave"] in ind and not (sorgente is cont and tipo == "dedicato"):
+                continue
+            ind[i["chiave"]] = i
+    controlli = {c["nome"]: c for c in (col or {}).get("controlli", [])}
+    for c in (cont or {}).get("controlli", []):
+        controlli[c["nome"]] = c
+    verifiche = []
+    if col:
+        fonti.append("export delle colonnine: sessioni, punti usati, rotazione" + ("" if cont and tipo == "dedicato" else ", energia"))
+    if cont:
+        fonti.append("contatore della linea colonnine: energia e picco della ricarica (misurati)" if tipo == "dedicato"
+                     else "contatore generale (POD): picco della sede" + ("" if col else ", energia delle auto stimata"))
+    # controllo incrociato dell'energia tra le fonti
+    e_col = next((i["reale"] for i in (col or {}).get("indicatori", []) if i["chiave"] == "energia_giorno"), None)
+    e_cont = next((i["reale"] for i in (cont or {}).get("indicatori", []) if i["chiave"] == "energia_giorno"), None)
+    if e_col is not None and e_cont:
+        diff = _scost(e_col, e_cont)
+        ok = abs(diff) <= COERENZA_FONTI_PCT
+        sorg = "dal contatore della linea" if tipo == "dedicato" else "stimati dal POD"
+        verifiche.append({"nome": "Colonnine e contatore", "ok": ok,
+                          "dettaglio": f"energia al giorno {_it(e_col, 1)} kWh dalle colonnine, {_it(e_cont, 1)} kWh {sorg} "
+                                       f"({_it(diff, 1, True)}%)" + ("" if ok else ": differenza alta, controlla perdite, "
+                                                                     "colonnine mancanti nell'export o carichi sulla stessa linea")})
+    # con il contatore della linea anche l'energia per veicolo viene dal contatore
+    if tipo == "dedicato" and e_col and e_cont and "energia_veicolo" in ind and ind["energia_veicolo"]["reale"]:
+        iv = dict(ind["energia_veicolo"])
+        veicoli = e_col / iv["reale"]
+        iv["reale"] = round(e_cont / veicoli, 2)
+        iv["scostamento_pct"] = _scost(iv["reale"], iv["previsto"])
+        iv["stato"] = _stato(iv["scostamento_pct"], tol)
+        iv["nota"] = iv["nota"] + ", energia dal contatore della linea"
+        ind["energia_veicolo"] = iv
+    # risparmio reale in proporzione all'energia della fonte migliore
+    e_anno = (ind.get("energia_anno") or {}).get("reale")
+    if p.get("risparmio_eur_anno") and p.get("energia_sede_kwh_anno"):
+        risp = round(p["risparmio_eur_anno"] * e_anno / p["energia_sede_kwh_anno"]) if e_anno is not None else None
+        sc = _scost(risp, p["risparmio_eur_anno"])
+        ind["risparmio"] = {"chiave": "risparmio", "nome": "Risparmio carburante meno energia (stima proporzionale)",
+                            "unita": "€/anno", "previsto": p["risparmio_eur_anno"], "reale": risp,
+                            "scostamento_pct": sc, "stato": _stato(sc, tol),
+                            "nota": "in proporzione all'energia reale, con i prezzi dello studio; il risparmio misurato "
+                                    "sulle fatture è nella verifica IPMVP"}
+        ordine.append("risparmio")
+    sc_e = (ind.get("energia_giorno") or {}).get("scostamento_pct")
+    con_dati = bool((col and col.get("giorni_feriali_con_ricariche")) or cont)
+    esito, testo = _esito(list(controlli.values()), sc_e, tol, con_dati)
+    base = col or cont
+    return {"nome": p["nome"], "fonti": fonti,
+            "precisione": (cont or {}).get("precisione") if cont and not col else
+            ("Energia e picco dal contatore della linea, sessioni e rotazione dalle colonnine." if cont and tipo == "dedicato"
+             else "Picco della sede dal POD, energia, sessioni e rotazione dalle colonnine." if cont else ""),
+            "periodo_da": base.get("periodo_da"), "periodo_a": base.get("periodo_a"),
+            "giorni_feriali_con_ricariche": base.get("giorni_feriali_con_ricariche"),
+            "sessioni": (col or {}).get("sessioni"),
+            "indicatori": [ind[k] for k in dict.fromkeys(ordine) if k in ind],
+            "controlli": list(controlli.values()), "verifiche_fonti": verifiche,
+            "esito": esito, "esito_testo": testo}
+
+
+def previsto_vs_reale_unito(testo_studio: str, csv_sessioni: Optional[str] = None, csv_curva: Optional[str] = None,
+                            tipo_curva: str = "dedicato", csv_prima: Optional[str] = None,
+                            contratto_kw: Optional[float] = None, sede: Optional[str] = None,
+                            tolleranza_pct: float = TOLLERANZA_DEFAULT_PCT, n_veicoli_reali: Optional[dict] = None,
+                            colonnine_per_sede: Optional[dict] = None) -> dict:
+    """Previsto vs reale con l'export delle colonnine, la curva di un contatore, o entrambi."""
+    ha_col = isinstance(csv_sessioni, str) and csv_sessioni.strip()
+    ha_cont = isinstance(csv_curva, str) and csv_curva.strip()
+    if not ha_col and not ha_cont:
+        raise ValueError("Carica l'export delle colonnine, la curva del contatore o entrambi.")
+    f = leggi_file(testo_studio)
+    ver = verifica(f)
+    sedi_piano = (f.get("piano") or {}).get("sedi") or []
+    if not sedi_piano:
+        raise ValueError("Lo studio non contiene il piano per sede.")
+    tol = max(1.0, min(50.0, float(tolleranza_pct or TOLLERANZA_DEFAULT_PCT)))
+    col = previsto_vs_reale(testo_studio, csv_sessioni, tol, n_veicoli_reali, colonnine_per_sede) if ha_col else None
+    cont = None
+    p_cont = None
+    if ha_cont:
+        p_cont = _sede_piano(sedi_piano, sede)
+        cont = previsto_vs_reale_contatore(testo_studio, tipo_curva, csv_curva, csv_prima, contratto_kw,
+                                           p_cont["nome"], tol)
+    risultati = []
+    for p in sedi_piano:
+        c = next((x for x in (col or {}).get("sedi", []) if x["nome"] == p["nome"]), None)
+        m = cont["sedi"][0] if (cont and p_cont and p_cont["nome"] == p["nome"]) else None
+        if c is None and m is None:
+            continue
+        risultati.append(_unisci_sede(p, c, m, tipo_curva if m else None, tol))
+    ordine = ["da_verificare", "domanda_superiore", "dati_insufficienti", "tenuto"]
+    avvertenze = ([] if ver["valido"] else [ver["motivo"]])
+    for x in (col, cont):
+        avvertenze += [a for a in (x or {}).get("avvertenze", []) if a not in avvertenze]
+    out = {"studio": ver, "tolleranza_pct": tol, "sedi": risultati,
+           "esito": min((r["esito"] for r in risultati), key=ordine.index),
+           "avvertenze": avvertenze}
+    if col:
+        for k in ("sessioni_valide", "n_sessioni_scartate", "colonnine_senza_sede", "colonne_riconosciute"):
+            out[k] = col.get(k)
+    return out

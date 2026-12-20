@@ -1003,15 +1003,20 @@ def studio_apri(req: dict, _=Depends(auth.richiede_accesso_valido)):
 
 @app.post("/api/v1/studio/previsto-reale", tags=["studio"])
 def studio_previsto_reale(req: dict, _=Depends(auth.richiede_accesso_valido)):
-    """Previsto vs reale: lo studio salvato contro l'export sessioni delle colonnine
-    (CPMS/OCPP o MID). Per sede: energia per giorno lavorativo e per veicolo, sessioni per
-    punto, picco di potenza stimato, energia annua e CO2 evitata (stima proporzionale),
-    con l'esito del dimensionamento (ha tenuto / da verificare)."""
+    """Previsto vs reale: lo studio salvato contro i dati reali, da una fonte o da entrambe.
+    'csv': export sessioni delle colonnine (CPMS/OCPP): sessioni, punti, rotazione, energia.
+    'curva' + 'tipo_curva': curva a 15 minuti del contatore, 'dedicato' (linea colonnine:
+    energia e picco misurati) o 'pod' (contatore generale: picco della sede contro
+    'contratto_kw'; con 'csv_prima' anche l'energia delle auto stimata).
+    Per sede: energia, sessioni per punto, picco, energia annua, CO2 e risparmio (stime
+    proporzionali al piano), controllo incrociato tra le fonti ed esito del dimensionamento."""
     from josa_core import studio
     try:
-        return studio.previsto_vs_reale(req.get("file"), req.get("csv"),
-                                        req.get("tolleranza_pct") or studio.TOLLERANZA_DEFAULT_PCT,
-                                        req.get("n_veicoli_reali") or None, req.get("colonnine_per_sede") or None)
+        return studio.previsto_vs_reale_unito(
+            req.get("file"), req.get("csv"), req.get("curva"), req.get("tipo_curva") or "dedicato",
+            req.get("csv_prima"), req.get("contratto_kw"), req.get("sede") or None,
+            req.get("tolleranza_pct") or studio.TOLLERANZA_DEFAULT_PCT,
+            req.get("n_veicoli_reali") or None, req.get("colonnine_per_sede") or None)
     except ValueError as e:
         raise _studio_errore(e)
 

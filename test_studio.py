@@ -206,6 +206,56 @@ def test_previsto_reale_contatore():
     print("[contatore] dedicato: 540 kWh e 90 kW misurati; POD: picco sede 150 kW sul contratto, auto 540 kWh da dopo-prima")
 
 
+def test_previsto_reale_due_fonti():
+    """Colonnine + contatore insieme: energia e picco dal contatore della linea, sessioni dalle
+    colonnine, controllo incrociato, risparmio e CO2 sull'energia migliore."""
+    import math
+    analisi = {"sedi": [dict(_sede("Sede", 44, 15, energia=530.9, sessioni=43, picco=99.1, co2=228.282),
+                             economia={"risparmio_a_regime_eur": 35765})]}
+    testo = json.dumps(studio.salva("Caso A", analisi, {}))
+    assert json.loads(testo)["piano"]["sedi"][0]["risparmio_eur_anno"] == 35765
+    csv = _csv([f"CP{i:02d}" for i in range(1, 16)], giorni=28)
+    # curva della linea coerente con le sessioni (+3% di perdite)
+    sess, *_ = __import__("josa_core.carbon.monitoring", fromlist=["x"]).leggi_sessioni_csv(csv)
+    slot = {}
+    for x in sess:
+        a, b = datetime.fromisoformat(x["inizio"]), datetime.fromisoformat(x["fine"])
+        kw = x["kwh"] / ((b - a).total_seconds() / 3600) * 1.03
+        t = a.replace(minute=a.minute // 15 * 15, second=0)
+        while t < b:
+            e = t + timedelta(minutes=15)
+            slot[t] = slot.get(t, 0) + kw * (min(b, e) - max(a, t)).total_seconds() / 900
+            t = e
+    curva = _curva(date(2027, 1, 4), 28, lambda t: slot.get(t, 0.0))
+    r = client.post("/api/v1/studio/previsto-reale", headers=EMAIL,
+                    json={"file": testo, "csv": csv, "curva": curva, "tipo_curva": "dedicato"})
+    assert r.status_code == 200, r.text
+    s = r.json()["sedi"][0]
+    ind = {i["chiave"]: i for i in s["indicatori"]}
+    v = s["verifiche_fonti"][0]
+    assert v["ok"] and "contatore della linea" in v["dettaglio"]
+    assert "media dei giorni feriali con ricariche, dal contatore" in ind["energia_giorno"]["nota"]
+    assert ind["sessioni_giorno"]["reale"] == 40.0 and len(s["fonti"]) == 2
+    e_anno = ind["energia_anno"]["reale"]
+    assert math.isclose(ind["risparmio"]["reale"], round(35765 * e_anno / json.loads(testo)["piano"]["sedi"][0]["energia_sede_kwh_anno"]))
+    # contatore che non torna con le colonnine: avviso, non blocca l'esito
+    storta = _curva(date(2027, 1, 4), 28, lambda t: slot.get(t, 0.0) * 0.6)
+    o = studio.previsto_vs_reale_unito(testo, csv, storta, "dedicato")
+    assert not o["sedi"][0]["verifiche_fonti"][0]["ok"]
+    # POD con le colonnine: energia dalle colonnine, picco della sede dal POD
+    pod = _curva(date(2027, 1, 4), 28, lambda t: _sede_kw(t) + slot.get(t, 0.0))
+    o = studio.previsto_vs_reale_unito(testo, csv, pod, "pod", contratto_kw=100)
+    s = o["sedi"][0]
+    assert {i["chiave"] for i in s["indicatori"]} >= {"sessioni_giorno", "picco_sede", "energia_giorno"}
+    assert o["esito"] == "da_verificare" and "contratto" in s["esito_testo"]
+    try:
+        studio.previsto_vs_reale_unito(testo)
+        assert False
+    except ValueError:
+        pass
+    print(f"[due fonti] energia dal contatore, sessioni dalle colonnine, coerenza {v['dettaglio']}")
+
+
 if __name__ == "__main__":
     test_wizard_richiede_password()
     test_traduzione_dal_server()
@@ -214,4 +264,5 @@ if __name__ == "__main__":
     test_previsto_reale_piu_sedi()
     test_esportazione_carbon_invariata()
     test_previsto_reale_contatore()
+    test_previsto_reale_due_fonti()
     print("OK")
