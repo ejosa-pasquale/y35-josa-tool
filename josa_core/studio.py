@@ -439,3 +439,170 @@ def previsto_vs_reale(testo_studio: str, csv_sessioni: str, tolleranza_pct: floa
             ["Alcune colonnine non sono state abbinate a una sede: indica il nome della sede nell'ID colonnina "
              "o passa l'elenco colonnine per sede."] if senza_sede else []),
     }
+
+
+# ── previsto vs reale dal contatore ─────────────────────────────────────────
+#
+# Contatore dedicato (MID) sulla linea delle colonnine: energia e picco della sola
+# ricarica, esatti. Curva del POD (contatore generale): sede + ricarica. Dal POD si
+# misura il picco della sede contro il contratto; l'energia delle auto si stima solo
+# se c'e' anche la curva di un periodo prima delle colonnine (dopo - prima, per giorno
+# feriale medio), ed e' una stima perche' nel frattempo cambiano anche produzione,
+# clima e calendario. Dal contatore non si vedono sessioni, punti usati e rotazione.
+
+SLOT_H = 0.25
+
+
+def _giorni_feriali(completi: dict) -> dict:
+    return {d: s for d, s in completi.items() if d.weekday() < 5}
+
+
+def _energia_giorno(slots: dict) -> float:
+    return sum(slots.values()) * SLOT_H
+
+
+def _profilo_medio(giorni: dict) -> list[float]:
+    if not giorni:
+        return [0.0] * 96
+    out = []
+    for k in range(96):
+        out.append(sum(s.get(k, 0.0) for s in giorni.values()) / len(giorni))
+    return out
+
+
+def _leggi_curva(testo: str, cosa: str):
+    from josa_core.diagnosi import leggi_curva_giorni
+    if not isinstance(testo, str) or not testo.strip():
+        raise ValueError(f"Curva {cosa} mancante.")
+    if len(testo.encode("utf-8")) > 20 * 1024 * 1024:
+        raise ValueError(f"Curva {cosa} troppo grande (massimo 20 MB).")
+    try:
+        _punti, completi, esclusi, avvertenze = leggi_curva_giorni(testo)
+    except ValueError as e:
+        raise ValueError(f"Curva {cosa}: {e}")
+    return completi, esclusi, avvertenze
+
+
+def _sede_piano(sedi_piano: list[dict], nome: Optional[str]) -> dict:
+    if nome:
+        for p in sedi_piano:
+            if p["nome"] == nome:
+                return p
+        raise ValueError(f"Sede '{nome}' non presente nello studio.")
+    if len(sedi_piano) > 1:
+        raise ValueError("Lo studio ha più sedi: indica a quale sede si riferisce la curva del contatore.")
+    return sedi_piano[0]
+
+
+def _confronto_contatore(p: dict, tipo: str, csv_dopo: str, csv_prima: Optional[str], contratto_kw: Optional[float],
+                         tol: float) -> dict:
+    dopo, esclusi, avv = _leggi_curva(csv_dopo, "del contatore")
+    feriali = _giorni_feriali(dopo)
+    if not feriali:
+        raise ValueError("Nella curva non ci sono giorni feriali completi.")
+    d0, d1 = min(dopo), max(dopo)
+    giorni_periodo = (d1 - d0).days + 1
+    picchi = {d: max(s.values()) for d, s in feriali.items()}
+    picco_max = round(max(picchi.values()), 1)
+    giorno_picco = max(picchi, key=picchi.get)
+    indicatori, controlli, avvertenze = [], [], list(avv)
+    precisione = ""
+
+    def ind(chiave, nome, unita, previsto, reale, nota=""):
+        sc = _scost(reale, previsto)
+        indicatori.append({"chiave": chiave, "nome": nome, "unita": unita, "previsto": previsto,
+                           "reale": reale, "scostamento_pct": sc, "stato": _stato(sc, tol), "nota": nota})
+
+    kwh_g = kwh_anno = None
+    pdisp = p.get("potenza_disponibile_kw")
+    if tipo == "dedicato":
+        precisione = "Contatore della linea delle colonnine: energia e picco della ricarica sono misurati, non stimati."
+        attivi = {d: s for d, s in feriali.items() if _energia_giorno(s) > 0.5}
+        kwh_g = sum(_energia_giorno(s) for s in attivi.values()) / len(attivi) if attivi else 0.0
+        kwh_anno = sum(_energia_giorno(s) for s in dopo.values()) * 365.0 / giorni_periodo
+        ind("energia_giorno", "Energia di ricarica per giorno lavorativo", "kWh", p["energia_sede_kwh_giorno"],
+            round(kwh_g, 1), "media dei giorni feriali con ricariche, dal contatore della linea")
+        ind("picco", "Picco della ricarica (giorno peggiore)", "kW", p.get("picco_kw"), picco_max,
+            f"misurato il {giorno_picco.isoformat()}")
+        if pdisp:
+            controlli.append({"nome": "Potenza", "ok": picco_max <= pdisp,
+                              "dettaglio": f"picco della ricarica {_it(picco_max, 1)} kW su {_it(pdisp, 0)} kW disponibili"})
+    else:
+        precisione = ("Contatore generale (POD): il picco della sede è misurato; l'energia delle auto è una stima "
+                      "(differenza con la curva di prima), perché nel frattempo cambiano anche produzione, clima e calendario. "
+                      "Sessioni, punti usati e rotazione dal contatore non si vedono.")
+        ind("picco_sede", "Picco della sede con le auto in carica", "kW", None, picco_max,
+            f"misurato il {giorno_picco.isoformat()}")
+        if contratto_kw:
+            controlli.append({"nome": "Contratto", "ok": picco_max <= contratto_kw,
+                              "dettaglio": f"picco della sede {_it(picco_max, 1)} kW su {_it(contratto_kw, 0)} kW di contratto"})
+        else:
+            avvertenze.append("Indica la potenza del contratto per controllare il picco della sede.")
+        if csv_prima:
+            prima, _e, avv2 = _leggi_curva(csv_prima, "di prima")
+            avvertenze += avv2
+            f_prima = _giorni_feriali(prima)
+            if not f_prima:
+                raise ValueError("Nella curva di prima non ci sono giorni feriali completi.")
+            e_dopo = sum(_energia_giorno(s) for s in feriali.values()) / len(feriali)
+            e_prima = sum(_energia_giorno(s) for s in f_prima.values()) / len(f_prima)
+            kwh_g = max(0.0, e_dopo - e_prima)
+            kwh_anno = kwh_g * GIORNI_LAVORATIVI_ANNO
+            diff = [a - b for a, b in zip(_profilo_medio(feriali), _profilo_medio(f_prima))]
+            picco_auto = round(max(0.0, max(diff)), 1)
+            ind("energia_giorno", "Energia delle auto per giorno lavorativo (stima)", "kWh", p["energia_sede_kwh_giorno"],
+                round(kwh_g, 1), "giorno feriale medio dopo meno giorno feriale medio prima")
+            ind("picco", "Potenza aggiunta dalle auto nel quarto d'ora medio peggiore (stima)", "kW", p.get("picco_kw"),
+                picco_auto, "profilo medio dopo meno profilo medio prima")
+        else:
+            avvertenze.append("Senza la curva di un periodo prima delle colonnine non si può stimare l'energia delle auto.")
+
+    if kwh_anno is not None:
+        ind("energia_anno", "Energia di ricarica in un anno" + (" (stima)" if tipo != "dedicato" else ""), "kWh",
+            p["energia_sede_kwh_anno"], round(kwh_anno),
+            f"riportata a 12 mesi da {giorni_periodo} giorni" if tipo == "dedicato" else f"{GIORNI_LAVORATIVI_ANNO} giorni lavorativi")
+        co2 = None
+        if p.get("co2_evitata_t_anno") and p.get("energia_sede_kwh_anno"):
+            co2 = round(p["co2_evitata_t_anno"] * kwh_anno / p["energia_sede_kwh_anno"], 3)
+        ind("co2", "CO2 evitata (stima proporzionale)", "t/anno", p.get("co2_evitata_t_anno"), co2,
+            "in proporzione all'energia; la misura verificabile è nella pagina CO2 reale")
+
+    sc_e = next((i["scostamento_pct"] for i in indicatori if i["chiave"] == "energia_giorno"), None)
+    if any(not c["ok"] for c in controlli):
+        esito = "da_verificare"
+        testo = "Il dimensionamento va rivisto: " + "; ".join(c["dettaglio"] for c in controlli if not c["ok"]) + "."
+    elif not controlli:
+        esito = "dati_insufficienti"
+        testo = "Per dire se il dimensionamento ha tenuto serve la potenza disponibile o la potenza del contratto."
+    elif sc_e is not None and sc_e > tol:
+        esito = "domanda_superiore"
+        testo = (f"La potenza ha tenuto, ma l'energia è {_it(sc_e, 1, True)}% rispetto al piano: "
+                 "conviene ripetere lo studio con i dati reali prima di nuove auto.")
+    else:
+        esito = "tenuto"
+        testo = "Il dimensionamento ha tenuto: la potenza è rimasta entro i limiti."
+    return {"nome": p["nome"], "fonte": "contatore_dedicato" if tipo == "dedicato" else "pod",
+            "precisione": precisione, "periodo_da": d0.isoformat(), "periodo_a": d1.isoformat(),
+            "giorni_feriali_con_ricariche": len(feriali), "sessioni": None, "giorni_esclusi": esclusi,
+            "indicatori": indicatori, "controlli": controlli, "avvertenze": avvertenze,
+            "esito": esito, "esito_testo": testo}
+
+
+def previsto_vs_reale_contatore(testo_studio: str, tipo: str, csv_curva: str, csv_prima: Optional[str] = None,
+                                contratto_kw: Optional[float] = None, sede: Optional[str] = None,
+                                tolleranza_pct: float = TOLLERANZA_DEFAULT_PCT) -> dict:
+    """tipo 'dedicato' (contatore MID sulla linea delle colonnine) o 'pod' (contatore generale)."""
+    if tipo not in ("dedicato", "pod"):
+        raise ValueError("Tipo di contatore non valido: 'dedicato' o 'pod'.")
+    f = leggi_file(testo_studio)
+    ver = verifica(f)
+    sedi_piano = (f.get("piano") or {}).get("sedi") or []
+    if not sedi_piano:
+        raise ValueError("Lo studio non contiene il piano per sede.")
+    p = _sede_piano(sedi_piano, sede)
+    tol = max(1.0, min(50.0, float(tolleranza_pct or TOLLERANZA_DEFAULT_PCT)))
+    contratto = _num(contratto_kw)
+    r = _confronto_contatore(p, tipo, csv_curva, csv_prima if (csv_prima or "").strip() else None,
+                             contratto if contratto and contratto > 0 else None, tol)
+    return {"studio": ver, "tolleranza_pct": tol, "sedi": [r], "esito": r["esito"],
+            "avvertenze": ([] if ver["valido"] else [ver["motivo"]]) + r["avvertenze"]}

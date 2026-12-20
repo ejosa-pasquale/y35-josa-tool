@@ -1016,6 +1016,21 @@ def studio_previsto_reale(req: dict, _=Depends(auth.richiede_accesso_valido)):
         raise _studio_errore(e)
 
 
+@app.post("/api/v1/studio/previsto-reale-contatore", tags=["studio"])
+def studio_previsto_reale_contatore(req: dict, _=Depends(auth.richiede_accesso_valido)):
+    """Previsto vs reale dalla curva a 15 minuti di un contatore. tipo 'dedicato': contatore
+    MID sulla linea delle colonnine (energia e picco della ricarica misurati). tipo 'pod':
+    contatore generale; il picco della sede si confronta con il contratto, l'energia delle
+    auto si stima solo con la curva di un periodo prima (csv_prima)."""
+    from josa_core import studio
+    try:
+        return studio.previsto_vs_reale_contatore(
+            req.get("file"), req.get("tipo") or "dedicato", req.get("csv"), req.get("csv_prima"),
+            req.get("contratto_kw"), req.get("sede") or None, req.get("tolleranza_pct") or studio.TOLLERANZA_DEFAULT_PCT)
+    except ValueError as e:
+        raise _studio_errore(e)
+
+
 @app.post("/api/v1/traduci", tags=["meta"])
 def traduci(req: dict, _=Depends(auth.limite_traduzione)):
     """Traduzione in inglese dei testi dell'interfaccia (pulsante EN). La chiave di Claude

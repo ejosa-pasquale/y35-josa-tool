@@ -2476,15 +2476,36 @@
 
     <div class="card" style="border-color:var(--brand-green);">
       <div class="card-head"><h2>3 · Previsto vs reale</h2></div>
-      <p class="field-why" style="margin-top:0;">Carica lo studio salvato e l'export delle sessioni delle colonnine (CSV del gestore, OCPP o letture MID: inizio, fine, kWh, colonnina, badge).
-        Se lo studio ha più sedi, il nome della sede nell'ID colonnina basta per abbinarle.</p>
+      <p class="field-why" style="margin-top:0;">Carica lo studio salvato e i dati reali. Puoi usare tre fonti, dalla più completa alla più semplice.</p>
       <div class="row">
-        <div><label for="st_pvr_studio">Studio salvato</label><input type="file" id="st_pvr_studio" accept=".json,application/json"></div>
-        <div><label for="st_pvr_csv">Export sessioni (CSV)</label><input type="file" id="st_pvr_csv" accept=".csv,text/csv,text/plain"></div>
+        <div><label for="st_pvr_studio">Studio salvato</label><input type="file" id="st_pvr_studio" accept=".json,application/json" onchange="_pvrSediDaStudio(this)"></div>
+        <div id="st_pvr_sede_wrap" style="display:none;"><label for="st_pvr_sede">Sede del contatore</label><select id="st_pvr_sede"></select></div>
+      </div>
+      <label>Da dove arrivano i dati reali</label>
+      <div style="display:flex;flex-direction:column;gap:6px;margin:6px 0 10px;font-size:13px;">
+        <label style="text-transform:none;font-weight:400;"><input type="radio" name="st_pvr_fonte" value="colonnine" checked onchange="_pvrFonte()"> Export delle colonnine (CSV del gestore o OCPP): energia, sessioni, punti usati e picco</label>
+        <label style="text-transform:none;font-weight:400;"><input type="radio" name="st_pvr_fonte" value="dedicato" onchange="_pvrFonte()"> Contatore dedicato (MID) sulla linea delle colonnine: energia e picco esatti della ricarica</label>
+        <label style="text-transform:none;font-weight:400;"><input type="radio" name="st_pvr_fonte" value="pod" onchange="_pvrFonte()"> Contatore generale (curva del POD a 15 minuti): picco della sede, energia delle auto stimata</label>
+      </div>
+      <div id="st_pvr_col">
+        <p class="field-why" style="margin-top:0;">Colonne: inizio, fine, kWh, colonnina, badge. Se lo studio ha più sedi, basta il nome della sede nell'ID colonnina.</p>
+        <div class="row">
+          <div><label for="st_pvr_csv">Export sessioni (CSV)</label><input type="file" id="st_pvr_csv" accept=".csv,text/csv,text/plain"></div>
+          <div><label for="st_pvr_veicoli">Auto elettriche oggi in flotta (facoltativo)</label><input type="number" id="st_pvr_veicoli" min="0" placeholder="Se vuoto contiamo i badge nell'export"></div>
+        </div>
+      </div>
+      <div id="st_pvr_cont" style="display:none;">
+        <p class="field-why" style="margin-top:0;" id="st_pvr_cont_nota"></p>
+        <div class="row">
+          <div><label for="st_pvr_curva">Curva a 15 minuti dopo le colonnine (CSV)</label><input type="file" id="st_pvr_curva" accept=".csv,text/csv,text/plain"></div>
+          <div class="solo-pod"><label for="st_pvr_prima">Curva di prima, senza colonnine (facoltativa)</label><input type="file" id="st_pvr_prima" accept=".csv,text/csv,text/plain"></div>
+        </div>
+        <div class="row solo-pod">
+          <div><label for="st_pvr_contratto">Potenza del contratto (kW)</label><input type="number" id="st_pvr_contratto" min="0" placeholder="Dalla bolletta"></div>
+        </div>
       </div>
       <div class="row">
         <div><label for="st_pvr_tol">Tolleranza sullo scostamento (%)</label><input type="number" id="st_pvr_tol" value="15" min="1" max="50"></div>
-        <div><label for="st_pvr_veicoli">Auto elettriche oggi in flotta (facoltativo)</label><input type="number" id="st_pvr_veicoli" min="0" placeholder="Se vuoto contiamo i badge nell'export"></div>
       </div>
       <button class="run-btn" type="button" id="btnPrevistoReale" onclick="eseguiPrevistoReale()" style="width:100%;margin-top:10px;">Confronta con il piano →</button>
       <div id="stPvrRis" style="margin-top:14px;"></div>
@@ -6671,22 +6692,63 @@ function _fmtNum(x, dec) {
   return Number(x).toLocaleString('it-IT', {minimumFractionDigits: dec || 0, maximumFractionDigits: dec || 0});
 }
 
+function _pvrFonteSel() {
+  return (document.querySelector('input[name="st_pvr_fonte"]:checked') || {}).value || 'colonnine';
+}
+function _pvrFonte() {
+  const f = _pvrFonteSel();
+  document.getElementById('st_pvr_col').style.display = f === 'colonnine' ? '' : 'none';
+  document.getElementById('st_pvr_cont').style.display = f === 'colonnine' ? 'none' : '';
+  document.querySelectorAll('#st_pvr_cont .solo-pod').forEach(el => { el.style.display = f === 'pod' ? '' : 'none'; });
+  document.getElementById('st_pvr_cont_nota').textContent = f === 'pod'
+    ? "Il contatore generale misura sede + ricarica: il picco della sede è esatto, l'energia delle auto si stima solo con la curva di un periodo prima delle colonnine. Sessioni e punti usati non si vedono."
+    : "Il contatore sulla linea delle colonnine misura solo la ricarica: energia e picco sono esatti. Sessioni e punti usati non si vedono.";
+  _pvrSedeVisibile();
+}
+let _pvrSedi = [];
+function _pvrSedeVisibile() {
+  const wrap = document.getElementById('st_pvr_sede_wrap');
+  if (wrap) wrap.style.display = (_pvrSedi.length > 1 && _pvrFonteSel() !== 'colonnine') ? '' : 'none';
+}
+async function _pvrSediDaStudio(input) {
+  _pvrSedi = [];
+  try {
+    const f = JSON.parse(await _leggiFileTesto(input));
+    _pvrSedi = ((f.piano || {}).sedi || []).map(x => x.nome);
+  } catch (e) { /* il server dira' se il file non va */ }
+  document.getElementById('st_pvr_sede').innerHTML = _pvrSedi.map(n => `<option>${_chatEsc(n)}</option>`).join('');
+  _pvrSedeVisibile();
+}
+
 async function eseguiPrevistoReale() {
   const out = document.getElementById('stPvrRis');
   const btn = document.getElementById('btnPrevistoReale');
   btn.disabled = true; out.textContent = 'Confronto in corso…';
   try {
     const file = await _leggiFileTesto(document.getElementById('st_pvr_studio'));
-    const csv = await _leggiFileTesto(document.getElementById('st_pvr_csv'));
     const tol = parseFloat(document.getElementById('st_pvr_tol').value) || 15;
-    const nv = parseInt(document.getElementById('st_pvr_veicoli').value);
-    let nVeicoli = null;
-    if (nv > 0) {
-      const piano = (JSON.parse(file).piano || {}).sedi || [];
-      if (piano.length === 1) nVeicoli = {[piano[0].nome]: nv};
+    const fonte = _pvrFonteSel();
+    let url, body;
+    if (fonte === 'colonnine') {
+      const csv = await _leggiFileTesto(document.getElementById('st_pvr_csv'));
+      const nv = parseInt(document.getElementById('st_pvr_veicoli').value);
+      let nVeicoli = null;
+      if (nv > 0) {
+        const piano = (JSON.parse(file).piano || {}).sedi || [];
+        if (piano.length === 1) nVeicoli = {[piano[0].nome]: nv};
+      }
+      url = '/api/v1/studio/previsto-reale';
+      body = {file, csv, tolleranza_pct: tol, n_veicoli_reali: nVeicoli};
+    } else {
+      const csv = await _leggiFileTesto(document.getElementById('st_pvr_curva'));
+      const prima = (fonte === 'pod' && document.getElementById('st_pvr_prima').files[0])
+        ? await _leggiFileTesto(document.getElementById('st_pvr_prima')) : null;
+      url = '/api/v1/studio/previsto-reale-contatore';
+      body = {file, tipo: fonte, csv, csv_prima: prima, tolleranza_pct: tol,
+        contratto_kw: parseFloat(document.getElementById('st_pvr_contratto').value) || null,
+        sede: _pvrSedi.length > 1 ? document.getElementById('st_pvr_sede').value : null};
     }
-    const r = await apiFetch('/api/v1/studio/previsto-reale', {method: 'POST', headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({file, csv, tolleranza_pct: tol, n_veicoli_reali: nVeicoli})});
+    const r = await apiFetch(url, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
     const d = await r.json();
     if (!r.ok) throw new Error(d.detail || ('errore ' + r.status));
     out.innerHTML = _previstoRealeHtml(d);
@@ -6699,19 +6761,20 @@ function _previstoRealeHtml(d) {
   const col = {'in linea': 'var(--brand-green)', 'sopra': '#B5730A', 'sotto': 'var(--accent-a)', 'n/d': 'var(--text-faint)'};
   const esitoCol = {tenuto: 'var(--brand-green)', domanda_superiore: '#B5730A', da_verificare: '#C8322F', dati_insufficienti: 'var(--text-faint)'};
   let h = _esitoStudioHtml(d.studio);
-  (d.avvertenze || []).slice(1).forEach(a => { h += `<div style="font-size:12px;color:#B5730A;margin-bottom:8px;">⚠️ ${_chatEsc(a)}</div>`; });
+  (d.avvertenze || []).slice(d.studio && d.studio.valido ? 0 : 1).forEach(a => { h += `<div style="font-size:12px;color:#B5730A;margin-bottom:8px;">⚠️ ${_chatEsc(a)}</div>`; });
   d.sedi.forEach(s => {
     h += `<div style="margin:14px 0 6px;font-weight:700;">${_chatEsc(s.nome)} <span style="font-weight:400;font-size:12px;color:var(--text-faint);">
-      ${_chatEsc(s.periodo_da || '')} → ${_chatEsc(s.periodo_a || '')} · ${s.sessioni} sessioni · ${s.giorni_feriali_con_ricariche} giorni feriali</span></div>
+      ${_chatEsc(s.periodo_da || '')} → ${_chatEsc(s.periodo_a || '')}${s.sessioni == null ? '' : ' · ' + s.sessioni + ' sessioni'} · ${s.giorni_feriali_con_ricariche} giorni feriali</span></div>
+      ${s.precisione ? `<div style="font-size:12px;color:var(--text-dim);margin-bottom:6px;">ℹ️ ${_chatEsc(s.precisione)}</div>` : ''}
       <div style="padding:10px 12px;border-left:3px solid ${esitoCol[s.esito] || 'var(--border)'};background:var(--bg-soft, rgba(0,0,0,.03));margin-bottom:8px;font-size:13px;">${_chatEsc(s.esito_testo)}</div>
       <div style="overflow-x:auto;"><table style="width:100%;border-collapse:collapse;font-size:12px;">
       <tr style="text-align:left;color:var(--text-faint);"><th style="padding:6px 4px;">Indicatore</th><th style="padding:6px;">Previsto</th><th style="padding:6px;">Reale</th><th style="padding:6px;">Scost.</th><th></th></tr>`;
     s.indicatori.forEach(i => {
       const dec = (i.unita === 't/anno' || i.unita === 'n' || Math.abs(i.previsto || i.reale || 0) < 100) ? 1 : 0;
       h += `<tr style="border-top:1px solid var(--border);"><td style="padding:6px 4px;">${_chatEsc(i.nome)}<div style="font-size:10px;color:var(--text-faint);">${_chatEsc(i.nota || '')}</div></td>
-        <td style="padding:6px;white-space:nowrap;">${_fmtNum(i.previsto, dec)} ${i.unita === 'n' ? '' : _chatEsc(i.unita)}</td><td style="padding:6px;white-space:nowrap;">${_fmtNum(i.reale, dec)} ${i.unita === 'n' ? '' : _chatEsc(i.unita)}</td>
+        <td style="padding:6px;white-space:nowrap;">${_fmtNum(i.previsto, dec)} ${(i.unita === 'n' || i.previsto == null) ? '' : _chatEsc(i.unita)}</td><td style="padding:6px;white-space:nowrap;">${_fmtNum(i.reale, dec)} ${(i.unita === 'n' || i.reale == null) ? '' : _chatEsc(i.unita)}</td>
         <td style="padding:6px;white-space:nowrap;">${i.scostamento_pct === null ? '—' : (i.scostamento_pct > 0 ? '+' : '') + _fmtNum(i.scostamento_pct, 1) + '%'}</td>
-        <td style="color:${col[i.stato]};font-weight:600;white-space:nowrap;">${_chatEsc(i.stato)}</td></tr>`;
+        <td style="color:${col[i.stato]};font-weight:600;white-space:nowrap;">${i.stato === 'n/d' ? '' : _chatEsc(i.stato)}</td></tr>`;
     });
     h += '</table></div>';
     if ((s.controlli || []).length) h += '<ul style="font-size:12px;color:var(--text-dim);margin:8px 0 0 18px;">' +

@@ -156,6 +156,56 @@ def test_esportazione_carbon_invariata():
     print("[carbon] import sessioni invariato")
 
 
+def _curva(d0, giorni, f):
+    righe = ["Data e ora;Potenza attiva kW"]
+    for k in range(giorni * 96):
+        t = datetime(d0.year, d0.month, d0.day) + timedelta(minutes=15 * k)
+        righe.append(f"{t:%d/%m/%Y %H:%M};{f(t):.3f}".replace(".", ","))
+    return "\n".join(righe)
+
+
+def _sede_kw(t):
+    h = t.hour + t.minute / 60
+    return 15.0 if t.weekday() >= 5 else (60.0 if 8 <= h < 18 else 15.0)
+
+
+def _auto_kw(t):
+    h = t.hour + t.minute / 60
+    return 90.0 if (t.weekday() < 5 and 8 <= h < 14) else 0.0     # 540 kWh al giorno feriale
+
+
+def test_previsto_reale_contatore():
+    import math
+    testo = json.dumps(studio.salva("Caso A", ANALISI_1, {}))
+    # contatore dedicato: energia e picco misurati
+    o = studio.previsto_vs_reale_contatore(testo, "dedicato", _curva(date(2027, 3, 1), 28, _auto_kw))
+    ind = {i["chiave"]: i for i in o["sedi"][0]["indicatori"]}
+    assert math.isclose(ind["energia_giorno"]["reale"], 540.0) and ind["picco"]["reale"] == 90.0
+    assert o["esito"] == "tenuto" and o["sedi"][0]["sessioni"] is None
+    # POD: picco della sede contro il contratto; energia delle auto = dopo - prima
+    dopo = _curva(date(2027, 3, 1), 28, lambda t: _sede_kw(t) + _auto_kw(t))
+    prima = _curva(date(2026, 3, 2), 28, _sede_kw)
+    o = studio.previsto_vs_reale_contatore(testo, "pod", dopo, prima, contratto_kw=200)
+    ind = {i["chiave"]: i for i in o["sedi"][0]["indicatori"]}
+    assert math.isclose(ind["energia_giorno"]["reale"], 540.0) and ind["picco_sede"]["reale"] == 150.0
+    assert o["esito"] == "tenuto"
+    o = studio.previsto_vs_reale_contatore(testo, "pod", dopo, None, contratto_kw=120)
+    assert o["esito"] == "da_verificare" and "energia_giorno" not in {i["chiave"] for i in o["sedi"][0]["indicatori"]}
+    assert any("curva di un periodo prima" in a for a in o["avvertenze"])
+    # studio con piu' sedi: la sede va indicata
+    due = json.dumps(studio.salva("Due sedi", ANALISI_2, {}))
+    try:
+        studio.previsto_vs_reale_contatore(due, "dedicato", _curva(date(2027, 3, 1), 7, _auto_kw))
+        assert False, "serviva l'indicazione della sede"
+    except ValueError:
+        pass
+    assert studio.previsto_vs_reale_contatore(due, "dedicato", _curva(date(2027, 3, 1), 7, _auto_kw), sede="Milano")["sedi"][0]["nome"] == "Milano"
+    r = client.post("/api/v1/studio/previsto-reale-contatore", headers=EMAIL,
+                    json={"file": testo, "tipo": "pod", "csv": dopo, "csv_prima": prima, "contratto_kw": 200})
+    assert r.status_code == 200 and r.json()["esito"] == "tenuto", r.text
+    print("[contatore] dedicato: 540 kWh e 90 kW misurati; POD: picco sede 150 kW sul contratto, auto 540 kWh da dopo-prima")
+
+
 if __name__ == "__main__":
     test_wizard_richiede_password()
     test_traduzione_dal_server()
@@ -163,4 +213,5 @@ if __name__ == "__main__":
     test_previsto_reale_una_sede()
     test_previsto_reale_piu_sedi()
     test_esportazione_carbon_invariata()
+    test_previsto_reale_contatore()
     print("OK")

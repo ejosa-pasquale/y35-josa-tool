@@ -221,14 +221,9 @@ def _fattore_unita(intestazione: str, unita: str) -> tuple[float, str]:
     raise ValueError("unita deve essere 'auto', 'kWh', 'Wh' o 'kW'")
 
 
-def importa_curva_pod(testo: str, unita: str = "auto") -> dict:
-    """Legge una curva quartoraria (CSV del distributore o del fornitore) e la riduce
-    a una settimana tipo. Formati accettati:
-      - lungo: una riga per quarto d'ora, con data/ora in una colonna (o data e ora in
-        due colonne) e il valore;
-      - largo: una riga per giorno, data nella prima colonna e 96 valori (92-100 nei
-        giorni del cambio d'ora).
-    Il valore puo' essere energia (kWh o Wh nel quarto d'ora) o potenza (kW)."""
+def leggi_curva_giorni(testo: str, unita: str = "auto") -> tuple[dict, dict, int, list[str]]:
+    """Quarti d'ora della curva in kW: (punti per istante, giorni completi {data: {slot: kW}},
+    giorni esclusi, avvertenze). Stessa lettura usata dalla diagnosi."""
     if not testo or not testo.strip():
         raise ValueError("File della curva vuoto")
     # Separatore: ';' o tab se presenti (la virgola puo' essere il separatore decimale).
@@ -316,6 +311,19 @@ def importa_curva_pod(testo: str, unita: str = "auto") -> dict:
         avvertenze.append(f"{incompleti} giorni con meno di 90 quarti d'ora sono stati esclusi")
     if not completi:
         raise ValueError("Nessun giorno completo nella curva (servono almeno 90 quarti d'ora al giorno)")
+
+    return punti, completi, incompleti, avvertenze
+
+
+def importa_curva_pod(testo: str, unita: str = "auto") -> dict:
+    """Legge una curva quartoraria (CSV del distributore o del fornitore) e la riduce
+    a una settimana tipo. Formati accettati:
+      - lungo: una riga per quarto d'ora, con data/ora in una colonna (o data e ora in
+        due colonne) e il valore;
+      - largo: una riga per giorno, data nella prima colonna e 96 valori (92-100 nei
+        giorni del cambio d'ora).
+    Il valore puo' essere energia (kWh o Wh nel quarto d'ora) o potenza (kW)."""
+    punti, completi, incompleti, avvertenze = leggi_curva_giorni(testo, unita)
 
     campioni: list[list[list[float]]] = [[[] for _ in range(SLOT_GIORNO)] for _ in range(7)]
     for d, slots in completi.items():
