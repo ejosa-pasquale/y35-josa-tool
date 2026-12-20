@@ -396,6 +396,43 @@ def _piano_temporale(mesi: list, n_esistenti: int, n_totale: int, capex: float, 
     return tuple(round(r, 4) for r in rampa), capex_anni
 
 
+ANNI_PIANO = 5
+
+
+def _flussi_mensili(mesi: list, n_veicoli: int, risparmio: float, capex_anni: list, anni: int = ANNI_PIANO) -> list:
+    """Flusso netto mese per mese: ogni veicolo risparmia dal mese della sua scadenza (risparmio a
+    regime / veicoli / 12); l'investimento di ogni anno si paga all'inizio dell'anno, prima delle
+    scadenze che lo richiedono. Coerente con la rampa annuale (stessi mesi-veicolo)."""
+    n = max(1, n_veicoli)
+    out = []
+    for t in range(12 * anni):
+        quota = sum(min(1.0, max(0.0, t + 1 - m)) for m in mesi) / n
+        inv = capex_anni[t // 12] if t % 12 == 0 and t // 12 < len(capex_anni) else 0.0
+        out.append(risparmio / 12.0 * quota - inv)
+    return out
+
+
+def _flussi_mensili_da_rampa(rampa, risparmio: float, capex_anni: list, anni: int = ANNI_PIANO) -> list:
+    """Come _flussi_mensili per una sede senza calendario: risparmio dell'anno spalmato sui 12 mesi."""
+    out = []
+    for t in range(12 * anni):
+        a = t // 12
+        r = rampa[a] if a < len(rampa) else 1.0
+        inv = capex_anni[a] if t % 12 == 0 and a < len(capex_anni) else 0.0
+        out.append(risparmio * r / 12.0 - inv)
+    return out
+
+
+def _payback_da_mensili(flussi: list, rete: float = 0.0) -> Optional[int]:
+    """Primo mese in cui il cumulato (con l'eventuale adeguamento della rete al mese 0) torna >= 0."""
+    cum = -rete
+    for t, f in enumerate(flussi):
+        cum += f
+        if cum >= 0 and t > 0:
+            return t + 1
+    return None
+
+
 def _business_case(capex: float, rete: float, risparmio: float, tasso: float, piano=None,
                    rete_inclusa: bool = True) -> dict:
     """Business case con e senza l'adeguamento della rete, sempre entrambi.
@@ -403,11 +440,22 @@ def _business_case(capex: float, rete: float, risparmio: float, tasso: float, pi
     (convenzione prudente, come nei report dei casi A e B), altrimenti no (caso C).
     Convenzione dei report Y35: flussi a fine anno (anche il CAPEX del primo anno)."""
     if piano:
-        rampa, capex_anni = piano
+        rampa, capex_anni = piano[0], piano[1]
         con_rete = [capex_anni[0] + rete] + capex_anni[1:]
         base = business_case_infrastruttura(capex_anni, risparmio, rampa_adozione=rampa, tasso_sconto=tasso, capex_a_t0=False)
         rete_bc = business_case_infrastruttura(con_rete, risparmio, rampa_adozione=rampa, tasso_sconto=tasso, capex_a_t0=False)
         extra = {"rampa_adozione": list(rampa), "capex_per_anno_eur": capex_anni, "da_calendario_nlt": True}
+        if len(piano) > 2:
+            # Calendario NLT: il rientro si conta mese per mese sulle scadenze (come i report);
+            # cash flow, investimento e veicoli convertiti restano esposti anno per anno.
+            flussi = piano[2] if isinstance(piano[2], list) and len(piano) == 4 and piano[3] == "flussi" else \
+                _flussi_mensili(piano[2], piano[3], risparmio, capex_anni)
+            base.payback_mesi = _payback_da_mensili(flussi)
+            rete_bc.payback_mesi = _payback_da_mensili(flussi, rete)
+            extra.update(payback_metodo="mensile", flussi_mensili_eur=[round(f, 2) for f in flussi])
+            if not (len(piano) == 4 and piano[3] == "flussi"):
+                extra["veicoli_convertiti_per_anno"] = [sum(1 for m in piano[2] if 12 * a <= m < 12 * (a + 1))
+                                                        for a in range(ANNI_PIANO)]
     else:
         base = business_case_infrastruttura([capex], risparmio, tasso_sconto=tasso, capex_a_t0=False)
         rete_bc = business_case_infrastruttura([capex + rete], risparmio, tasso_sconto=tasso, capex_a_t0=False)
@@ -437,9 +485,18 @@ def _business_case_gruppo(sedi_out: list, profile: dict, capex_tot: float, risp_
                 ramp = bc["rampa_adozione"]
                 risp_anni[i] += r * (ramp[i] if i < len(ramp) else 1.0)
         rampa = tuple(x / risp_tot if risp_tot else 1.0 for x in risp_anni)
+        flussi = [0.0] * (12 * anni)
+        conv = [0] * anni
+        for s in sedi_out:
+            bc, r = s["business_case"], s["economia"]["risparmio_a_regime_eur"]
+            f = bc.get("flussi_mensili_eur") or _flussi_mensili_da_rampa(bc["rampa_adozione"], r, bc["capex_per_anno_eur"], anni)
+            flussi = [a + b for a, b in zip(flussi, f)]
+            conv = [a + b for a, b in zip(conv, bc.get("veicoli_convertiti_per_anno") or [0] * anni)]
         while len(capex_anni) > 1 and capex_anni[-1] == 0:
             capex_anni.pop()
-        return _business_case(capex_tot, rete, risp_tot, tasso, (rampa, [round(c) for c in capex_anni]), incl)
+        out = _business_case(capex_tot, rete, risp_tot, tasso, (rampa, [round(c) for c in capex_anni], flussi, "flussi"), incl)
+        out["veicoli_convertiti_per_anno"] = conv
+        return out
     if len(sedi_out) > 1:
         flotta = dict(scadenze_nlt_mesi=_lista(profile.get("scadenze_nlt_mesi")),
                       conversioni_per_anno=_lista(profile.get("conversioni_per_anno")))
@@ -447,7 +504,8 @@ def _business_case_gruppo(sedi_out: list, profile: dict, capex_tot: float, risp_
         if mesi:
             n_es = sum(s["n_plugin_gia_in_flotta"] for s in sedi_out)
             n_tot = sum(s["n_phev"] + s["n_bev"] for s in sedi_out)
-            return _business_case(capex_tot, rete, risp_tot, tasso, _piano_temporale(mesi, n_es, n_tot, capex_tot), incl)
+            rampa, capex_anni = _piano_temporale(mesi, n_es, n_tot, capex_tot)
+            return _business_case(capex_tot, rete, risp_tot, tasso, (rampa, capex_anni, mesi, len(mesi)), incl)
     return _business_case(capex_tot, rete, risp_tot, tasso, rete_inclusa=incl)
 
 
@@ -487,7 +545,8 @@ def _infrastruttura(cfg: dict, nuovi: dict, p: dict) -> dict:
     out["da_preventivo"] = False
     L = out["dorsale"]["lunghezza_m"]
     out["ipotesi"] = None if p.get("lunghezza_dorsale_m") else (
-        f"linea elettrica stimata con dorsale standard di {L:.0f} m dal quadro esistente, "
+        f"linea elettrica stimata con dorsale di {L:.0f} m dalla cabina o dal contatore (distanza non indicata) e "
+        f"punti in fila lungo il parcheggio ogni {out.get('passo_stalli_m', 2.5):g} m, "
         f"{out['totale_eur']:,.0f} € (±25%, colonnine escluse)".replace(",", "."))
     return out
 
@@ -542,10 +601,17 @@ def run_chat_analysis(profile: dict, catalogo: Optional[list] = None) -> dict:
         nuovi = _punti_nuovi(cfg, p)
         capex_hw = _capex_hw(nuovi, cat)
         n_wallbox = _n_wallbox(p)
-        capex_wallbox = n_wallbox * economia["costo_wallbox_casa_eur"]
+        # wallbox domestiche nel CAPEX solo se le paga l'azienda
+        capex_wallbox = n_wallbox * economia["costo_wallbox_casa_eur"] if economia["wallbox_a_carico_azienda"] else 0.0
         # Infrastruttura elettrica di sede (dorsale, quadri, linee, scavi; colonnine escluse) per i
         # punti nuovi, con il computo del report Muno; da preventivo se l'utente lo ha indicato.
         infra = _infrastruttura(cfg, nuovi, p)
+        # L'adeguamento standard "rete interna" dei report (quadro, distribuzione ai punti, DLM) e' la
+        # stessa opera che la linea elettrica calcola voce per voce: quando la linea e' stimata (o non
+        # servono punti nuovi) non si somma. Resta solo l'adeguamento della fornitura col distributore,
+        # se l'utente lo indica.
+        if p["adeguamento_rete_ipotesi"] and (infra["totale_eur"] > 0 or not any(v for v in nuovi.values())):
+            p = dict(p, adeguamento_rete_eur=0.0, adeguamento_rete_ipotesi=False, adeguamento_nella_linea=True)
         # CAPEX = punti di sede + infrastruttura elettrica + wallbox domestiche; l'adeguamento della rete e' a parte
         capex = capex_hw + infra["totale_eur"] + capex_wallbox
         flex = _flessibilita_su_giorni(sim["kpi"].get("flessibilita") or {}, economia["giorni_lavorativi_anno"])
@@ -564,7 +630,7 @@ def run_chat_analysis(profile: dict, catalogo: Optional[list] = None) -> dict:
             # punti, quota variabile della linea e wallbox seguono le conversioni
             rampa, capex_anni = _piano_temporale(mesi, n_es, p["n_phev"] + p["n_bev"], capex - infra["quota_fissa_eur"])
             capex_anni[0] += round(infra["quota_fissa_eur"])
-            piano = (rampa, capex_anni)
+            piano = (rampa, capex_anni, mesi, len(mesi))
         bc = _business_case(capex, p["adeguamento_rete_eur"], risparmio, tasso, piano, economia["rete_nel_business_case"])
         sedi_out.append({
             "nome": p["nome"], "n_phev": p["n_phev"], "n_bev": p["n_bev"], "pct_casa": p["pct_casa"],
@@ -592,7 +658,10 @@ def run_chat_analysis(profile: dict, catalogo: Optional[list] = None) -> dict:
                               "policy": p["policy"], "budget_max_eur": p["budget_max_eur"]},
         })
         if p["adeguamento_rete_ipotesi"]:
-            ipotesi.append(f"{p['nome']}: adeguamento rete {p['adeguamento_rete_eur']:,.0f} € (ipotesi standard Y35)".replace(",", "."))
+            ipotesi.append(f"{p['nome']}: adeguamento rete {p['adeguamento_rete_eur']:,.0f} € (ipotesi standard Y35, linea elettrica non stimata)".replace(",", "."))
+        elif p.get("adeguamento_nella_linea"):
+            ipotesi.append(f"{p['nome']}: impianto interno (quadri, dorsale, distribuzione, DLM) nella linea elettrica; "
+                           "adeguamento della fornitura con il distributore non indicato: escluso, da verificare con il sopralluogo")
         if infra.get("ipotesi"):
             ipotesi.append(f"{p['nome']}: {infra['ipotesi']}")
         if p.get("n_posti_auto") is None:
@@ -604,6 +673,11 @@ def run_chat_analysis(profile: dict, catalogo: Optional[list] = None) -> dict:
         if not p["mix_dichiarato"]:
             ipotesi.append(f"{p['nome']}: mix PHEV/BEV non indicato, tutti i veicoli trattati come "
                            f"{'PHEV' if p['n_phev'] else 'BEV'}")
+
+    if any(s["n_wallbox_casa"] for s in sedi_out):
+        ipotesi.append("wallbox domestiche a carico dell'azienda: nel CAPEX" if economia["wallbox_a_carico_indicato"] and economia["wallbox_a_carico_azienda"] else
+                       "wallbox domestiche a carico dei dipendenti (o rimborso dei soli kWh): fuori dal CAPEX" if economia["wallbox_a_carico_indicato"] else
+                       "chi paga le wallbox domestiche non indicato: incluse nel CAPEX (prudente)")
 
     capex_tot = sum(s["capex_eur"] for s in sedi_out)
     risp_tot = sum(s["economia"]["risparmio_a_regime_eur"] for s in sedi_out)
