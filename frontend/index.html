@@ -2593,6 +2593,9 @@ async function apiFetch(path, opts) {
     clearAccessToken();
     // Defer per evitare TDZ — showEmailGate potrebbe non essere ancora definita
     setTimeout(() => { if (typeof showEmailGate === 'function') showEmailGate('session', null); }, 0);
+  } else if (r.status === 403 && path === '/api/v1/optimize') {
+    // Il wizard completo richiede la password: con il solo token dell'email il server rifiuta.
+    setTimeout(() => { if (typeof showPasswordGate === 'function') showPasswordGate('Inserisci la password per accedere al wizard completo.'); }, 0);
   }
   return r;
 }
@@ -2634,6 +2637,11 @@ function accediInterno() {
 }
 function hasValidToken() {
   return !!getAccessToken();
+}
+// Token della password (wizard) o del team: quello dell'email apre solo chat e strumenti.
+function hasPasswordToken() {
+  const tipo = getAccessToken().split('.')[1] || '';
+  return tipo === 'pwd' || tipo === 'int';
 }
 
 // Mostra gate EMAIL
@@ -2754,7 +2762,7 @@ function apriDiagnosi(fonte) {
 
 // Richiede password per wizard
 function requirePassword(callback) {
-  if (hasValidToken()) { callback(); return; }
+  if (hasPasswordToken()) { callback(); return; }
   _pendingAction = callback;
   showPasswordGate('Inserisci la password per accedere al wizard completo.');
 }
@@ -7112,7 +7120,7 @@ async function translatePageToEnglish() {
   const BATCH = 50;
   for (let i = 0; i < nodes.length; i += BATCH) {
     const batch = nodes.slice(i, i + BATCH);
-    const texts = batch.map(n => n.textContent.trim()).filter(t => t.length > 0);
+    const texts = batch.map(n => n.textContent.trim()).filter(t => t.length > 0 && t.length <= 600);
     const uncached = texts.filter(t => !_translationCache[t]);
     
     if (uncached.length > 0) {
@@ -7140,32 +7148,18 @@ function restoreItalian() {
 }
 
 async function callTranslateAPI(texts) {
-  const prompt = `Translate these Italian UI strings to English. 
-Return ONLY a JSON array of translated strings in the same order.
-Keep numbers, symbols, emojis unchanged.
-Keep technical terms (kWh, CAPEX, TCO, DLM, AC, DC) unchanged.
-Keep brand names (Y35, JoSa, EV Field Service) unchanged.
-
-Strings to translate:
-${JSON.stringify(texts)}`;
-
-  const response = await fetch('https://api.anthropic.com/v1/messages', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      model: 'claude-sonnet-4-6',
-      max_tokens: 2000,
-      messages: [{ role: 'user', content: prompt }]
-    })
-  });
-
-  const data = await response.json();
-  const raw = data.content?.[0]?.text || '[]';
+  // La traduzione la fa il server (la chiave di Claude non passa mai dal browser).
   try {
-    const clean = raw.replace(/```json|```/g, '').trim();
-    return JSON.parse(clean);
-  } catch(e) {
-    console.warn('Parse traduzione fallito:', raw.slice(0, 200));
+    const r = await apiFetch('/api/v1/traduci', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ testi: texts })
+    });
+    if (!r.ok) { console.warn('Traduzione non disponibile:', r.status); return texts; }
+    const data = await r.json();
+    return Array.isArray(data.traduzioni) ? data.traduzioni : texts;
+  } catch (e) {
+    console.warn('Traduzione non riuscita:', e);
     return texts; // fallback: testo originale
   }
 }

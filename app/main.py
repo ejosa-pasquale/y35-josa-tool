@@ -201,8 +201,10 @@ def weekly_check(req: schemas.WeeklyCheckRequest, _=Depends(auth.richiede_access
 
 
 @app.post("/api/v1/optimize", response_model=schemas.OptimizeResponse, tags=["engine"])
-def optimize(req: schemas.OptimizeRequest, _=Depends(auth.richiede_accesso_valido)):
-    """Esegue la beam search e ritorna le configurazioni ammissibili, ranked."""
+def optimize(req: schemas.OptimizeRequest, _=Depends(auth.richiede_password)):
+    """Esegue la beam search e ritorna le configurazioni ammissibili, ranked.
+    E' il motore del wizard manuale: serve il token della password (o del team),
+    il token dell'email non basta. La chat usa l'ottimizzatore lato server."""
     try:
         return engine.run_optimize(req)
     except ValueError as e:
@@ -963,6 +965,27 @@ async def vehicle_matching(req: dict, _=Depends(auth.richiede_accesso_valido), _
         raise _errore_interno("vehicle matching", e, 502)
     except Exception as e:
         raise _errore_interno("vehicle matching", e, 502)
+
+
+@app.post("/api/v1/traduci", tags=["meta"])
+def traduci(req: dict, _=Depends(auth.limite_traduzione)):
+    """Traduzione in inglese dei testi dell'interfaccia (pulsante EN). La chiave di Claude
+    resta sul server; le stringhe gia' tradotte sono in memoria e non si ripagano.
+    Non richiede accesso: il pulsante EN c'e' anche nella home."""
+    import os
+    from josa_core import traduzione
+    try:
+        testi = traduzione.controlla(req.get("testi"))
+    except OverflowError as e:
+        raise HTTPException(status_code=413, detail=str(e))
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e))
+    if not os.environ.get("ANTHROPIC_API_KEY", "").strip():
+        raise HTTPException(status_code=503, detail="Traduzione non disponibile: ANTHROPIC_API_KEY non configurata sul server.")
+    try:
+        return traduzione.traduci(testi)
+    except Exception as e:
+        raise _errore_interno("traduzione", e, 502)
 
 
 # ============== CONVERSATIONAL LAYER ==============
