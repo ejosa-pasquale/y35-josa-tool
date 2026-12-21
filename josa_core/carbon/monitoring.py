@@ -288,8 +288,14 @@ def leggi_sessioni_csv(text: str, periodo_da: Optional[date] = None, periodo_a: 
         d = start.date()
         if (periodo_da and d < periodo_da) or (periodo_a and d > periodo_a):
             continue
+        fine = None
+        if "stop" in col and col["stop"] < len(r) and r[col["stop"]].strip():
+            try:
+                fine = _parse_ts(r[col["stop"]]).isoformat()
+            except ValueError:
+                fine = None
         sessioni.append({
-            "data": d, "inizio": start.isoformat(), "kwh": kwh, "tx_id": tx,
+            "data": d, "inizio": start.isoformat(), "fine": fine, "kwh": kwh, "tx_id": tx,
             "colonnina": r[col["charge_point"]].strip() if "charge_point" in col and col["charge_point"] < len(r) else "",
             "id_tag": r[col["id_tag"]].strip() if "id_tag" in col and col["id_tag"] < len(r) else "",
         })

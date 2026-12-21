@@ -248,6 +248,11 @@ def limite_claude(request: Request, x_access_token: str = Header(default="")):
     _limite("claude:" + (x_access_token or _ip(request)), 30, 600)
 
 
+def limite_traduzione(request: Request):
+    """Pulsante EN: 60 richieste ogni 10 minuti per indirizzo IP (una pagina sono ~10-20 blocchi)."""
+    _limite("trad:" + _ip(request), 60, 600)
+
+
 def limite_password(request: Request):
     """Tentativi di password: 20 ogni 10 minuti per indirizzo IP."""
     _limite("pwd:" + _ip(request), 20, 600)
@@ -273,7 +278,7 @@ def richiede_password(x_access_token: str = Header(default="")):
     """Richiede specificamente token da password (wizard manuale)."""
     if not _token_valido(x_access_token):
         raise HTTPException(status_code=401, detail="Password non valida.")
-    if gate_attivo() and _token_tipo(x_access_token) not in ("pwd", "int", ""):
+    if gate_attivo() and _token_tipo(x_access_token) not in ("pwd", "int"):
         raise HTTPException(
             status_code=403,
             detail="Questa funzione richiede la password. Inseriscila per continuare."

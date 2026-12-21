@@ -9,6 +9,7 @@ e frontend sono UN SOLO servizio da mettere online — niente Netlify separato,
 niente indirizzo da copiare a mano tra i due.
 """
 
+import json
 import os
 
 from fastapi import Depends, FastAPI, Header, HTTPException
@@ -201,8 +202,10 @@ def weekly_check(req: schemas.WeeklyCheckRequest, _=Depends(auth.richiede_access
 
 
 @app.post("/api/v1/optimize", response_model=schemas.OptimizeResponse, tags=["engine"])
-def optimize(req: schemas.OptimizeRequest, _=Depends(auth.richiede_accesso_valido)):
-    """Esegue la beam search e ritorna le configurazioni ammissibili, ranked."""
+def optimize(req: schemas.OptimizeRequest, _=Depends(auth.richiede_password)):
+    """Esegue la beam search e ritorna le configurazioni ammissibili, ranked.
+    E' il motore del wizard manuale: serve il token della password (o del team),
+    il token dell'email non basta. La chat usa l'ottimizzatore lato server."""
     try:
         return engine.run_optimize(req)
     except ValueError as e:
@@ -963,6 +966,95 @@ async def vehicle_matching(req: dict, _=Depends(auth.richiede_accesso_valido), _
         raise _errore_interno("vehicle matching", e, 502)
     except Exception as e:
         raise _errore_interno("vehicle matching", e, 502)
+
+
+# ============== STUDIO SALVATO E PREVISTO VS REALE ==============
+
+def _studio_errore(e: ValueError):
+    return HTTPException(status_code=422, detail=str(e))
+
+
+@app.post("/api/v1/studio/salva", tags=["studio"])
+def studio_salva(req: dict, _=Depends(auth.richiede_accesso_valido)):
+    """Salva lo studio come file firmato (nessun database): il server estrae il piano per
+    sede dai risultati (punti, energia, sessioni, picco, CO2), aggiunge l'impronta SHA-256
+    e la firma HMAC. Il file si riapre con /api/v1/studio/apri ed e' il piano bloccato
+    per il controllo previsto vs reale."""
+    from josa_core import studio
+    dati = req.get("dati") or {}
+    if len(json.dumps(dati, default=str)) > studio.MAX_FILE_BYTES:
+        raise HTTPException(status_code=413, detail="Studio troppo grande per essere salvato.")
+    try:
+        return studio.salva(req.get("titolo") or "", req.get("analisi"), dati)
+    except ValueError as e:
+        raise _studio_errore(e)
+
+
+@app.post("/api/v1/studio/apri", tags=["studio"])
+def studio_apri(req: dict, _=Depends(auth.richiede_accesso_valido)):
+    """Riapre uno studio salvato: controlla impronta e firma e restituisce piano e dati.
+    Il file va passato come testo (campo 'file'), cosi' com'e' stato scaricato."""
+    from josa_core import studio
+    try:
+        return studio.apri(req.get("file"))
+    except ValueError as e:
+        raise _studio_errore(e)
+
+
+@app.post("/api/v1/studio/previsto-reale", tags=["studio"])
+def studio_previsto_reale(req: dict, _=Depends(auth.richiede_accesso_valido)):
+    """Previsto vs reale: lo studio salvato contro i dati reali, da una fonte o da entrambe.
+    'csv': export sessioni delle colonnine (CPMS/OCPP): sessioni, punti, rotazione, energia.
+    'curva' + 'tipo_curva': curva a 15 minuti del contatore, 'dedicato' (linea colonnine:
+    energia e picco misurati) o 'pod' (contatore generale: picco della sede contro
+    'contratto_kw'; con 'csv_prima' anche l'energia delle auto stimata).
+    Per sede: energia, sessioni per punto, picco, energia annua, CO2 e risparmio (stime
+    proporzionali al piano), controllo incrociato tra le fonti ed esito del dimensionamento."""
+    from josa_core import studio
+    try:
+        return studio.previsto_vs_reale_unito(
+            req.get("file"), req.get("csv"), req.get("curva"), req.get("tipo_curva") or "dedicato",
+            req.get("csv_prima"), req.get("contratto_kw"), req.get("sede") or None,
+            req.get("tolleranza_pct") or studio.TOLLERANZA_DEFAULT_PCT,
+            req.get("n_veicoli_reali") or None, req.get("colonnine_per_sede") or None)
+    except ValueError as e:
+        raise _studio_errore(e)
+
+
+@app.post("/api/v1/studio/previsto-reale-contatore", tags=["studio"])
+def studio_previsto_reale_contatore(req: dict, _=Depends(auth.richiede_accesso_valido)):
+    """Previsto vs reale dalla curva a 15 minuti di un contatore. tipo 'dedicato': contatore
+    MID sulla linea delle colonnine (energia e picco della ricarica misurati). tipo 'pod':
+    contatore generale; il picco della sede si confronta con il contratto, l'energia delle
+    auto si stima solo con la curva di un periodo prima (csv_prima)."""
+    from josa_core import studio
+    try:
+        return studio.previsto_vs_reale_contatore(
+            req.get("file"), req.get("tipo") or "dedicato", req.get("csv"), req.get("csv_prima"),
+            req.get("contratto_kw"), req.get("sede") or None, req.get("tolleranza_pct") or studio.TOLLERANZA_DEFAULT_PCT)
+    except ValueError as e:
+        raise _studio_errore(e)
+
+
+@app.post("/api/v1/traduci", tags=["meta"])
+def traduci(req: dict, _=Depends(auth.limite_traduzione)):
+    """Traduzione in inglese dei testi dell'interfaccia (pulsante EN). La chiave di Claude
+    resta sul server; le stringhe gia' tradotte sono in memoria e non si ripagano.
+    Non richiede accesso: il pulsante EN c'e' anche nella home."""
+    import os
+    from josa_core import traduzione
+    try:
+        testi = traduzione.controlla(req.get("testi"))
+    except OverflowError as e:
+        raise HTTPException(status_code=413, detail=str(e))
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e))
+    if not os.environ.get("ANTHROPIC_API_KEY", "").strip():
+        raise HTTPException(status_code=503, detail="Traduzione non disponibile: ANTHROPIC_API_KEY non configurata sul server.")
+    try:
+        return traduzione.traduci(testi)
+    except Exception as e:
+        raise _errore_interno("traduzione", e, 502)
 
 
 # ============== CONVERSATIONAL LAYER ==============

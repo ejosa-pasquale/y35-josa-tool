@@ -1546,6 +1546,10 @@
           <span class="home-tool-icon">🌍</span>
           <span class="home-tool-title">Quanta CO2 eviti elettrificando la flotta?</span>
         </button>
+        <button class="home-tool-btn" style="grid-column:1 / -1;" onclick="requireEmail('studio', () => apriPaginaStudio())">
+          <span class="home-tool-icon">💾</span>
+          <span class="home-tool-title">Riapri uno studio o confrontalo con i dati reali</span>
+        </button>
       </div>
     </div>
 
@@ -2443,6 +2447,70 @@
   </div>
 </section>
 
+<section class="stage" id="stage-studio">
+  <div class="stage-inner">
+    <div class="back-link" data-back="progetto" onclick="goToStage(lastAnalysisResult ? 5 : 0)">← Torna al progetto</div>
+    <div class="stage-headline">
+      <h2>💾 Studio salvato e previsto vs reale</h2>
+      <p>Lo studio si salva in un file firmato da Y35 che tieni tu: lo riapri quando vuoi e, dopo qualche mese di ricariche,
+        lo confronti con i dati reali delle colonnine per vedere se il dimensionamento ha tenuto e quanta CO2 hai evitato.</p>
+    </div>
+
+    <div class="card" id="stSalvaCard">
+      <div class="card-head"><h2>1 · Salva lo studio</h2></div>
+      <p class="field-why" style="margin-top:0;">Il file contiene il piano bloccato (punti, energia, sessioni, picco e CO2 per sede) e tutti i dati per riaprire i risultati.
+        Nessun dato resta sul nostro server.</p>
+      <div class="row">
+        <div><label for="st_titolo">Nome dello studio</label><input type="text" id="st_titolo" maxlength="120" placeholder="Es. Azienda Srl, sede di Bologna"></div>
+      </div>
+      <button class="run-btn" type="button" id="btnSalvaStudio" onclick="salvaStudio()" style="width:100%;margin-top:10px;">Scarica lo studio firmato →</button>
+      <div id="stSalvaMsg" style="margin-top:10px;font-size:13px;"></div>
+    </div>
+
+    <div class="card">
+      <div class="card-head"><h2>2 · Riapri uno studio</h2></div>
+      <p class="field-why" style="margin-top:0;">Carica il file salvato: ritrovi i risultati com'erano, con tutti gli approfondimenti.</p>
+      <input type="file" id="st_file_apri" accept=".json,application/json" onchange="apriStudioDaFile(this)">
+      <div id="stApriMsg" style="margin-top:10px;font-size:13px;"></div>
+    </div>
+
+    <div class="card" id="stPvrCard" style="border-color:var(--brand-green);">
+      <div class="card-head"><h2>3 · Previsto vs reale</h2></div>
+      <p class="field-why" style="margin-top:0;">Carica lo studio salvato e i dati reali. Puoi usare tre fonti, dalla più completa alla più semplice.</p>
+      <div class="row">
+        <div><label for="st_pvr_studio">Studio salvato</label><input type="file" id="st_pvr_studio" accept=".json,application/json" onchange="_pvrSediDaStudio(this)"></div>
+        <div id="st_pvr_sede_wrap" style="display:none;"><label for="st_pvr_sede">Sede della curva del contatore</label><select id="st_pvr_sede"></select></div>
+      </div>
+      <p class="field-why" style="margin-top:0;">Usa l'export delle colonnine, la curva del contatore o tutti e due: ogni numero viene dalla fonte più precisa e le due fonti si controllano a vicenda.</p>
+      <div style="font-weight:700;font-size:13px;margin:8px 0 4px;">Colonnine <span style="font-weight:400;color:var(--text-faint);">· sessioni, punti usati, rotazione</span></div>
+      <p class="field-why" style="margin-top:0;">CSV del gestore o OCPP: inizio, fine, kWh, colonnina, badge. Se lo studio ha più sedi, basta il nome della sede nell'ID colonnina.</p>
+      <div class="row">
+        <div><label for="st_pvr_csv">Export sessioni (CSV)</label><input type="file" id="st_pvr_csv" accept=".csv,text/csv,text/plain"></div>
+        <div><label for="st_pvr_veicoli">Auto elettriche oggi in flotta (facoltativo)</label><input type="number" id="st_pvr_veicoli" min="0" placeholder="Se vuoto contiamo i badge nell'export"></div>
+      </div>
+      <div style="font-weight:700;font-size:13px;margin:12px 0 4px;">Contatore <span style="font-weight:400;color:var(--text-faint);">· energia e picchi</span></div>
+      <div class="row">
+        <div><label for="st_pvr_tipo">Quale contatore</label>
+          <select id="st_pvr_tipo" onchange="_pvrFonte()">
+            <option value="dedicato">Contatore dedicato (MID) sulla linea delle colonnine</option>
+            <option value="pod">Contatore generale della sede (curva del POD)</option>
+          </select></div>
+        <div><label for="st_pvr_curva">Curva a 15 minuti (CSV)</label><input type="file" id="st_pvr_curva" accept=".csv,text/csv,text/plain"></div>
+      </div>
+      <p class="field-why" style="margin-top:0;" id="st_pvr_cont_nota"></p>
+      <div class="row solo-pod" style="display:none;">
+        <div><label for="st_pvr_prima">Curva di prima, senza colonnine (facoltativa)</label><input type="file" id="st_pvr_prima" accept=".csv,text/csv,text/plain"></div>
+        <div><label for="st_pvr_contratto">Potenza del contratto (kW)</label><input type="number" id="st_pvr_contratto" min="0" placeholder="Dalla bolletta"></div>
+      </div>
+      <div class="row">
+        <div><label for="st_pvr_tol">Tolleranza sullo scostamento (%)</label><input type="number" id="st_pvr_tol" value="15" min="1" max="50"></div>
+      </div>
+      <button class="run-btn" type="button" id="btnPrevistoReale" onclick="eseguiPrevistoReale()" style="width:100%;margin-top:10px;">Confronta con il piano →</button>
+      <div id="stPvrRis" style="margin-top:14px;"></div>
+    </div>
+  </div>
+</section>
+
 <section class="stage" id="stage-site-scoring">
   <div class="stage-inner wide">
     <div class="back-link" onclick="goToStage(0)">← Torna alla home</div>
@@ -2593,6 +2661,9 @@ async function apiFetch(path, opts) {
     clearAccessToken();
     // Defer per evitare TDZ — showEmailGate potrebbe non essere ancora definita
     setTimeout(() => { if (typeof showEmailGate === 'function') showEmailGate('session', null); }, 0);
+  } else if (r.status === 403 && path === '/api/v1/optimize') {
+    // Il wizard completo richiede la password: con il solo token dell'email il server rifiuta.
+    setTimeout(() => { if (typeof showPasswordGate === 'function') showPasswordGate('Inserisci la password per accedere al wizard completo.'); }, 0);
   }
   return r;
 }
@@ -2634,6 +2705,11 @@ function accediInterno() {
 }
 function hasValidToken() {
   return !!getAccessToken();
+}
+// Token della password (wizard) o del team: quello dell'email apre solo chat e strumenti.
+function hasPasswordToken() {
+  const tipo = getAccessToken().split('.')[1] || '';
+  return tipo === 'pwd' || tipo === 'int';
 }
 
 // Mostra gate EMAIL
@@ -2754,7 +2830,7 @@ function apriDiagnosi(fonte) {
 
 // Richiede password per wizard
 function requirePassword(callback) {
-  if (hasValidToken()) { callback(); return; }
+  if (hasPasswordToken()) { callback(); return; }
   _pendingAction = callback;
   showPasswordGate('Inserisci la password per accedere al wizard completo.');
 }
@@ -5270,6 +5346,11 @@ function renderResult(ctx) {
         <div style="text-align:center;margin-bottom:18px;"><span class="status-chip ${st.cls}">${st.label}</span></div>
 
         <div style="font-size:11px;color:var(--text-faint);text-transform:uppercase;letter-spacing:.04em;margin-bottom:10px;">Approfondisci</div>
+        <div class="deepdive-card" style="margin-bottom:10px;border-color:var(--brand-green);" onclick="apriPaginaStudio()">
+          <div class="dc-icon">💾</div>
+          <div class="dc-title">Salva lo studio</div>
+          <div class="dc-desc">Un file firmato da Y35 con il piano bloccato: lo riapri quando vuoi e lo confronti con i dati reali delle colonnine.</div>
+        </div>
         <div class="deepdive-card" style="margin-bottom:10px;border-color:var(--accent-a);" onclick="goToStage('verifica')">
           <div class="dc-icon">🔍</div>
           <div class="dc-title">Verifica un preventivo</div>
@@ -6347,6 +6428,98 @@ function chatContinue() {
   document.getElementById('chatInput')?.focus();
 }
 
+// Mostra i risultati di un'analisi della chat: subito dopo l'analisi e quando si riapre uno studio salvato.
+async function _mostraAnalisiChat(optData, opzioni) {
+  opzioni = opzioni || {};
+  window.__chatAnalysis = optData;
+  window.__reportFonte = 'chat';
+  chatShowGroupSummary(optData);
+
+  // Usa i risultati come se venissero dal wizard — riusa renderResult
+  const top = optData.soluzioni?.[0];
+  if (!top) throw new Error('Nessuna soluzione trovata nel budget.');
+
+  // Avvisa in chat se la copertura è bassa
+  if (top.copertura_pct < 80 && !opzioni.riapertura) {
+    const pShave = chatProfile.p_rete_kw || 50;
+    chatAppendMsg(
+      `⚠️ Attenzione: con ${pShave} kW disponibili la copertura massima raggiungibile è **${top.copertura_pct.toFixed(0)}%** della flotta. ` +
+      `Per coprire il 100% dei veicoli servono più kW di potenza disponibile (es. ${Math.round(pShave * 1.5)} kW) oppure una finestra di ricarica più lunga (es. anche notturna).`,
+      'assistant'
+    );
+  }
+
+  // Prepara il contesto analisi per renderResult
+  const payload = optData.payload_usato || {};
+  const groups = payload.gruppi || [];
+  const catalogo = payload.catalogo_hardware || [{nome:'Colonnina AC trifase', potenza_kw:22, costo_acquisto_eur:1500,
+    costo_installazione_eur:2000, costo_manutenzione_eur_anno:80}];
+  const budget = payload.budget_max_eur || 30000;
+
+  window.__lastAnalysisCtx = { groups, catalogo, policy: payload.policy, budget };
+  window.__lastOptResult = optData;
+
+  // Prepara business report e sensitivity
+  _reportLastReq = {
+    gruppi: groups, catalogo_hardware: catalogo,
+    policy: payload.policy, budget_max_eur: budget,
+    config: top.config,
+    soluzioni: (optData.soluzioni||[]).slice(0,5).map(s=>({config:s.config,kpi:s.kpi||{}})),
+    tco_params: {}
+  };
+  window._reportLastReq = _reportLastReq;
+  _sensitivityLastReq = { gruppi:groups, catalogo_hardware:catalogo,
+    policy:payload.policy, budget_max_eur:budget };
+
+  // Mostra risultati — vai direttamente alla tappa Progetto
+  lastAnalysisResult = {
+    optData, complianceData: null, groups, catalogo, budget,
+    ganttData: [], ganttOrizzonteH: 24,
+    policy: payload.policy || {}, wallboxCasaNelCapex: false
+  };
+  _applicaStudioChat(0);
+
+  goToStage(5);
+  await new Promise(res => setTimeout(res, 150));
+  try {
+    renderResult(lastAnalysisResult);
+    _chatPrependSummary(optData.sedi?.[0]?.nome);
+  } catch(e) {
+    const root = document.getElementById('resultRoot');
+    if (root) root.innerHTML = `<div style="padding:20px;color:var(--warn);">Errore: ${String(e.message).replace(/</g,'&lt;')}</div>`;
+  }
+
+  // Simulazione Gantt in background (non blocca il rendering)
+  setTimeout(async () => {
+    try {
+      const simR = await apiFetch('/api/v1/simulate', {
+        method: 'POST', headers: {'Content-Type':'application/json'},
+        body: JSON.stringify({
+          gruppi: groups, catalogo_hardware: catalogo,
+          configurazione: {quantita: top.config},
+          policy: payload.policy, gantt_settimanale: true
+        })
+      });
+      const simData = await simR.json();
+      window.__ganttData = simData.gantt_veicoli || [];
+      window.__ganttOrizzonteH = simData.gantt_orizzonte_h || 168;
+      window.__ganttColonnine = [];
+      // Gantt giornaliero per colonnine
+      const simR2 = await apiFetch('/api/v1/simulate', {
+        method: 'POST', headers: {'Content-Type':'application/json'},
+        body: JSON.stringify({
+          gruppi: groups, catalogo_hardware: catalogo,
+          configurazione: {quantita: top.config},
+          policy: payload.policy, gantt_settimanale: false
+        })
+      });
+      const simData2 = await simR2.json();
+      window.__ganttColonnine = simData2.gantt_colonnine || [];
+    } catch(e) { console.warn('Gantt chat:', e.message); }
+  }, 500);
+  return top;
+}
+
 async function chatAnalyze() {
   const btn = document.querySelector('#chatAnalyzeWrap button, [onclick*="chatAnalyze"]');
   if (btn) { btn.textContent = '⏳ Analisi in corso...'; btn.disabled = true; }
@@ -6362,92 +6535,7 @@ async function chatAnalyze() {
     });
     const optData = await r.json();
     if (optData.detail) throw new Error(optData.detail);
-    window.__chatAnalysis = optData;
-    window.__reportFonte = 'chat';
-    chatShowGroupSummary(optData);
-
-    // Usa i risultati come se venissero dal wizard — riusa renderResult
-    const top = optData.soluzioni?.[0];
-    if (!top) throw new Error('Nessuna soluzione trovata nel budget.');
-
-    // Avvisa in chat se la copertura è bassa
-    if (top.copertura_pct < 80) {
-      const pShave = chatProfile.p_rete_kw || 50;
-      chatAppendMsg(
-        `⚠️ Attenzione: con ${pShave} kW disponibili la copertura massima raggiungibile è **${top.copertura_pct.toFixed(0)}%** della flotta. ` +
-        `Per coprire il 100% dei veicoli servono più kW di potenza disponibile (es. ${Math.round(pShave * 1.5)} kW) oppure una finestra di ricarica più lunga (es. anche notturna).`,
-        'assistant'
-      );
-    }
-
-    // Prepara il contesto analisi per renderResult
-    const payload = optData.payload_usato || {};
-    const groups = payload.gruppi || [];
-    const catalogo = payload.catalogo_hardware || [{nome:'Colonnina AC trifase', potenza_kw:22, costo_acquisto_eur:1500,
-      costo_installazione_eur:2000, costo_manutenzione_eur_anno:80}];
-    const budget = payload.budget_max_eur || 30000;
-
-    window.__lastAnalysisCtx = { groups, catalogo, policy: payload.policy, budget };
-    window.__lastOptResult = optData;
-
-    // Prepara business report e sensitivity
-    _reportLastReq = {
-      gruppi: groups, catalogo_hardware: catalogo,
-      policy: payload.policy, budget_max_eur: budget,
-      config: top.config,
-      soluzioni: (optData.soluzioni||[]).slice(0,5).map(s=>({config:s.config,kpi:s.kpi||{}})),
-      tco_params: {}
-    };
-    window._reportLastReq = _reportLastReq;
-    _sensitivityLastReq = { gruppi:groups, catalogo_hardware:catalogo,
-      policy:payload.policy, budget_max_eur:budget };
-
-    // Mostra risultati — vai direttamente alla tappa Progetto
-    lastAnalysisResult = {
-      optData, complianceData: null, groups, catalogo, budget,
-      ganttData: [], ganttOrizzonteH: 24,
-      policy: payload.policy || {}, wallboxCasaNelCapex: false
-    };
-    _applicaStudioChat(0);
-
-    goToStage(5);
-    await new Promise(res => setTimeout(res, 150));
-    try {
-      renderResult(lastAnalysisResult);
-      _chatPrependSummary(optData.sedi?.[0]?.nome);
-    } catch(e) {
-      const root = document.getElementById('resultRoot');
-      if (root) root.innerHTML = `<div style="padding:20px;color:var(--warn);">Errore: ${String(e.message).replace(/</g,'&lt;')}</div>`;
-    }
-
-    // Simulazione Gantt in background (non blocca il rendering)
-    setTimeout(async () => {
-      try {
-        const simR = await apiFetch('/api/v1/simulate', {
-          method: 'POST', headers: {'Content-Type':'application/json'},
-          body: JSON.stringify({
-            gruppi: groups, catalogo_hardware: catalogo,
-            configurazione: {quantita: top.config},
-            policy: payload.policy, gantt_settimanale: true
-          })
-        });
-        const simData = await simR.json();
-        window.__ganttData = simData.gantt_veicoli || [];
-        window.__ganttOrizzonteH = simData.gantt_orizzonte_h || 168;
-        window.__ganttColonnine = [];
-        // Gantt giornaliero per colonnine
-        const simR2 = await apiFetch('/api/v1/simulate', {
-          method: 'POST', headers: {'Content-Type':'application/json'},
-          body: JSON.stringify({
-            gruppi: groups, catalogo_hardware: catalogo,
-            configurazione: {quantita: top.config},
-            policy: payload.policy, gantt_settimanale: false
-          })
-        });
-        const simData2 = await simR2.json();
-        window.__ganttColonnine = simData2.gantt_colonnine || [];
-      } catch(e) { console.warn('Gantt chat:', e.message); }
-    }, 500);
+    const top = await _mostraAnalisiChat(optData);
 
     // Proponi Vehicle Matching in background
     const hasVehicleInfo = chatProfile.marca_modello_attuale || chatProfile.categoria_veicolo;
@@ -6477,6 +6565,209 @@ async function chatAnalyze() {
     goToStage('chat');
     if (btn) { btn.textContent = '🚀 Riprova analisi'; btn.disabled = false; }
   }
+}
+
+
+// ============== STUDIO SALVATO E PREVISTO VS REALE ==============
+// Lo studio diventa un file firmato dal server (nessun database). Dentro: il piano bloccato
+// estratto dal server e lo stato dei risultati per riaprirli senza rifare l'analisi.
+
+function apriPaginaStudio() {
+  const conAnalisi = !!lastAnalysisResult;
+  _pvrFonte();
+  const card = document.getElementById('stSalvaCard');
+  if (card) card.style.display = conAnalisi ? '' : 'none';
+  const tit = document.getElementById('st_titolo');
+  if (tit && !tit.value && conAnalisi) {
+    const p = chatProfile || {};
+    tit.value = p.azienda || p.nome_azienda || ((_studioChat() || {}).sedi || []).map(x => x.nome).filter(Boolean).slice(0, 3).join(', ') || '';
+  }
+  goToStage('studio');
+}
+
+function _statoStudio() {
+  const chat = _studioChat();
+  if (chat) return {fonte: 'chat', chatProfile, chatHistory: (chatHistory || []).slice(-60), chatAnalysis: chat, sedeSel: window.__sedeSel || 0};
+  return {fonte: 'percorso', lastAnalysisResult, reportLastReq: window._reportLastReq || null,
+    sensitivityLastReq: _sensitivityLastReq || null, lastAnalysisCtx: window.__lastAnalysisCtx || null,
+    ganttColonnine: window.__ganttColonnine || []};
+}
+
+function _analisiPerPiano() {
+  const chat = _studioChat();
+  if (chat) return chat;
+  const lar = lastAnalysisResult || {};
+  return {soluzioni: ((lar.optData || {}).soluzioni || []).slice(0, 1),
+    policy: (window._reportLastReq || {}).policy || lar.policy || {}, gruppi: lar.groups || []};
+}
+
+function _scaricaTesto(testo, nome, mime) {
+  const blob = new Blob([testo], {type: mime || 'application/json'});
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = nome;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+}
+
+async function salvaStudio() {
+  const msg = document.getElementById('stSalvaMsg');
+  const btn = document.getElementById('btnSalvaStudio');
+  if (!lastAnalysisResult) { msg.textContent = 'Prima fai l\'analisi: poi potrai salvarla.'; return; }
+  btn.disabled = true; msg.textContent = 'Preparo il file…';
+  try {
+    const titolo = (document.getElementById('st_titolo').value || '').trim();
+    const r = await apiFetch('/api/v1/studio/salva', {method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({titolo, analisi: _analisiPerPiano(), dati: _statoStudio()})});
+    const testo = await r.text();
+    if (!r.ok) throw new Error((JSON.parse(testo || '{}').detail) || ('errore ' + r.status));
+    const f = JSON.parse(testo);
+    const nome = (f.titolo || 'studio').toLowerCase().normalize('NFD').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 50) || 'studio';
+    _scaricaTesto(testo, `studio-y35-${nome}-${(f.creato || '').slice(0, 10)}.json`);
+    const t = f.piano.totale;
+    msg.innerHTML = `✅ Salvato <b>${_chatEsc(f.riferimento)}</b>: ${t.punti_ac} AC + ${t.punti_dc} DC, ${Math.round(t.energia_sede_kwh_giorno || 0)} kWh al giorno in sede` +
+      (f.firmato ? ', firmato da Y35.' : '. <span style="color:var(--warn);">Il server non ha la chiave di firma: il file è integro ma non firmato.</span>');
+  } catch (e) {
+    msg.textContent = 'Salvataggio non riuscito: ' + e.message;
+  } finally { btn.disabled = false; }
+}
+
+function _leggiFileTesto(input) {
+  return new Promise((res, rej) => {
+    const f = input && input.files && input.files[0];
+    if (!f) { rej(new Error('Scegli un file.')); return; }
+    const rd = new FileReader();
+    rd.onload = () => res(String(rd.result || ''));
+    rd.onerror = () => rej(new Error('File non leggibile.'));
+    rd.readAsText(f);
+  });
+}
+
+function _esitoStudioHtml(v) {
+  const ok = v.valido;
+  return `<div style="padding:10px 12px;border-radius:8px;background:${ok ? 'rgba(58,165,72,.10)' : 'rgba(181,115,10,.10)'};margin-bottom:10px;">
+    ${ok ? '✅' : '⚠️'} <b>${_chatEsc(v.titolo || 'Studio')}</b> · ${_chatEsc(v.riferimento || '')} · salvato il ${_chatEsc((v.creato || '').slice(0, 10))}<br>
+    <span style="font-size:12px;color:var(--text-dim);">${_chatEsc(v.motivo)}</span></div>`;
+}
+
+async function apriStudioDaFile(input) {
+  const msg = document.getElementById('stApriMsg');
+  msg.textContent = 'Apro lo studio…';
+  try {
+    const testo = await _leggiFileTesto(input);
+    const r = await apiFetch('/api/v1/studio/apri', {method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({file: testo})});
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.detail || ('errore ' + r.status));
+    msg.innerHTML = _esitoStudioHtml(d);
+    await _ripristinaStudio(d.dati || {});
+  } catch (e) {
+    msg.textContent = 'Non riesco ad aprire lo studio: ' + e.message;
+  } finally { input.value = ''; }
+}
+
+async function _ripristinaStudio(dati) {
+  if (dati.fonte === 'chat' && dati.chatAnalysis) {
+    chatProfile = dati.chatProfile || {};
+    chatHistory = dati.chatHistory || [];
+    await _mostraAnalisiChat(dati.chatAnalysis, {riapertura: true});
+    if ((dati.sedeSel || 0) > 0 && typeof chatShowSite === 'function') chatShowSite(dati.sedeSel);
+    return;
+  }
+  if (!dati.lastAnalysisResult) throw new Error('Il file non contiene i risultati dello studio.');
+  window.__reportFonte = 'percorso';
+  window.__chatAnalysis = null;
+  lastAnalysisResult = dati.lastAnalysisResult;
+  window._reportLastReq = _reportLastReq = dati.reportLastReq || null;
+  _sensitivityLastReq = dati.sensitivityLastReq || null;
+  window.__lastAnalysisCtx = dati.lastAnalysisCtx || null;
+  window.__ganttColonnine = dati.ganttColonnine || [];
+  goToStage(5);
+  renderResult(lastAnalysisResult);
+}
+
+function _fmtNum(x, dec) {
+  if (x === null || x === undefined) return '—';
+  return Number(x).toLocaleString('it-IT', {minimumFractionDigits: dec || 0, maximumFractionDigits: dec || 0});
+}
+
+function _pvrFonte() {
+  const pod = document.getElementById('st_pvr_tipo').value === 'pod';
+  document.querySelectorAll('#stPvrCard .solo-pod').forEach(el => { el.style.display = pod ? '' : 'none'; });
+  document.getElementById('st_pvr_cont_nota').textContent = pod
+    ? "Il contatore generale misura sede + ricarica: il picco della sede è esatto; l'energia delle auto si stima solo con la curva di un periodo prima delle colonnine."
+    : "Il contatore sulla linea delle colonnine misura solo la ricarica: energia e picco sono esatti.";
+}
+let _pvrSedi = [];
+function _pvrSedeVisibile() {
+  const wrap = document.getElementById('st_pvr_sede_wrap');
+  if (wrap) wrap.style.display = _pvrSedi.length > 1 ? '' : 'none';
+}
+async function _pvrSediDaStudio(input) {
+  _pvrSedi = [];
+  try {
+    const f = JSON.parse(await _leggiFileTesto(input));
+    _pvrSedi = ((f.piano || {}).sedi || []).map(x => x.nome);
+  } catch (e) { /* il server dira' se il file non va */ }
+  document.getElementById('st_pvr_sede').innerHTML = _pvrSedi.map(n => `<option>${_chatEsc(n)}</option>`).join('');
+  _pvrSedeVisibile();
+}
+
+async function eseguiPrevistoReale() {
+  const out = document.getElementById('stPvrRis');
+  const btn = document.getElementById('btnPrevistoReale');
+  btn.disabled = true; out.textContent = 'Confronto in corso…';
+  const leggi = async id => (document.getElementById(id).files[0] ? await _leggiFileTesto(document.getElementById(id)) : null);
+  try {
+    const file = await _leggiFileTesto(document.getElementById('st_pvr_studio'));
+    const csv = await leggi('st_pvr_csv');
+    const curva = await leggi('st_pvr_curva');
+    if (!csv && !curva) throw new Error("carica l'export delle colonnine, la curva del contatore o tutti e due.");
+    const tipo = document.getElementById('st_pvr_tipo').value;
+    const nv = parseInt(document.getElementById('st_pvr_veicoli').value);
+    const piano = (JSON.parse(file).piano || {}).sedi || [];
+    const body = {file, csv, curva, tipo_curva: tipo,
+      csv_prima: tipo === 'pod' ? await leggi('st_pvr_prima') : null,
+      contratto_kw: tipo === 'pod' ? (parseFloat(document.getElementById('st_pvr_contratto').value) || null) : null,
+      sede: (curva && piano.length > 1) ? document.getElementById('st_pvr_sede').value : null,
+      tolleranza_pct: parseFloat(document.getElementById('st_pvr_tol').value) || 15,
+      n_veicoli_reali: (nv > 0 && piano.length === 1) ? {[piano[0].nome]: nv} : null};
+    const r = await apiFetch('/api/v1/studio/previsto-reale', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.detail || ('errore ' + r.status));
+    out.innerHTML = _previstoRealeHtml(d);
+  } catch (e) {
+    out.textContent = 'Confronto non riuscito: ' + e.message;
+  } finally { btn.disabled = false; }
+}
+
+function _previstoRealeHtml(d) {
+  const col = {'in linea': 'var(--brand-green)', 'sopra': '#B5730A', 'sotto': 'var(--accent-a)', 'n/d': 'var(--text-faint)'};
+  const esitoCol = {tenuto: 'var(--brand-green)', domanda_superiore: '#B5730A', da_verificare: '#C8322F', dati_insufficienti: 'var(--text-faint)'};
+  let h = _esitoStudioHtml(d.studio);
+  (d.avvertenze || []).slice(d.studio && d.studio.valido ? 0 : 1).forEach(a => { h += `<div style="font-size:12px;color:#B5730A;margin-bottom:8px;">⚠️ ${_chatEsc(a)}</div>`; });
+  d.sedi.forEach(s => {
+    h += `<div style="margin:14px 0 6px;font-weight:700;">${_chatEsc(s.nome)} <span style="font-weight:400;font-size:12px;color:var(--text-faint);">
+      ${_chatEsc(s.periodo_da || '')} → ${_chatEsc(s.periodo_a || '')}${s.sessioni == null ? '' : ' · ' + s.sessioni + ' sessioni'} · ${s.giorni_feriali_con_ricariche} giorni feriali</span></div>
+      ${s.precisione ? `<div style="font-size:12px;color:var(--text-dim);margin-bottom:6px;">ℹ️ ${_chatEsc(s.precisione)}</div>` : ''}
+      <div style="padding:10px 12px;border-left:3px solid ${esitoCol[s.esito] || 'var(--border)'};background:var(--bg-soft, rgba(0,0,0,.03));margin-bottom:8px;font-size:13px;">${_chatEsc(s.esito_testo)}</div>
+      <div style="overflow-x:auto;"><table style="width:100%;border-collapse:collapse;font-size:12px;">
+      <tr style="text-align:left;color:var(--text-faint);"><th style="padding:6px 4px;">Indicatore</th><th style="padding:6px;">Previsto</th><th style="padding:6px;">Reale</th><th style="padding:6px;">Scost.</th><th></th></tr>`;
+    s.indicatori.forEach(i => {
+      const dec = (i.unita === 't/anno' || i.unita === 'n' || Math.abs(i.previsto || i.reale || 0) < 100) ? 1 : 0;
+      h += `<tr style="border-top:1px solid var(--border);"><td style="padding:6px 4px;">${_chatEsc(i.nome)}<div style="font-size:10px;color:var(--text-faint);">${_chatEsc(i.nota || '')}</div></td>
+        <td style="padding:6px;white-space:nowrap;">${_fmtNum(i.previsto, dec)} ${(i.unita === 'n' || i.previsto == null) ? '' : _chatEsc(i.unita)}</td><td style="padding:6px;white-space:nowrap;">${_fmtNum(i.reale, dec)} ${(i.unita === 'n' || i.reale == null) ? '' : _chatEsc(i.unita)}</td>
+        <td style="padding:6px;white-space:nowrap;">${i.scostamento_pct === null ? '—' : (i.scostamento_pct > 0 ? '+' : '') + _fmtNum(i.scostamento_pct, 1) + '%'}</td>
+        <td style="color:${col[i.stato]};font-weight:600;white-space:nowrap;">${i.stato === 'n/d' ? '' : _chatEsc(i.stato)}</td></tr>`;
+    });
+    h += '</table></div>';
+    const ctr = (s.controlli || []).concat((s.verifiche_fonti || []).map(v => Object.assign({}, v, {avviso: true})));
+    if (ctr.length) h += '<ul style="font-size:12px;color:var(--text-dim);margin:8px 0 0 18px;">' +
+      ctr.map(c => `<li>${c.ok ? '✅' : (c.avviso ? '⚠️' : '❌')} ${_chatEsc(c.nome)}: ${_chatEsc(c.dettaglio)}</li>`).join('') + '</ul>';
+    if ((s.fonti || []).length) h += `<div style="font-size:11px;color:var(--text-faint);margin-top:6px;">Fonti: ${s.fonti.map(_chatEsc).join(' · ')}</div>`;
+  });
+  if (d.n_sessioni_scartate) h += `<div style="font-size:11px;color:var(--text-faint);margin-top:10px;">${d.n_sessioni_scartate} righe dell'export scartate (date o energie non leggibili, duplicati).</div>`;
+  return h;
 }
 
 
@@ -7112,7 +7403,7 @@ async function translatePageToEnglish() {
   const BATCH = 50;
   for (let i = 0; i < nodes.length; i += BATCH) {
     const batch = nodes.slice(i, i + BATCH);
-    const texts = batch.map(n => n.textContent.trim()).filter(t => t.length > 0);
+    const texts = batch.map(n => n.textContent.trim()).filter(t => t.length > 0 && t.length <= 600);
     const uncached = texts.filter(t => !_translationCache[t]);
     
     if (uncached.length > 0) {
@@ -7140,32 +7431,18 @@ function restoreItalian() {
 }
 
 async function callTranslateAPI(texts) {
-  const prompt = `Translate these Italian UI strings to English. 
-Return ONLY a JSON array of translated strings in the same order.
-Keep numbers, symbols, emojis unchanged.
-Keep technical terms (kWh, CAPEX, TCO, DLM, AC, DC) unchanged.
-Keep brand names (Y35, JoSa, EV Field Service) unchanged.
-
-Strings to translate:
-${JSON.stringify(texts)}`;
-
-  const response = await fetch('https://api.anthropic.com/v1/messages', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      model: 'claude-sonnet-4-6',
-      max_tokens: 2000,
-      messages: [{ role: 'user', content: prompt }]
-    })
-  });
-
-  const data = await response.json();
-  const raw = data.content?.[0]?.text || '[]';
+  // La traduzione la fa il server (la chiave di Claude non passa mai dal browser).
   try {
-    const clean = raw.replace(/```json|```/g, '').trim();
-    return JSON.parse(clean);
-  } catch(e) {
-    console.warn('Parse traduzione fallito:', raw.slice(0, 200));
+    const r = await apiFetch('/api/v1/traduci', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ testi: texts })
+    });
+    if (!r.ok) { console.warn('Traduzione non disponibile:', r.status); return texts; }
+    const data = await r.json();
+    return Array.isArray(data.traduzioni) ? data.traduzioni : texts;
+  } catch (e) {
+    console.warn('Traduzione non riuscita:', e);
     return texts; // fallback: testo originale
   }
 }
