@@ -101,12 +101,24 @@ class _Doc(BaseDocTemplate):
             self.notify("TOCEntry", (liv, f.getPlainText(), self.page))
 
 
+def _th_adattato(testo, larghezza_col, st):
+    """Intestazione che non spezza le parole: se la parola piu' lunga non entra nella colonna,
+    riduce il corpo del carattere (fino a 6 pt) invece di andare a capo a meta' parola."""
+    utile = larghezza_col - 9.5
+    parole = str(testo or "").split() or [""]
+    w = max(pdfmetrics.stringWidth(p, "Mont-B", 8) for p in parole)
+    if w <= utile or w <= 0:
+        return st["th"]
+    fs = max(6.0, 8 * utile / w)
+    return ParagraphStyle(f"th{fs:.2f}", parent=st["th"], fontSize=fs, leading=fs + 2)
+
+
 def _tabella(b, st, larghezza):
     n = len(b["intest"])
     tot = sum(b["larghezze"]) or 1
     cw = [larghezza * w / tot for w in b["larghezze"]]
     al = {"l": TA_LEFT, "r": TA_RIGHT, "c": TA_CENTER}
-    dati = [[Paragraph(_safe(x), st["th"]) for x in b["intest"]]]
+    dati = [[Paragraph(_safe(x), _th_adattato(x, w, st)) for x, w in zip(b["intest"], cw)]]
     for ri, r in enumerate(b["righe"]):
         tot_riga = b["totale"] and ri == len(b["righe"]) - 1
         riga = []
