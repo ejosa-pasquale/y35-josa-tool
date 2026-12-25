@@ -332,26 +332,41 @@ def _risparmio_annuo(p: dict, economia: dict) -> dict:
         km_bev = km_phev = p["km_anno_veicolo"]
     n_bev = p["n_bev"] - p["n_bev_esistenti"]
     n_phev = p["n_phev"] - p["n_phev_esistenti"]
-    if economia.get("quota_elettrica_phev_indicata") or not p["km_per_gruppo"] or not phev:
+    # Quota elettrica dei PHEV: quella indicata dall'utente, altrimenti i km consentiti dalla
+    # batteria con una ricarica al giorno (la stessa regola della CO2)
+    km_g_phev = p["km_giornalieri_phev"] if p["km_per_gruppo"] else p["km_giornalieri"]
+    if economia.get("quota_elettrica_phev_indicata") or not phev or not km_g_phev:
         quota = economia["quota_elettrica_phev_pct"] / 100.0
     else:
-        quota = min(1.0, float(phev["autonomia_elettrica_km"]) / max(1e-9, p["km_giornalieri_phev"]))
+        quota = min(1.0, float(phev["autonomia_elettrica_km"]) / max(1e-9, float(km_g_phev)))
+    # litri evitati dal PHEV: il suo consumo a carburante (dichiarato o standard OBFCM)
+    l100_phev = float(phev.get("consumo_benzina_l100km") or 7.4) if phev else 7.4
     km_phev_el = n_phev * km_phev * quota
     km_bev_tot = n_bev * km_bev
     kwh = km_phev_el * (phev["consumo_kwh_km"] if phev else 0.17) + km_bev_tot * (bev["consumo_kwh_km"] if bev else 0.18)
     p_en = _prezzo_energia(p["pct_casa"], economia)
     p_carb = economia["prezzo_carburante_eur_l"]
+    p_benz = float(economia.get("prezzo_benzina_eur_l") or p_carb)
     spesa = p.get("spesa_carburante_eur_anno")
     km_conv = km_bev_tot + n_phev * km_phev
+    # Oggi: tutti i km dei veicoli da convertire con l'auto attuale (spesa reale, se indicata)
     if spesa and km_conv > 0:
-        carburante_evitato = spesa * (km_bev_tot + km_phev_el) / km_conv
-        litri_evitati = carburante_evitato / p_carb
+        carburante_oggi = float(spesa)
+        litri_oggi = carburante_oggi / p_carb
     else:
-        litri_evitati = km_phev_el * 6.0 / 100.0 + km_bev_tot * economia["consumo_carburante_l100km"] / 100.0
-        carburante_evitato = litri_evitati * p_carb
+        litri_oggi = km_conv * economia["consumo_carburante_l100km"] / 100.0
+        carburante_oggi = litri_oggi * p_carb
+    # Dopo: le PHEV fanno prima i km in batteria, il resto a benzina al loro consumo reale
+    km_phev_carb = n_phev * km_phev * (1.0 - quota)
+    litri_phev = km_phev_carb * l100_phev / 100.0
+    benzina_phev = litri_phev * p_benz
+    litri_evitati = litri_oggi - litri_phev
+    carburante_evitato = carburante_oggi - benzina_phev
     risparmio = carburante_evitato - kwh * p_en
     return {"kwh_anno": round(kwh), "litri_evitati_anno": round(litri_evitati),
             "carburante_evitato_eur_anno": round(carburante_evitato),
+            "carburante_oggi_eur_anno": round(carburante_oggi), "benzina_phev_eur_anno": round(benzina_phev),
+            "km_phev_a_carburante_anno": round(km_phev_carb),
             "quota_elettrica_phev_pct": round(quota * 100, 1),
             "veicoli_nel_risparmio": n_bev + n_phev,
             "base_carburante": "spesa reale" if spesa else "km x consumo",
@@ -571,7 +586,7 @@ def _lista(x) -> list:
 
 def _ipotesi_co2(economia: dict):
     """Consumo dell'auto sostituita e giorni d'uso per la CO2: gli stessi dell'economia."""
-    l100 = float(economia.get("consumo_carburante_l100km") or 6.0)
+    l100 = float(economia.get("consumo_carburante_l100km") or 6.9)
     fuel = schemas.FuelCostsIn(diesel_km_l=round(100.0 / l100, 2),
                                diesel_eur_l=float(economia["prezzo_carburante_eur_l"]))
     carbon_in = schemas.CarbonAssumptionsIn(giorni_operativi_anno=int(economia["giorni_lavorativi_anno"]))
@@ -607,7 +622,9 @@ def run_chat_analysis(profile: dict, catalogo: Optional[list] = None) -> dict:
                                               p["budget_max_eur"], p["pct_casa"],
                                               economia["quota_wallbox_non_usata_pct"])
         # CO2 con le stesse ipotesi dell'economia dello studio (consumo dell'auto sostituita,
-        # giorni lavorativi), non con i default del motore (10 km/l, 365 giorni)
+        # giorni lavorativi), non con i default del motore (10 km/l, 365 giorni), e su tutti i
+        # km dell'anno: la presenza in sede vale solo per il dimensionamento delle colonnine
+        gruppi_co2 = [g.model_copy(update={"probabilita_utilizzo_pct": None}) for g in gruppi]
         for kpi_x, tl_x in [(sim["kpi"], sim.get("timeline_p_kw"))] + [
                 (x.get("kpi") or {}, x.get("timeline_p_kw")) for x in opt.get("soluzioni", [])]:
             if kpi_x:
@@ -615,7 +632,7 @@ def run_chat_analysis(profile: dict, catalogo: Optional[list] = None) -> dict:
                     kpi_x["co2_lorda_scarico"] = float(kpi_x["co2_lorda_scarico"]) * (
                         schemas.FuelCostsIn().diesel_km_l / fuel_co2.diesel_km_l) * (
                         carbon_co2.giorni_operativi_anno / 365.0)
-                engine._attach_carbon(kpi_x, gruppi, fuel_co2, carbon_co2, tl_x, policy.p_rete_kw)
+                engine._attach_carbon(kpi_x, gruppi_co2, fuel_co2, carbon_co2, tl_x, policy.p_rete_kw)
         raccomandata = _soluzione(sim, cfg)
         altre = [s for s in opt.get("soluzioni", []) if s["config"] != cfg][:4]
 

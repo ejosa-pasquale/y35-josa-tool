@@ -44,7 +44,7 @@ OPTIONAL_FIELDS = [
     "budget_eur",       # budget CAPEX infrastruttura (null = nessun vincolo)
     "presenza_pct",     # % veicoli presenti nel giorno di picco
     "prezzo_energia_aziendale_eur_kwh", "prezzo_energia_domestica_eur_kwh",
-    "prezzo_energia_pubblica_eur_kwh", "prezzo_carburante_eur_l",
+    "prezzo_energia_pubblica_eur_kwh", "prezzo_carburante_eur_l", "prezzo_benzina_eur_l",
     "prezzo_energia_f1_eur_kwh", "prezzo_energia_f2_eur_kwh", "prezzo_energia_f3_eur_kwh",  # prezzi per fascia oraria in sede
     "consumo_carburante_l100km", "km_anno",
     "adeguamento_rete_eur", "risparmio_manutenzione_eur_anno",
@@ -54,6 +54,7 @@ OPTIONAL_FIELDS = [
     "conversioni_per_anno", "scadenze_nlt_mesi",  # calendario delle conversioni (rampa del risparmio)
     "quota_ricarica_pubblica_pct", "costo_wallbox_casa_eur", "quota_sede_con_wallbox_pct",
     "consumo_kwh_km_bev", "consumo_kwh_km_phev",  # consumi in elettrico, se noti
+    "autonomia_elettrica_km_phev", "consumo_carburante_phev_l100km",  # PHEV: km in elettrico al giorno e consumo a benzina, se noti
     "adeguamento_rete_nel_payback",               # False = rete solo come voce separata
     "punti_ac_esistenti", "punti_dc_esistenti",   # punti gia' installati in sede (CAPEX solo sui nuovi)
     "quota_wallbox_non_usata_pct",                # stress test: % di chi ha la wallbox che carica in sede
@@ -69,12 +70,28 @@ OPTIONAL_FIELDS = [
 
 # Ipotesi standard della metodologia Y35 (report sui casi reali). Si usano solo
 # quando l'utente non conosce il dato, e finiscono sempre nella lista "ipotesi".
+def _prezzo_rif(voce: str, riserva: float) -> float:
+    """Prezzo carburante di riferimento (MIMIT) dal file dati del confronto costi: un solo
+    posto da aggiornare per tutto il tool."""
+    try:
+        from pathlib import Path
+        f = Path(__file__).parent / "confronto_costi" / "prezzi_riferimento.json"
+        return float(json.loads(f.read_text(encoding="utf-8"))["prezzi"][voce]["valore"])
+    except Exception:
+        return riserva
+
+
 STANDARD_Y35 = {
     "prezzo_energia_aziendale_eur_kwh": 0.32,
     "prezzo_energia_domestica_eur_kwh": 0.26,
     "prezzo_energia_pubblica_eur_kwh": 0.69,
-    "prezzo_carburante_eur_l": 1.85,
-    "consumo_carburante_l100km": 6.0,
+    # carburante dell'auto di oggi (gasolio) e della parte a benzina delle PHEV: prezzi medi
+    # self service MIMIT, IVA inclusa, dal file prezzi_riferimento.json
+    "prezzo_carburante_eur_l": _prezzo_rif("gasolio", 2.124),
+    "prezzo_benzina_eur_l": _prezzo_rif("benzina", 1.865),
+    # Consumo reale medio delle auto diesel nuove (immatricolate 2021), dai dati di bordo
+    # OBFCM: 6,88 l/100 km (WLTP 5,82). Commissione europea, COM(2024) 122, tabella 3.
+    "consumo_carburante_l100km": 6.9,
     "presenza_pct": 90.0,
     "giorni_lavorativi_anno": 220,
     "quota_elettrica_phev_pct": 70.0,
@@ -91,7 +108,11 @@ STANDARD_Y35 = {
 }
 
 # Parametri veicolo calibrati sui casi reali (test_casi_reali.py)
-PHEV_STD = {"batteria_utile_kwh": 12.0, "consumo_kwh_km": 0.17, "potenza_ac_kw": 6.6, "consumo_l100km": 6.0}
+# consumo_l100km: PHEV con batteria scarica (charge-sustaining), 7,4 l/100 km reali su circa 1 milione
+# di PHEV immatricolati 2021-2023 (dati OBFCM dell'EEA; Oeko-Institut, policy brief PHEV 2025).
+# autonomia_elettrica_km: km in elettrico al giorno con una ricarica (standard Y35, Pasquale 2026-12-25);
+# la batteria utile ne deriva (autonomia x consumo). Un valore del cliente prevale.
+PHEV_STD = {"autonomia_elettrica_km": 105.0, "consumo_kwh_km": 0.17, "potenza_ac_kw": 6.6, "consumo_l100km": 7.4}
 BEV_STD = {"batteria_kwh": 70.0, "consumo_kwh_km": 0.18, "potenza_ac_kw": 9.0}
 
 # Catalogo standard di sede. Costi = ipotesi standard Y35: punto AC 2.500 EUR,
@@ -511,7 +532,8 @@ def parametri_economici(profile: dict) -> tuple[dict, list[str]]:
         "prezzo_energia_aziendale_eur_kwh": ("energia in azienda", "€/kWh"),
         "prezzo_energia_domestica_eur_kwh": ("energia a casa", "€/kWh"),
         "prezzo_energia_pubblica_eur_kwh": ("ricarica pubblica", "€/kWh"),
-        "prezzo_carburante_eur_l": ("carburante", "€/l"),
+        "prezzo_carburante_eur_l": ("carburante dell'auto di oggi (gasolio, media MIMIT)", "€/l"),
+        "prezzo_benzina_eur_l": ("benzina delle PHEV quando la batteria e' scarica (media MIMIT)", "€/l"),
         "consumo_carburante_l100km": ("consumo carburante attuale", "l/100 km"),
         "presenza_pct": ("veicoli presenti nel giorno di picco", "%"),
         "quota_ricarica_pubblica_pct": ("energia caricata alla colonnina pubblica", "%"),
@@ -550,8 +572,9 @@ def parametri_economici(profile: dict) -> tuple[dict, list[str]]:
     # Adeguamento rete nel payback principale (prudente, default) o solo come voce separata
     out["rete_nel_business_case"] = profile.get("adeguamento_rete_nel_payback") is not False
     if q_phev is None:
-        ipotesi.append(f"PHEV: {out['quota_elettrica_phev_pct']:g}% dei km in elettrico con ricarica regolare (ipotesi standard Y35)"
-                       " se i km dei PHEV non sono indicati; altrimenti la quota consentita dalla batteria")
+        ipotesi.append("PHEV: km in elettrico = quelli consentiti dalla batteria con una ricarica al giorno "
+                       f"({PHEV_STD['autonomia_elettrica_km']:g} km standard Y35), il resto a carburante "
+                       f"a {PHEV_STD['consumo_l100km']:g} l/100 km (consumo reale a batteria scarica, dati OBFCM)")
     ipotesi.append(f"tolleranza tra un veicolo e il successivo sulla stessa colonnina: {out['tolleranza_tra_veicoli_min']:g} min "
                    + ("(rotazione gestita con notifica del sistema di gestione)" if out["rotazione_gestita"]
                       else "(prudente, cambio auto senza notifiche; 30 min con rotazione gestita)"))
@@ -623,14 +646,16 @@ def payload_sede(sede: dict, economia: dict, catalogo: Optional[list] = None) ->
     )
     gruppi = []
     cons_phev = _num(sede.get("consumo_kwh_km_phev")) or PHEV_STD["consumo_kwh_km"]
+    aut_phev = _num(sede.get("autonomia_elettrica_km_phev")) or PHEV_STD["autonomia_elettrica_km"]
+    l100_phev = _num(sede.get("consumo_carburante_phev_l100km")) or PHEV_STD["consumo_l100km"]
     if n_phev:
         gruppi.append(dict(
             gruppo="PHEV", n_veicoli=n_phev, consumo_kwh_km=cons_phev,
             **({"km_per_giro": km_phev_g} if km_phev_g else {}),
-            batteria_kwh=round(PHEV_STD["batteria_utile_kwh"] / 0.7, 3), contemporanei_max=n_phev,
+            batteria_kwh=round(aut_phev * cons_phev / 0.7, 3), contemporanei_max=n_phev,
             potenza_max_ricarica_ac_kw=PHEV_STD["potenza_ac_kw"],
-            autonomia_elettrica_km=round(PHEV_STD["batteria_utile_kwh"] / cons_phev, 1),
-            consumo_benzina_l100km=PHEV_STD["consumo_l100km"], accetta_ricarica_dc=False,
+            autonomia_elettrica_km=round(aut_phev, 1),
+            consumo_benzina_l100km=l100_phev, accetta_ricarica_dc=False,
             **{k: v for k, v in comuni.items() if not (km_phev_g and k == "km_per_giro")}))
     if n_bev:
         consumo, batteria = _consumo_bev_da_categoria(sede.get("categoria_veicolo") if not n_phev else "")
