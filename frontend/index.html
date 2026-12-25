@@ -1431,13 +1431,15 @@
     <!-- Elenco flotta: modelli reali delle auto -->
     <div style="margin-top:10px;">
       <button type="button" class="ghost-btn" id="flottaApriBtn" onclick="flottaApri()" style="font-size:13px;">
-        📋 Hai l'elenco delle auto? Caricalo
+        📋 Hai l'elenco delle auto o il file Excel Y35? Caricalo
       </button>
       <div id="flottaPanel" style="display:none;margin-top:10px;background:var(--bg-1);border:1px solid var(--border-soft);border-radius:12px;padding:14px;">
         <div style="font-size:13px;color:var(--text-dim);margin-bottom:8px;">
-          Excel o CSV con una colonna <b>Modello</b> (facoltative: Quantità, Alimentazione, Km/anno, Sede, Anno),
-          oppure incolla l'elenco, una riga per modello (es. "3 Tesla Model Y"). Le targhe non servono e non vengono salvate.
-          <a href="#" onclick="flottaScaricaModello();return false;">Scarica il modello</a>
+          Il modo più semplice: <a href="#" onclick="flottaScaricaModello(false);return false;"><b>scarica il file Excel Y35</b></a>,
+          fallo compilare al cliente (sedi, auto, prezzi) e caricalo qui: l'analisi parte da sola.
+          <a href="#" onclick="flottaScaricaModello(true);return false;">Vedi un esempio compilato</a>.<br>
+          Va bene anche un tuo Excel o CSV con una colonna <b>Modello</b>, oppure l'elenco incollato, una riga per modello (es. "3 Tesla Model Y").
+          Le targhe non servono e non vengono salvate.
         </div>
         <input type="file" id="flottaFile" accept=".xlsx,.csv,.txt,text/csv,text/plain,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" style="margin-bottom:8px;width:100%;">
         <textarea id="flottaTesto" rows="4" placeholder="oppure incolla qui: 5 VW Golf eHybrid&#10;3 BMW 330e&#10;2 Tesla Model Y" style="width:100%;border-radius:10px;padding:10px;font-size:14px;"></textarea>
@@ -6356,12 +6358,15 @@ function flottaApri() {
   p.style.display = p.style.display === 'none' ? 'block' : 'none';
 }
 
-function flottaScaricaModello() {
-  const csv = 'Modello;Quantità;Alimentazione;Km/anno;Sede\nVolkswagen Golf eHybrid;5;PHEV;25000;Milano\nBMW 330e;3;PHEV;30000;Milano\nTesla Model Y;2;BEV;20000;Bologna\n';
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(new Blob(['\ufeff' + csv], {type: 'text/csv;charset=utf-8'}));
-  a.download = 'elenco-flotta-Y35.csv';
-  a.click();
+async function flottaScaricaModello(esempio) {
+  try {
+    const r = await apiFetch('/api/v1/flotta/modello-excel' + (esempio ? '?esempio=true' : ''), {method: 'GET'});
+    if (!r.ok) throw new Error('download non riuscito');
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(await r.blob());
+    a.download = esempio ? 'Y35-esempio-compilato.xlsx' : 'Y35-dati-flotta.xlsx';
+    document.body.appendChild(a); a.click(); a.remove();
+  } catch (e) { chatAppendMsg('Non sono riuscito a scaricare il file: ' + e.message, 'assistant'); }
 }
 
 function _flottaBase64(file) {
@@ -6393,6 +6398,24 @@ async function flottaCarica() {
     document.getElementById('flottaPanel').style.display = 'none';
     document.getElementById('flottaApriBtn').textContent = '📋 Elenco caricato: ' + d.auto_totali + ' auto (cambia)';
     _flottaMostra(d);
+    if (d.profilo) {
+      // File Excel Y35: sedi, auto e prezzi bastano per l'analisi, senza domande in chat
+      chatProfile = { ...chatProfile, ...d.profilo };
+      const sedi = (d.profilo.sedi || []).map(s => s.nome).join(', ');
+      let txt = `Ho letto il file Excel: ${d.profilo.n_phev} plug-in e ${d.profilo.n_bev} elettriche, sedi ${sedi}.`;
+      if ((d.avvisi || []).length) txt += '\n\nDa sapere:\n' + d.avvisi.map(x => '• ' + x).join('\n');
+      if (d.pronto) {
+        txt += '\n\nHo tutto quello che serve: puoi avviare l\'analisi. Quello che manca nel file usa i valori standard Y35, elencati tra le ipotesi.';
+        chatAppendMsg(txt, 'assistant');
+        chatReady = true;
+        chatShowAnalyzeBtn();
+      } else {
+        txt += '\n\nMancano ancora:\n' + d.mancanti.map(x => '• ' + x).join('\n') + '\n\nCompleta il file e ricaricalo, oppure scrivimeli qui.';
+        chatAppendMsg(txt, 'assistant');
+      }
+      btn.disabled = false; btn.textContent = 'Usa i modelli reali';
+      return;
+    }
     // La chat riceve il conteggio per sede, cosi' le domande successive partono da qui
     const t = d.totale;
     const sedi = d.sedi.filter(s => s.nome);

@@ -143,3 +143,47 @@ def test_endpoint():
         assert c.get("/api/v1/flotta/catalogo").json()["modelli"]
     finally:
         app.dependency_overrides.clear()
+
+
+def test_modello_excel_y35():
+    from josa_core.modelli_auto.modello_excel import e_modello_y35, genera_modello, leggi_modello
+    vuoto = genera_modello()
+    assert e_modello_y35(vuoto)
+    with pytest.raises(ValueError):
+        leggi_modello(vuoto)          # senza sedi non si parte
+    r = leggi_modello(genera_modello(esempio=True))
+    assert r["pronto"] and not r["mancanti"]
+    p = r["profilo"]
+    assert [s["nome"] for s in p["sedi"]] == ["Milano", "Bologna"]
+    assert p["sedi"][0]["finestra_inizio"] == "08:30" and p["sedi"][0]["n_phev_esistenti"] == 2
+    assert p["wallbox_a_carico_azienda"] is False and p["n_bev"] + p["n_phev"] == 26
+
+
+def test_modello_excel_campi_mancanti():
+    from openpyxl import load_workbook
+    from josa_core.modelli_auto.modello_excel import genera_modello, leggi_modello
+    wb = load_workbook(io.BytesIO(genera_modello(esempio=True)))
+    wb["Sedi"]["B3"] = None          # Bologna senza potenza
+    wb["Auto"]["D2"] = None          # una riga senza sede (le sedi sono due)
+    buf = io.BytesIO()
+    wb.save(buf)
+    r = leggi_modello(buf.getvalue())
+    assert not r["pronto"] and len(r["mancanti"]) == 2
+
+
+def test_endpoint_modello_excel():
+    import base64
+    from fastapi.testclient import TestClient
+    from app import auth
+    from app.main import app
+    from josa_core.modelli_auto.modello_excel import genera_modello
+    app.dependency_overrides[auth.richiede_accesso_valido] = lambda: None
+    try:
+        c = TestClient(app)
+        r = c.get("/api/v1/flotta/modello-excel?esempio=true")
+        assert r.status_code == 200 and r.content[:2] == b"PK"
+        d = c.post("/api/v1/flotta/elenco", json={"file": base64.b64encode(genera_modello(True)).decode(),
+                                                  "nome_file": "Y35.xlsx"}).json()
+        assert d["pronto"] and len(d["profilo"]["sedi"]) == 2
+    finally:
+        app.dependency_overrides.clear()

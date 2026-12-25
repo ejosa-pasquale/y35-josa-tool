@@ -1167,6 +1167,12 @@ def flotta_elenco(req: dict, _=Depends(auth.richiede_accesso_valido)):
                 raise ValueError("File non leggibile.")
             if len(dati) > MAX_ELENCO_FLOTTA_BYTES:
                 raise HTTPException(status_code=413, detail="File troppo grande (massimo 2 MB).")
+            from josa_core.modelli_auto.modello_excel import e_modello_y35, leggi_modello
+            if e_modello_y35(dati):
+                # File Excel Y35 compilato dal cliente: sedi, auto e prezzi -> profilo per l'analisi
+                st = leggi_modello(dati)
+                return {**st["flotta"], "righe_input": st["profilo"]["flotta_modelli"], "profilo": st["profilo"],
+                        "avvisi": st["avvisi"], "mancanti": st["mancanti"], "pronto": st["pronto"]}
             righe = leggi_elenco(dati, str(req.get("nome_file") or ""))
         elif isinstance(req.get("testo"), str) and req["testo"].strip():
             if len(req["testo"]) > MAX_ELENCO_FLOTTA_BYTES:
@@ -1188,6 +1194,17 @@ def flotta_elenco(req: dict, _=Depends(auth.richiede_accesso_valido)):
         raise HTTPException(status_code=422, detail=str(e))
     except Exception as e:
         raise _errore_interno("elenco flotta", e, status=422)
+
+
+@app.get("/api/v1/flotta/modello-excel", tags=["chat"])
+def flotta_modello_excel(esempio: bool = False):
+    """File Excel Y35 da far compilare al cliente (sedi, auto, prezzi); esempio=true con dati inventati."""
+    from fastapi.responses import Response
+    from josa_core.modelli_auto.modello_excel import genera_modello
+    nome = "Y35-esempio-compilato.xlsx" if esempio else "Y35-dati-flotta.xlsx"
+    return Response(content=genera_modello(esempio),
+                    media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    headers={"Content-Disposition": f'attachment; filename="{nome}"'})
 
 
 @app.get("/api/v1/flotta/catalogo", tags=["chat"])
