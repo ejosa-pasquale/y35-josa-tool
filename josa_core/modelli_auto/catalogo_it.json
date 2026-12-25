@@ -73,6 +73,13 @@
    "url": "https://www.auto.it/news/anteprime/primo-test/2026/07/14-8970510/jeep_compass_phev_e_4xe_primo_test_di_nuova_plug-in_e_integrale_100_elettrica",
    "consultato": "2026-12-25",
    "nota": "WLTP fino a 94 km, batteria 17,9 kWh."
+  },
+  "evdb_pagine": {
+   "nome": "EV Database (ev-database.org), schede dei singoli modelli",
+   "url": "https://ev-database.org/imp/car/3496/Volkswagen-ID4-Pro",
+   "url2": "https://ev-database.org/imp/car/1147/Mercedes-Benz-EQA-250",
+   "consultato": "2026-12-25",
+   "nota": "Schede in miglia (UK) convertite in km (1 mi = 1,609 km): ID.4 Pro MY27 285 mi reali, 277 Wh/mi, WLTP 354 mi; EQA 250 (2021-2022) 220 mi reali, 302 Wh/mi, WLTP 267 mi."
   }
  },
  "modelli": [
@@ -2172,6 +2179,268 @@
     "compass e-hybrid plug-in"
    ],
    "nota_anni": "Anni della generazione indicativi (Y35): servono solo a scegliere tra due generazioni dello stesso modello quando l'elenco riporta l'anno."
+  },
+  {
+   "id": "volkswagen-id-4-pro",
+   "marca": "Volkswagen",
+   "modello": "ID.4",
+   "versione": "Pro 79 kWh",
+   "alimentazione": "BEV",
+   "autonomia_wltp_km": 570,
+   "autonomia_reale_km": 459,
+   "consumo_reale_kwh_100km": 17.2,
+   "batteria_utile_kwh": 78.9,
+   "fonte_reale": "evdb_pagine",
+   "fonte_wltp": "evdb_pagine",
+   "alias": [
+    "id4",
+    "id 4 pro"
+   ]
+  },
+  {
+   "id": "mercedes-benz-eqa-250",
+   "marca": "Mercedes-Benz",
+   "modello": "EQA",
+   "versione": "250 (2021-2022)",
+   "alimentazione": "BEV",
+   "autonomia_wltp_km": 430,
+   "autonomia_reale_km": 354,
+   "consumo_reale_kwh_100km": 18.8,
+   "batteria_utile_kwh": 66.6,
+   "fonte_reale": "evdb_pagine",
+   "fonte_wltp": "evdb_pagine",
+   "alias": [
+    "eqa 250",
+    "eqa250"
+   ]
+  },
+  {
+   "id": "mercedes-benz-gla-250-plus",
+   "marca": "Mercedes-Benz",
+   "modello": "GLA",
+   "versione": "250+ elettrica",
+   "alimentazione": "BEV",
+   "autonomia_wltp_km": null,
+   "autonomia_reale_km": 500,
+   "consumo_reale_kwh_100km": 17.0,
+   "batteria_utile_kwh": 85.0,
+   "fonte_reale": "evdb",
+   "fonte_wltp": null,
+   "alias": [
+    "gla 250",
+    "gla elettrica"
+   ]
+  },
+  {
+   "id": "bmw-ix3-40",
+   "marca": "BMW",
+   "modello": "iX3",
+   "versione": "40",
+   "alimentazione": "BEV",
+   "autonomia_wltp_km": null,
+   "autonomia_reale_km": 510,
+   "consumo_reale_kwh_100km": 16.2,
+   "batteria_utile_kwh": 82.6,
+   "fonte_reale": "evdb",
+   "fonte_wltp": null,
+   "alias": [
+    "ix3 40"
+   ]
+  },
+  {
+   "id": "citroen-e-berlingo-m-50-kwh",
+   "marca": "Citroen",
+   "modello": "e-Berlingo",
+   "versione": "M 50 kWh",
+   "alimentazione": "BEV",
+   "autonomia_wltp_km": null,
+   "autonomia_reale_km": 230,
+   "consumo_reale_kwh_100km": 21.7,
+   "batteria_utile_kwh": 49.9,
+   "fonte_reale": "evdb",
+   "fonte_wltp": null,
+   "alias": [
+    "berlingo elettrico",
+    "e berlingo"
+   ],
+   "nota": "Dato della versione passeggeri; il furgone ha la stessa meccanica"
+  },
+  {
+   "id": "opel-combo-electric-50-kwh",
+   "marca": "Opel",
+   "modello": "Combo Electric",
+   "versione": "50 kWh",
+   "alimentazione": "BEV",
+   "autonomia_wltp_km": null,
+   "autonomia_reale_km": 230,
+   "consumo_reale_kwh_100km": 21.7,
+   "batteria_utile_kwh": 49.9,
+   "fonte_reale": "evdb",
+   "fonte_wltp": null,
+   "alias": [
+    "combo e",
+    "combo elettrico",
+    "combo-e"
+   ],
+   "nota": "Dato della versione passeggeri; il furgone ha la stessa meccanica"
+  },
+  {
+   "id": "peugeot-e-rifter-50-kwh",
+   "marca": "Peugeot",
+   "modello": "e-Rifter",
+   "versione": "M 50 kWh",
+   "alimentazione": "BEV",
+   "autonomia_wltp_km": null,
+   "autonomia_reale_km": 230,
+   "consumo_reale_kwh_100km": 21.7,
+   "batteria_utile_kwh": 49.9,
+   "fonte_reale": "evdb",
+   "fonte_wltp": null,
+   "alias": [
+    "rifter elettrico"
+   ],
+   "nota": "Dato della versione passeggeri; e-Partner ha la stessa meccanica"
+  },
+  {
+   "id": "toyota-proace-city-50-kwh",
+   "marca": "Toyota",
+   "modello": "Proace City Electric",
+   "versione": "L1 50 kWh",
+   "alimentazione": "BEV",
+   "autonomia_wltp_km": null,
+   "autonomia_reale_km": 230,
+   "consumo_reale_kwh_100km": 21.7,
+   "batteria_utile_kwh": 49.9,
+   "fonte_reale": "evdb",
+   "fonte_wltp": null,
+   "alias": [
+    "proace city elettrico",
+    "proace city ev"
+   ],
+   "nota": "Dato della versione Verso passeggeri"
+  },
+  {
+   "id": "fiat-e-doblo-50-kwh",
+   "marca": "Fiat",
+   "modello": "E-Doblo",
+   "versione": "50 kWh",
+   "alimentazione": "BEV",
+   "autonomia_wltp_km": null,
+   "autonomia_reale_km": 230,
+   "consumo_reale_kwh_100km": 21.7,
+   "batteria_utile_kwh": 49.9,
+   "fonte_reale": "evdb",
+   "fonte_wltp": null,
+   "alias": [
+    "doblo elettrico",
+    "e doblo"
+   ],
+   "nota": "Dato di Citroen e-Berlingo M 50 kWh, stessa piattaforma e batteria (stima Y35)"
+  },
+  {
+   "id": "renault-kangoo-e-tech-electric",
+   "marca": "Renault",
+   "modello": "Kangoo E-Tech",
+   "versione": "Electric",
+   "alimentazione": "BEV",
+   "autonomia_wltp_km": null,
+   "autonomia_reale_km": 225,
+   "consumo_reale_kwh_100km": 20.0,
+   "batteria_utile_kwh": 45.0,
+   "fonte_reale": "evdb",
+   "fonte_wltp": null,
+   "alias": [
+    "kangoo elettrico",
+    "kangoo e tech",
+    "kangoo ze"
+   ]
+  },
+  {
+   "id": "nissan-townstar-ev",
+   "marca": "Nissan",
+   "modello": "Townstar EV",
+   "versione": "",
+   "alimentazione": "BEV",
+   "autonomia_wltp_km": null,
+   "autonomia_reale_km": 225,
+   "consumo_reale_kwh_100km": 20.0,
+   "batteria_utile_kwh": 45.0,
+   "fonte_reale": "evdb",
+   "fonte_wltp": null,
+   "alias": [
+    "townstar elettrico"
+   ]
+  },
+  {
+   "id": "volkswagen-id-buzz-nwb-pro",
+   "marca": "Volkswagen",
+   "modello": "ID. Buzz",
+   "versione": "NWB Pro",
+   "alimentazione": "BEV",
+   "autonomia_wltp_km": null,
+   "autonomia_reale_km": 365,
+   "consumo_reale_kwh_100km": 21.6,
+   "batteria_utile_kwh": 78.8,
+   "fonte_reale": "evdb",
+   "fonte_wltp": null,
+   "alias": [
+    "id buzz",
+    "idbuzz",
+    "id buzz cargo"
+   ]
+  },
+  {
+   "id": "ford-e-transit-custom-l1-71-kwh",
+   "marca": "Ford",
+   "modello": "E-Transit Custom",
+   "versione": "L1 71 kWh",
+   "alimentazione": "BEV",
+   "autonomia_wltp_km": null,
+   "autonomia_reale_km": 270,
+   "consumo_reale_kwh_100km": 26.3,
+   "batteria_utile_kwh": 71.0,
+   "fonte_reale": "evdb",
+   "fonte_wltp": null,
+   "alias": [
+    "e transit custom",
+    "transit custom elettrico"
+   ],
+   "nota": "Dato della versione Kombi"
+  },
+  {
+   "id": "ford-e-tourneo-courier",
+   "marca": "Ford",
+   "modello": "E-Tourneo Courier",
+   "versione": "",
+   "alimentazione": "BEV",
+   "autonomia_wltp_km": null,
+   "autonomia_reale_km": 215,
+   "consumo_reale_kwh_100km": 21.8,
+   "batteria_utile_kwh": 46.9,
+   "fonte_reale": "evdb",
+   "fonte_wltp": null,
+   "alias": [
+    "e transit courier",
+    "tourneo courier elettrico",
+    "transit courier elettrico"
+   ]
+  },
+  {
+   "id": "peugeot-e-partner-50-kwh",
+   "marca": "Peugeot",
+   "modello": "e-Partner",
+   "versione": "50 kWh",
+   "alimentazione": "BEV",
+   "autonomia_wltp_km": null,
+   "autonomia_reale_km": 230,
+   "consumo_reale_kwh_100km": 21.7,
+   "batteria_utile_kwh": 49.9,
+   "fonte_reale": "evdb",
+   "fonte_wltp": null,
+   "alias": [
+    "partner elettrico"
+   ],
+   "nota": "Dato di Peugeot e-Rifter M 50 kWh, stessa meccanica (versione passeggeri)"
   }
  ],
  "perdite_ricarica_ac": {
