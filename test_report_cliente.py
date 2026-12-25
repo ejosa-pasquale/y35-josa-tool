@@ -9,6 +9,7 @@ Uso: python3 test_report_cliente.py
 """
 import io
 import os
+import re
 
 os.environ.setdefault("ACCESS_TOKEN_SECRET", "test-report-cliente")
 os.environ["ACCESS_PASSWORD_INTERNA"] = "team-y35"
@@ -64,6 +65,26 @@ assert len(cav["righe"]) == 4 and all(r[-1].startswith("DN ") for r in cav["righ
 # la sensibilita' del caso base coincide con il business case dell'analisi
 sens = next(b for b in doc.blocchi if b["t"] == "tab" and "variare di risparmio" in b["didascalia"])
 assert sens["righe"][0][4] == eur(g["business_case"]["van_eur"]), (sens["righe"][0], g["business_case"]["van_eur"])
+# --- 1b. verdetto, punto di pareggio, CO2 con la metodologia carbon, testi coerenti ---
+from app.report_cliente import _variante_bc, co2_metodologia, pareggio
+bc = g["business_case"]
+ver = next(b for b in doc.blocchi if b["t"] == "tab" and "Il verdetto" in b["didascalia"])
+assert [r[0] for r in ver["righe"]][0] == "Conviene?" and len(ver["righe"]) >= 3, ver["righe"]
+assert eur(bc["van_eur"]) in ver["righe"][0][1]
+tasso = analisi["metodo"].get("tasso_sconto_pct", 10) / 100
+par = pareggio(bc, g["capex_eur"], g["adeguamento_rete_eur"] or 0, g["risparmio_a_regime_eur"], tasso)
+for k, kw in (("k_capex", "k_capex"), ("k_risp", "k_risp")):
+    v0 = _variante_bc(bc, g["capex_eur"], g["adeguamento_rete_eur"] or 0, g["risparmio_a_regime_eur"], tasso, **{kw: par[k]})["van_eur"]
+    assert abs(v0) <= 2, (k, par[k], v0)   # al punto di pareggio il VAN a 5 anni e' zero
+assert any(b["t"] == "tab" and "VAN a 5 anni è pari a zero" in b["didascalia"] for b in doc.blocchi)
+co2 = co2_metodologia(analisi["sedi"], {"consumo_carburante_l100km": 6.0, "quota_ricarica_pubblica_pct": 10}, "gasolio")
+assert 0 < co2["netta_t"] < co2["lorda_t"] < co2["baseline_t"] and co2["sconto_pct"] > 0, co2
+esg = next(b for b in doc.blocchi if b["t"] == "tab" and "Emissioni annue a regime" in b["didascalia"])
+assert esg["righe"][-1][-1] == f"{co2['netta_t']:.1f}".replace(".", ","), esg["righe"][-1]
+assert "di hardware" not in testo and "0 punti AC in più" not in testo and "Premio max" not in testo
+assert not re.search(r"\d\.\d{1,2} €/kWh", testo), "decimali all'italiana nelle ipotesi"
+print(f"[verdetto] {ver['righe'][0][1][:60]}... | pareggio CAPEX x{par['k_capex']:.2f}, risparmio x{par['k_risp']:.2f} | "
+      f"CO2 netta {co2['netta_t']} t (sconto {co2['sconto_pct']}%)")
 print(f"[contenuto] {len(titoli)} capitoli, {len(doc.blocchi)} blocchi, CAPEX {eur(g['capex_eur'])}, "
       f"{g['punti_ac']} AC: numeri dell'analisi")
 

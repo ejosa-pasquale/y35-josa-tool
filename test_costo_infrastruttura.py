@@ -33,7 +33,8 @@ assert "x (FG16R16" in dimensiona_dorsale(400, 50)["cavo"], "oltre 240 mm² cavi
 print(f"[muno] Palazzolo {pal['totale_eur']:,.0f} € (report 49.415), tre sedi {tot:,.0f} € (report 92.120)")
 
 # --- 2. Chat: linea nel CAPEX, dimensionamento invariato ---
-caso_a = dict(n_veicoli=44, n_phev=41, n_bev=3, km_giornalieri=108, profilo="Office", finestra_inizio="08:00",
+# PHEV dei casi reali: le auto del cliente (12 kWh utili, circa 70 km), non lo standard Y35 di 105 km
+caso_a = dict(autonomia_elettrica_km_phev=70.6, n_veicoli=44, n_phev=41, n_bev=3, km_giornalieri=108, profilo="Office", finestra_inizio="08:00",
               finestra_fine="18:00", pct_casa=0, p_rete_kw=100, prezzo_energia_aziendale_eur_kwh=0.32,
               prezzo_energia_pubblica_eur_kwh=0.66, prezzo_carburante_eur_l=1.80, presenza_pct=90)
 s = run_chat_analysis(caso_a)["sedi"][0]

@@ -367,6 +367,13 @@ def confronto_costi_prezzi():
     return confronto_costi.prezzi_riferimento()
 
 
+@app.get("/api/v1/ipotesi", tags=["meta"])
+def ipotesi_y35():
+    """Tabella unica delle ipotesi standard Y35 (consumi, prezzi, km, giorni, costi) con fonte e data."""
+    from josa_core import ipotesi
+    return {"voci": ipotesi.tabella()}
+
+
 @app.post("/api/v1/confronto-costi/calcola", tags=["confronto-costi"])
 def confronto_costi_calcola(req: schemas.ConfrontoCostiRequest, _=Depends(auth.richiede_accesso_valido)):
     """Costo energetico per 100 km diesel ed elettrico, prezzo di pareggio, risparmio per veicolo e
@@ -807,7 +814,9 @@ def business_report(req: dict, _=Depends(auth.richiede_accesso_valido)):
         # Simula configurazione selezionata (base + stress)
         # Fuel e ipotesi carbon coerenti con il report: la riduzione CO2 (KPI 'co2')
         # usa lo stesso consumo diesel di baseline del TCO del report.
-        fuel_br = schemas.FuelCostsIn(diesel_km_l=float(tco_params.get("km_l", 11.0)))
+        _fd = schemas.FuelCostsIn()   # default dalla tabella ipotesi (consumo reale OBFCM, prezzo MIMIT)
+        fuel_br = schemas.FuelCostsIn(diesel_km_l=float(tco_params.get("km_l") or _fd.diesel_km_l),
+                                      diesel_eur_l=float(tco_params.get("e_l") or _fd.diesel_eur_l))
         carbon_br = schemas.CarbonAssumptionsIn(**(req.get("carbon") or {}))
         sim_req = schemas.SimulateRequest(
             gruppi=gruppi, catalogo_hardware=catalogo,
@@ -815,14 +824,14 @@ def business_report(req: dict, _=Depends(auth.richiede_accesso_valido)):
             fuel=fuel_br, carbon=carbon_br)
         res_base = eng.run_simulate(sim_req)
 
-        # Stress: aumenta i giri del 20% se supportato
+        # Stress: consumi +20% e arrivi 15 minuti in ritardo. Prima i parametri finivano
+        # nella policy (campi inesistenti, ignorati) e lo stress era uguale alla base.
         try:
-            policy_stress = schemas.EnginePolicy(**{**req.get("policy", {}),
-                "extra_trips_pct": 20, "delay_minutes": 15})
             res_stress = eng.run_simulate(schemas.SimulateRequest(
                 gruppi=gruppi, catalogo_hardware=catalogo,
-                configurazione=schemas.HardwareConfig(quantita=config), policy=policy_stress,
-                fuel=fuel_br, carbon=carbon_br))
+                configurazione=schemas.HardwareConfig(quantita=config), policy=policy,
+                fuel=fuel_br, carbon=carbon_br,
+                stress_test=True, stress_extra_consumo_pct=20.0, stress_ritardo_min=15.0))
         except Exception:
             res_stress = res_base
 
@@ -870,8 +879,8 @@ def business_report(req: dict, _=Depends(auth.richiede_accesso_valido)):
             p_shaving=float(policy.p_shaving_kw),
             c_pri_medio=float(tco_params.get("c_pri_medio", 0.25)),
             c_pub=float(tco_params.get("c_pub", 0.65)),
-            km_l=float(tco_params.get("km_l", 11.0)),
-            e_l=float(tco_params.get("e_l", 1.85)),
+            km_l=fuel_br.diesel_km_l,
+            e_l=fuel_br.diesel_eur_l,
             c_mnt_die=float(tco_params.get("c_mnt_die", 0.08)),
             c_mnt_ev=float(tco_params.get("c_mnt_ev", 0.03)),
             c_acq_die=float(tco_params.get("c_acq_die", 25000.0)),
@@ -1136,6 +1145,73 @@ async def chat_message(req: dict, _=Depends(auth.richiede_accesso_valido), __=De
         raise
     except Exception as e:
         raise _errore_interno("chat", e)
+
+
+MAX_ELENCO_FLOTTA_BYTES = 2_000_000
+
+
+@app.post("/api/v1/flotta/elenco", tags=["chat"])
+def flotta_elenco(req: dict, _=Depends(auth.richiede_accesso_valido)):
+    """Elenco flotta del cliente (Excel .xlsx, CSV o testo incollato) -> modello reale di ogni auto.
+
+    Campi: 'file' (base64) con 'nome_file', oppure 'testo'; facoltativi 'km_giorno' e 'scenario'
+    (prudente/base/ottimo). Restituisce le righe abbinate al catalogo, le medie per sede e
+    'righe_input' da rimandare in profile.flotta_modelli per l'analisi. Nulla viene salvato."""
+    import base64, binascii
+    from josa_core.modelli_auto import leggi_elenco, valuta_flotta
+    try:
+        if req.get("file"):
+            try:
+                dati = base64.b64decode(str(req["file"]).split(",")[-1], validate=False)
+            except (binascii.Error, ValueError):
+                raise ValueError("File non leggibile.")
+            if len(dati) > MAX_ELENCO_FLOTTA_BYTES:
+                raise HTTPException(status_code=413, detail="File troppo grande (massimo 2 MB).")
+            from josa_core.modelli_auto.modello_excel import e_modello_y35, leggi_modello
+            if e_modello_y35(dati):
+                # File Excel Y35 compilato dal cliente: sedi, auto e prezzi -> profilo per l'analisi
+                st = leggi_modello(dati)
+                return {**st["flotta"], "righe_input": st["profilo"]["flotta_modelli"], "profilo": st["profilo"],
+                        "avvisi": st["avvisi"], "mancanti": st["mancanti"], "pronto": st["pronto"]}
+            righe = leggi_elenco(dati, str(req.get("nome_file") or ""))
+        elif isinstance(req.get("testo"), str) and req["testo"].strip():
+            if len(req["testo"]) > MAX_ELENCO_FLOTTA_BYTES:
+                raise HTTPException(status_code=413, detail="Elenco troppo lungo.")
+            righe = leggi_elenco(req["testo"])
+        else:
+            raise ValueError("Carica un file Excel o CSV, oppure incolla l'elenco delle auto.")
+        if not righe:
+            raise ValueError("Nell'elenco non trovo nessuna auto.")
+        if len(righe) > 5000:
+            raise ValueError("Elenco troppo lungo: massimo 5.000 righe.")
+        km = req.get("km_giorno")
+        val = valuta_flotta(righe, float(km) if isinstance(km, (int, float)) and km > 0 else None,
+                            scenario=str(req.get("scenario") or "base"))
+        return {**val, "righe_input": righe}
+    except HTTPException:
+        raise
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e))
+    except Exception as e:
+        raise _errore_interno("elenco flotta", e, status=422)
+
+
+@app.get("/api/v1/flotta/modello-excel", tags=["chat"])
+def flotta_modello_excel(esempio: bool = False):
+    """File Excel Y35 da far compilare al cliente (sedi, auto, prezzi); esempio=true con dati inventati."""
+    from fastapi.responses import Response
+    from josa_core.modelli_auto.modello_excel import genera_modello
+    nome = "Y35-esempio-compilato.xlsx" if esempio else "Y35-dati-flotta.xlsx"
+    return Response(content=genera_modello(esempio),
+                    media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    headers={"Content-Disposition": f'attachment; filename="{nome}"'})
+
+
+@app.get("/api/v1/flotta/catalogo", tags=["chat"])
+def flotta_catalogo():
+    """Catalogo dei modelli Y35 con fonti (autonomia WLTP e autonomia reale separate)."""
+    from josa_core.modelli_auto import catalogo
+    return catalogo()
 
 
 @app.post("/api/v1/chat/analyze", tags=["chat"])

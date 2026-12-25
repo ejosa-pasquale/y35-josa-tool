@@ -9,6 +9,7 @@ Test della flessibilita' energetica (prezzi per fascia oraria F1/F2/F3).
 
 Uso: python3 test_fasce_orarie.py
 """
+from josa_core.simulation import GIORNI_ANNO
 from datetime import time
 
 from app import schemas, engine
@@ -81,7 +82,7 @@ assert fl3["attiva"] and 0.15 <= k["prezzo_sede_eur_kwh"] <= 0.30
 atteso = sum(fl3["kwh_giorno_per_fascia"][f] * fl3["prezzi_eur_kwh"][f] for f in fo.FASCE) / max(1e-9, sum(fl3["kwh_giorno_per_fascia"].values()))
 assert abs(k["prezzo_sede_eur_kwh"] - atteso) < 0.002, (k["prezzo_sede_eur_kwh"], atteso)
 # il risparmio annuo cambia esattamente della differenza di costo dell'energia in sede
-d_costo = k["e_int"] * (k["prezzo_sede_eur_kwh"] - 0.25) * 365
+d_costo = k["e_int"] * (k["prezzo_sede_eur_kwh"] - 0.25) * GIORNI_ANNO  # giorni lavorativi (tabella ipotesi)
 assert abs((base["kpi"]["risp"] - k["risp"]) - d_costo) < 1.0
 assert fl3["risparmio_potenziale_spostamento_eur_anno"] >= 0
 print(f"[fasce] F1 0.30 / F2 0.25 / F3 0.15: prezzo medio sede {k['prezzo_sede_eur_kwh']:.3f}, "

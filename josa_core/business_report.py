@@ -4,6 +4,7 @@ Calcola tutti i KPI operativi, finanziari e ESG per la configurazione selezionat
 e le alternative, restituendo i dati pronti per il frontend.
 """
 from __future__ import annotations
+from josa_core.ipotesi import giorni_anno as _giorni_anno
 from dataclasses import dataclass, field, asdict
 from typing import Optional
 import math
@@ -73,26 +74,28 @@ def compute_business_report(
     rb_e_ext_stress = float(s.get("e_ext", rb_e_ext))
 
     # --- KPI finanziari (replica esatta Streamlit) ---
-    rb_tot_km_annui = float(fleet_km_day_total) * 365.0
+    rb_tot_km_annui = float(fleet_km_day_total) * _giorni_anno()
     rb_tot_kwh_annui = rb_tot_km_annui * float(fleet_cons_avg)
 
     # Energia
-    rb_energy_mix_y = (rb_e_int * c_pri_medio + rb_e_ext * c_pub) * 365.0
+    rb_energy_mix_y = (rb_e_int * c_pri_medio + rb_e_ext * c_pub) * _giorni_anno()
     rb_diesel_fuel_y = (rb_tot_km_annui / km_l) * e_l
     rb_veh_mnt_diesel_y = c_mnt_die * fleet_nv * rb_tot_km_annui / fleet_nv if fleet_nv > 0 else 0
     rb_veh_mnt_diesel_y = (rb_tot_km_annui / fleet_nv * c_mnt_die * fleet_nv) if fleet_nv > 0 else 0
     rb_veh_mnt_ev_y = (rb_tot_km_annui / fleet_nv * c_mnt_ev * fleet_nv) if fleet_nv > 0 else 0
     rb_infra_om_y = float(k.get("mnt", 0.0))
     
-    # Costo wallbox domestiche: se pct_casa > 0, aggiunge €1.300/wallbox al CAPEX
+    # Costo wallbox domestiche: se pct_casa > 0, aggiunge al CAPEX il costo per wallbox della tabella ipotesi
     # La wallbox 7.4kW è hardware del dipendente ma Y35 la installa e fattura
     pct_casa_num = float(k.get("e_home_private", 0)) / max(float(k.get("e_need", 1)), 1)
     n_wallbox_casa = round(fleet_nv * pct_casa_num)
-    costo_wallbox_casa = n_wallbox_casa * 1300.0  # €1.300/wallbox 7.4kW
+    from josa_core import ipotesi
+    costo_wallbox_casa = n_wallbox_casa * float(ipotesi.valore("costo_wallbox_casa_eur", 1500.0))
     rb_staff_ext_y = float(k.get("staff_ext", 0.0))
 
     rb_ops_diesel_y = rb_diesel_fuel_y + rb_veh_mnt_diesel_y
-    rb_ops_ev_y = rb_energy_mix_y + rb_staff_ext_y + rb_infra_om_y + rb_veh_mnt_ev_y
+    # benzina delle PHEV oltre la batteria (dal motore)
+    rb_ops_ev_y = rb_energy_mix_y + float(k.get("costo_carburante_phev_anno", 0.0)) + rb_staff_ext_y + rb_infra_om_y + rb_veh_mnt_ev_y
     rb_ops_saving_y = rb_ops_diesel_y - rb_ops_ev_y
     rb_simple_payback_y = (float(k.get("c_cap", 0.0)) / rb_ops_saving_y) if rb_ops_saving_y > 0 else None
 

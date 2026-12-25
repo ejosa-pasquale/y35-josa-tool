@@ -1428,6 +1428,27 @@
       </button>
     </div>
 
+    <!-- Elenco flotta: modelli reali delle auto -->
+    <div style="margin-top:10px;">
+      <button type="button" class="ghost-btn" id="flottaApriBtn" onclick="flottaApri()" style="font-size:13px;">
+        📋 Hai l'elenco delle auto o il file Excel Y35? Caricalo
+      </button>
+      <div id="flottaPanel" style="display:none;margin-top:10px;background:var(--bg-1);border:1px solid var(--border-soft);border-radius:12px;padding:14px;">
+        <div style="font-size:13px;color:var(--text-dim);margin-bottom:8px;">
+          Il modo più semplice: <a href="#" onclick="flottaScaricaModello(false);return false;"><b>scarica il file Excel Y35</b></a>,
+          fallo compilare al cliente (sedi, auto, prezzi) e caricalo qui: l'analisi parte da sola.
+          <a href="#" onclick="flottaScaricaModello(true);return false;">Vedi un esempio compilato</a>.<br>
+          Va bene anche un tuo Excel o CSV con una colonna <b>Modello</b>, oppure l'elenco incollato, una riga per modello (es. "3 Tesla Model Y").
+          Le targhe non servono e non vengono salvate.
+        </div>
+        <input type="file" id="flottaFile" accept=".xlsx,.csv,.txt,text/csv,text/plain,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" style="margin-bottom:8px;width:100%;">
+        <textarea id="flottaTesto" rows="4" placeholder="oppure incolla qui: 5 VW Golf eHybrid&#10;3 BMW 330e&#10;2 Tesla Model Y" style="width:100%;border-radius:10px;padding:10px;font-size:14px;"></textarea>
+        <button type="button" id="flottaUsaBtn" onclick="flottaCarica()" style="margin-top:8px;width:100%;background:var(--accent-a);color:#fff;border:none;padding:12px;border-radius:10px;font-weight:600;cursor:pointer;">
+          Usa i modelli reali
+        </button>
+      </div>
+    </div>
+
     <!-- Link al wizard manuale -->
     <div style="text-align:center;margin-top:24px;padding-top:16px;border-top:1px solid var(--border-soft);">
       <span style="font-size:12px;color:var(--text-faint);">Preferisci inserire i dati manualmente?</span>
@@ -1654,7 +1675,7 @@
           <input type="number" id="dip_pct_casa" value="0" min="0" max="100"
             oninput="updateWallboxCasaPreview()">
           <div style="font-size:11px;color:var(--text-faint);margin-top:3px;" id="wallboxCasaNote">
-            Le wallbox domestiche (€1.300 cad.) vengono incluse nel budget totale e mostrate nel Gantt.
+            Le wallbox domestiche (€1.500 cad.) vengono incluse nel budget totale e mostrate nel Gantt.
           </div>
         </div>
       </div>
@@ -2319,7 +2340,7 @@
         <div><label>% ricarica in azienda</label><input type="number" id="cq_az" value="70" min="0" max="100" step="5"></div>
         <div><label>Combustibile sostituito</label>
           <select id="cq_comb"><option value="diesel">Gasolio</option><option value="benzina">Benzina</option></select></div>
-        <div><label>Consumo veicolo sostituito (km/L)</label><input type="number" id="cq_kml" value="10" min="1" step="0.5"></div>
+        <div><label>Consumo veicolo sostituito (km/L)</label><input type="number" id="cq_kml" value="14.5" min="1" step="0.5" title="6,9 l/100 km: consumo reale medio delle auto diesel (dati OBFCM, Commissione UE)"></div>
         <div><label>Consumo EV (kWh/100 km)</label><input type="number" id="cq_kwh" value="22" min="5" max="200" step="1"></div>
         <div><label>FV in sito per la ricarica (kWh/anno)</label><input type="number" id="cq_fv" value="0" min="0" step="1000"></div>
         <div><label>Valore economico CO2</label>
@@ -2360,7 +2381,7 @@
         <div class="cb-market" style="display:none;"><label>Quota deposito con GO/PPA (%)</label><input type="number" id="cb_go" value="0" min="0" max="100"></div>
         <div class="cb-market" style="display:none;"><label>Residual mix (kgCO2/kWh)</label><input type="number" id="cb_rm" value="" min="0" step="0.001" placeholder="AIB, anno"></div>
         <div><label>FV in sito per la ricarica (kWh/anno)</label><input type="number" id="cb_fv" value="0" min="0"></div>
-        <div><label>Giorni operativi/anno</label><input type="number" id="cb_giorni" value="365" min="1" max="366"></div>
+        <div><label>Giorni operativi/anno</label><input type="number" id="cb_giorni" value="220" min="1" max="366"></div>
         <div><label>Sconto di incertezza (%)</label><input type="number" id="cb_inc" value="" min="0" max="50" placeholder="calcolato"></div>
         <div><label>Orizzonte (anni)</label><input type="number" id="cb_orizz" value="10" min="1" max="30"></div>
         <div><label>Valore economico CO2</label>
@@ -2854,6 +2875,7 @@ applicaAccessoInterno();
 
 // ---------- Number count-up animation ----------
 function animateNumber(el, target, opts) {
+  if (!el) return;
   opts = opts || {};
   const decimals = opts.decimals ?? 0;
   const suffix = opts.suffix ?? '';
@@ -3407,7 +3429,7 @@ function showError(panelId, err) {
   document.getElementById(panelId).innerHTML =
     `<h3>Qualcosa non ha funzionato</h3><div class="error-box">${String(err).replace(/</g,'&lt;')}</div>`;
 }
-function fmtEur(x) { return '€ ' + Number(x).toLocaleString('it-IT', {maximumFractionDigits: 0}); }
+function fmtEur(x) { return '€ ' + Number(x).toLocaleString('it-IT', {maximumFractionDigits: 0, useGrouping: 'always'}); }  // 'always': anche 9.896, non 9896
 
 // ---------- Full KPI breakdown (tutti i campi del motore, organizzati) ----------
 const KPI_META = {
@@ -4931,8 +4953,9 @@ async function runFullAnalysis() {
       tco_params: {
         c_pri_medio: parseFloat(document.getElementById('t_cpri')?.value || '0.25'),
         c_pub: parseFloat(document.getElementById('t_cpub')?.value || '0.65'),
-        km_l: parseFloat(document.getElementById('t_kml')?.value || '11'),
-        e_l: parseFloat(document.getElementById('t_el')?.value || '1.85'),
+        // vuoti = valori della tabella ipotesi lato server (consumo reale OBFCM, gasolio MIMIT)
+        km_l: parseFloat(document.getElementById('t_kml')?.value || '') || undefined,
+        e_l: parseFloat(document.getElementById('t_el')?.value || '') || undefined,
         c_mnt_die: parseFloat(document.getElementById('t_mntdie')?.value || '0.08'),
         c_mnt_ev: parseFloat(document.getElementById('t_mntev')?.value || '0.03'),
         c_acq_die: parseFloat(document.getElementById('t_acqdie')?.value || '25000'),
@@ -5069,7 +5092,7 @@ function renderResult(ctx) {
     const pct = parseFloat(g.pct_veicoli_con_casa) || 0;
     return a + Math.round((g.n_veicoli||0) * pct / 100);
   }, 0);
-  const costoWallboxCasa = nWallboxCasa * 1300;
+  const costoWallboxCasa = nWallboxCasa * WALLBOX_CASA_COSTO;
   const cfgDescConCasa = nWallboxCasa > 0
     ? cfgDesc + ` + ${nWallboxCasa}× Wallbox 7.4kW casa`
     : cfgDesc;
@@ -5081,7 +5104,7 @@ function renderResult(ctx) {
   if (!_studioChat()) try {
     const kml = parseFloat(((window._reportLastReq || {}).tco_params || {}).km_l);
     localStorage.setItem('y35_misura_studio', JSON.stringify({
-      salvato: new Date().toISOString(), co2_t_anno: co2, km_l: kml > 0 ? kml : 10,
+      salvato: new Date().toISOString(), co2_t_anno: co2, km_l: kml > 0 ? kml : carbonFuel().diesel_km_l,
       gruppi: (groups || []).filter(g => g.n_veicoli > 0).map(g => ({gruppo: g.gruppo || 'Flotta', n_veicoli: g.n_veicoli,
         consumo_kwh_km: g.consumo_kwh_km, km_giorno: Math.round((g.km_per_giro || 0) * (g.giri_per_veicolo_giorno || 0))}))}));
   } catch (e) { /* senza localStorage la misura parte vuota */ }
@@ -5411,7 +5434,17 @@ function renderResult(ctx) {
     renderDimsBadge('dimsBadgeResult', ['tecnico','economico','normativo','energetico','esg']);
   });
 
-  window.__compareData = { risp, co2, trees };
+  // Carburante di oggi, costo elettrico e risparmio: dalla chat valgono quelli dello studio
+  // (consumo, prezzo e giorni lavorativi dichiarati), non i default del motore
+  let cmpDiesel = k.costo_carburante_anno, cmpEv = k.costo_ev_anno, cmpRisp = risp;
+  const _sc = _studioChat(), _scS = _sc && _sc.sedi[window.__sedeSel || 0];
+  if (_scS && _scS.economia) {
+    const ec = _scS.economia;
+    cmpDiesel = ec.carburante_evitato_eur_anno;
+    cmpRisp = ec.risparmio_a_regime_eur;
+    cmpEv = cmpDiesel - ec.risparmio_energia_eur_anno;
+  }
+  window.__compareData = { risp: cmpRisp, diesel: cmpDiesel, ev: cmpEv, co2, trees };
   switchCompare('economico');
   _rrInfrastruttura(top, catalogo, ctxPolicy, capexTotale, costoWallboxCasa);
 }
@@ -5451,15 +5484,14 @@ function switchCompare(which) {
   const body = document.getElementById('compareBody');
   if (which === 'economico') {
     body.innerHTML = `
-      <div class="compare-row"><span class="label">Gestione diesel (oggi)</span><span class="value diesel" id="cmpDiesel">—</span></div>
-      <div class="compare-row"><span class="label">Flotta elettrificata (proposta)</span><span class="value electric" id="cmpElectric">${fmtEur(0)}</span></div>
+      ${d.diesel != null ? `<div class="compare-row"><span class="label">Carburante oggi</span><span class="value diesel" id="cmpFuel">${fmtEur(d.diesel)}/anno</span></div>` : ''}
+      ${d.ev != null ? `<div class="compare-row"><span class="label">Energia elettrica (proposta)</span><span class="value" id="cmpEv">${fmtEur(d.ev)}/anno</span></div>` : ''}
+      <div class="compare-row"><span class="label">Risparmio annuo</span><span class="value electric" id="cmpElectric">${fmtEur(0)}</span></div>
       <p style="font-size:11px;color:var(--text-faint);margin:10px 0 0;">Stima basata su costi diesel medi di riferimento — personalizzabili nella verifica avanzata.</p>
     `;
     requestAnimationFrame(() => {
-      animateNumber({ set textContent(v){ document.getElementById('cmpDiesel').textContent = fmtEur(v); } }, d.risp, { decimals: 0 });
-      document.getElementById('cmpElectric').textContent = fmtEur(0) + ' risparmio annuo: ' + fmtEur(d.risp);
-      document.getElementById('cmpElectric').textContent = '';
-      animateNumber({ set textContent(v){ document.getElementById('cmpElectric').textContent = '+' + fmtEur(v) + '/anno'; } }, d.risp, { decimals: 0 });
+      // l'elemento puo' sparire se si cambia vista durante l'animazione
+      animateNumber({ set textContent(v){ const el = document.getElementById('cmpElectric'); if (el) el.textContent = (v >= 0 ? '+' : '') + fmtEur(v) + '/anno'; } }, d.risp, { decimals: 0 });
     });
   } else {
     body.innerHTML = `
@@ -6234,7 +6266,20 @@ function _drawGanttStazione(sessions) {
 
 
 // ============== WALLBOX CASA ==============
-const WALLBOX_CASA_COSTO = 1300; // €/unità (acquisto + installazione 7.4kW)
+// €/unità (acquisto + installazione 7.4kW): dalla tabella delle ipotesi Y35 (/api/v1/ipotesi)
+let WALLBOX_CASA_COSTO = 1500;
+(async () => {
+  try {
+    const r = await fetch(apiBase() + '/api/v1/ipotesi');
+    if (!r.ok) return;
+    const d = await r.json();
+    window.__ipotesiY35 = d;
+    const v = (d.voci || []).find(x => x.voce === 'costo_wallbox_casa_eur');
+    if (v && v.valore > 0) WALLBOX_CASA_COSTO = v.valore;
+    const n = document.getElementById('wallboxCasaNote');
+    if (n) n.textContent = n.textContent.replace(/€[\d.]+ cad\./, '€' + WALLBOX_CASA_COSTO.toLocaleString('it-IT', {useGrouping: 'always'}) + ' cad.');
+  } catch (e) { /* resta il valore di riserva */ }
+})();
 
 function updateWallboxCasaPreview() {
   const nDip = parseInt(document.getElementById('dip_numero')?.value) || 0;
@@ -6305,6 +6350,109 @@ function chatSetExample(btn) {
   }
   // Nascondi esempi dopo la selezione
   document.getElementById('chatExamples').style.display = 'none';
+}
+
+// ── Elenco flotta: ogni auto con autonomia e consumi del suo modello ──
+function flottaApri() {
+  const p = document.getElementById('flottaPanel');
+  p.style.display = p.style.display === 'none' ? 'block' : 'none';
+}
+
+async function flottaScaricaModello(esempio) {
+  try {
+    const r = await apiFetch('/api/v1/flotta/modello-excel' + (esempio ? '?esempio=true' : ''), {method: 'GET'});
+    if (!r.ok) throw new Error('download non riuscito');
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(await r.blob());
+    a.download = esempio ? 'Y35-esempio-compilato.xlsx' : 'Y35-dati-flotta.xlsx';
+    document.body.appendChild(a); a.click(); a.remove();
+  } catch (e) { chatAppendMsg('Non sono riuscito a scaricare il file: ' + e.message, 'assistant'); }
+}
+
+function _flottaBase64(file) {
+  return new Promise((ok, ko) => {
+    const r = new FileReader();
+    r.onload = () => ok(String(r.result).split(',').pop());
+    r.onerror = () => ko(new Error('File non leggibile'));
+    r.readAsDataURL(file);
+  });
+}
+
+async function flottaCarica() {
+  const btn = document.getElementById('flottaUsaBtn');
+  const file = document.getElementById('flottaFile').files[0];
+  const testo = document.getElementById('flottaTesto').value.trim();
+  if (!file && !testo) { chatAppendMsg('Carica un file o incolla l\'elenco delle auto.', 'assistant'); return; }
+  btn.disabled = true; btn.textContent = '⏳ Riconosco i modelli...';
+  try {
+    const body = file ? { file: await _flottaBase64(file), nome_file: file.name } : { testo };
+    const km = parseFloat(chatProfile.km_giornalieri);
+    if (km > 0) body.km_giorno = km;
+    const r = await apiFetch('/api/v1/flotta/elenco', {
+      method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)
+    });
+    const d = await r.json();
+    if (!r.ok || d.detail) throw new Error(d.detail || 'Elenco non letto');
+    chatProfile.flotta_modelli = d.righe_input;
+    window.__flottaModelli = d;
+    document.getElementById('flottaPanel').style.display = 'none';
+    document.getElementById('flottaApriBtn').textContent = '📋 Elenco caricato: ' + d.auto_totali + ' auto (cambia)';
+    _flottaMostra(d);
+    if (d.profilo) {
+      // File Excel Y35: sedi, auto e prezzi bastano per l'analisi, senza domande in chat
+      chatProfile = { ...chatProfile, ...d.profilo };
+      const sedi = (d.profilo.sedi || []).map(s => s.nome).join(', ');
+      let txt = `Ho letto il file Excel: ${d.profilo.n_phev} plug-in e ${d.profilo.n_bev} elettriche, sedi ${sedi}.`;
+      if ((d.avvisi || []).length) txt += '\n\nDa sapere:\n' + d.avvisi.map(x => '• ' + x).join('\n');
+      if (d.pronto) {
+        txt += '\n\nHo tutto quello che serve: puoi avviare l\'analisi. Quello che manca nel file usa i valori standard Y35, elencati tra le ipotesi.';
+        chatAppendMsg(txt, 'assistant');
+        chatReady = true;
+        chatShowAnalyzeBtn();
+      } else {
+        txt += '\n\nMancano ancora:\n' + d.mancanti.map(x => '• ' + x).join('\n') + '\n\nCompleta il file e ricaricalo, oppure scrivimeli qui.';
+        chatAppendMsg(txt, 'assistant');
+      }
+      btn.disabled = false; btn.textContent = 'Usa i modelli reali';
+      return;
+    }
+    // La chat riceve il conteggio per sede, cosi' le domande successive partono da qui
+    const t = d.totale;
+    const sedi = d.sedi.filter(s => s.nome);
+    let msg = `Ho caricato l'elenco della flotta: ${t.n_phev} ibride plug-in e ${t.n_bev} elettriche`;
+    if (t.n_termiche) msg += ` (più ${t.n_termiche} termiche che restano tali)`;
+    if (sedi.length > 1) msg += '. Per sede: ' + sedi.map(s => `${s.nome} ${s.n_phev} PHEV e ${s.n_bev} BEV`).join('; ');
+    else if (sedi.length === 1) msg += ` nella sede di ${sedi[0].nome}`;
+    if (t.campi_sede && t.campi_sede.km_giornalieri && !(km > 0)) msg += `, in media ${t.campi_sede.km_giornalieri} km al giorno`;
+    document.getElementById('chatInput').value = msg + '.';
+    await chatSend();
+  } catch (e) {
+    chatAppendMsg('Non sono riuscito a leggere l\'elenco: ' + e.message, 'assistant');
+  }
+  btn.disabled = false; btn.textContent = 'Usa i modelli reali';
+}
+
+function _flottaMostra(d) {
+  const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const num = v => v == null ? '–' : Number(v).toLocaleString('it-IT', {maximumFractionDigits: 1});
+  const righe = d.righe.map(r => {
+    const aut = r.alimentazione === 'PHEV'
+      ? `${num(r.autonomia_reale_km)} km reali${r.autonomia_wltp_km ? ` (WLTP ${num(r.autonomia_wltp_km)})` : ''}`
+      : r.alimentazione === 'BEV' ? `${num(r.consumo_kwh_km * 100)} kWh/100 km` : '';
+    const quota = r.quota_elettrica_pct != null && r.alimentazione === 'PHEV' ? ` · ${num(r.quota_elettrica_pct)}% in elettrico` : '';
+    const nota = r.nota ? `<br><span style="color:var(--text-faint);font-size:11px;">${esc(r.nota)}</span>` : '';
+    return `<tr><td style="padding:3px 6px 3px 0;">${r.n}×</td><td style="padding:3px 6px;">${esc(r.modello || r.testo)}` +
+           `${r.modello && r.modello.toLowerCase() !== String(r.testo).toLowerCase() ? `<br><span style="color:var(--text-faint);font-size:11px;">da "${esc(r.testo)}"</span>` : ''}${nota}</td>` +
+           `<td style="padding:3px 0 3px 6px;">${esc(r.alimentazione || '–')}${r.carburante ? ' ' + esc(r.carburante) : ''}<br>${aut}${quota}</td></tr>`;
+  }).join('');
+  const wrap = document.getElementById('chatMessages');
+  const div = document.createElement('div');
+  div.className = 'chat-msg assistant';
+  div.innerHTML = `<div class="chat-bubble assistant" style="max-width:100%;"><b>Modelli riconosciuti: ${d.auto_riconosciute} auto su ${d.auto_totali}</b>` +
+    `<div style="overflow-x:auto;"><table style="font-size:12px;border-collapse:collapse;margin-top:6px;">${righe}</table></div>` +
+    `<div style="font-size:11px;color:var(--text-faint);margin-top:6px;">PHEV: ${esc(d.regola_phev)} Autonomia reale misurata o, se c'è solo il dato WLTP, WLTP × 0,80. Fonti nel catalogo Y35 del ${esc(d.catalogo_versione)}.</div></div>`;
+  wrap.appendChild(div);
+  wrap.scrollTop = wrap.scrollHeight;
 }
 
 async function chatSend() {
@@ -6805,6 +6953,7 @@ function _tcoParamsChat(d, s) {
   const t = {c_pri_medio: (s.economia || {}).prezzo_energia_medio_eur_kwh || 0.32,
              e_l: parseFloat(pr.prezzo_carburante_eur_l) || 1.85, fin_discount_rate: ((d.metodo || {}).tasso_sconto_pct ?? 10) / 100};
   if (l100 > 0) t.km_l = Math.round(1000 / l100) / 10;
+  else if ((d.metodo || {}).co2_km_l_auto_sostituita) t.km_l = d.metodo.co2_km_l_auto_sostituita;  // standard dello studio (6 l/100 km)
   if (pr.prezzo_energia_pubblica_eur_kwh) t.c_pub = parseFloat(pr.prezzo_energia_pubblica_eur_kwh);
   return t;
 }
@@ -6814,6 +6963,9 @@ function _applicaStudioChat(i) {
   if (!s) return;
   window.__sedeSel = i;
   const pu = s.payload_usato || {};
+  // CO2 sui giorni lavorativi dello studio, come il risparmio
+  const cbG = document.getElementById('cb_giorni');
+  if (cbG && (d.metodo || {}).co2_giorni_anno) cbG.value = d.metodo.co2_giorni_anno;
   const bc = s.business_case || {};
   const top = (s.soluzioni || [])[0] || {};
   if (lastAnalysisResult) lastAnalysisResult.complianceData = s.normativa || null;
@@ -6851,7 +7003,7 @@ function _applicaStudioChat(i) {
     // misura reale della CO2: tutte le sedi, CO2 ex-ante = somma delle sedi
     const co2 = d.sedi.reduce((a, x) => a + (((x.soluzioni || [])[0] || {}).kpi || {}).co2 || 0, 0);
     localStorage.setItem('y35_misura_studio', JSON.stringify({salvato: new Date().toISOString(), co2_t_anno: Math.round(co2 * 1000) / 1000,
-      km_l: _reportLastReq.tco_params.km_l || 10,
+      km_l: _reportLastReq.tco_params.km_l || carbonFuel().diesel_km_l,
       gruppi: _gruppiFlotta().filter(g => g.n_veicoli > 0).map(g => ({gruppo: g.gruppo || 'Flotta', n_veicoli: g.n_veicoli,
         consumo_kwh_km: g.consumo_kwh_km, km_giorno: Math.round((g.km_per_giro || 0) * (g.giri_per_veicolo_giorno || 0))}))}));
   } catch (e) { /* senza localStorage le pagine esterne partono vuote */ }
@@ -6928,9 +7080,26 @@ function _chatSummaryHtml(d) {
       `(${g.stress_wallbox_non_usata.punti_ac_necessari} in totale).` : '') +
     `<br><span style="font-size:11px;color:var(--text-dim);">Verifica su settimane simulate con ${m.tolleranza_tra_veicoli_min ?? 60} min di tolleranza tra un veicolo e il successivo; ` +
     `una configurazione non verificata indica di solito un limite di potenza o di finestra, che altre colonnine non risolvono.</span>` +
+    _flottaRisultatiHtml(sedi) +
     (tco ? `<br><b>TCO per modello</b><ul style="margin:4px 0 0 16px;">${tco}</ul>` : '') +
     (ipotesi ? `<details style="margin-top:6px;"><summary style="cursor:pointer;font-size:11px;">Ipotesi usate (${(d.ipotesi||[]).length})</summary><ul style="margin:4px 0 0 16px;font-size:11px;">${ipotesi}</ul></details>` : '');
   return html;
+}
+
+// Riga dei risultati: consumi e autonomie dai modelli reali dell'elenco flotta
+function _flottaRisultatiHtml(sedi) {
+  const conFlotta = (sedi || []).filter(s => s.flotta_modelli);
+  if (!conFlotta.length) return '';
+  const n = v => Number(v).toLocaleString('it-IT', {maximumFractionDigits: 1});
+  return '<br><b>Modelli reali della flotta</b>: ' + conFlotta.map(s => {
+    const f = s.flotta_modelli, m = f.medie || {};
+    const parti = [];
+    if (m.autonomia_elettrica_km_phev != null) parti.push(`PHEV ${n(m.autonomia_elettrica_km_phev)} km al giorno in elettrico in media` +
+      (m.quota_elettrica_phev_pct != null ? ` (${n(m.quota_elettrica_phev_pct)}% dei km)` : '') +
+      (m.consumo_carburante_phev_l100km != null ? `, oltre a ${n(m.consumo_carburante_phev_l100km)} l/100 km` : ''));
+    if (m.consumo_kwh_km_bev != null) parti.push(`BEV ${n(m.consumo_kwh_km_bev * 100)} kWh/100 km reali`);
+    return `${conFlotta.length > 1 ? _chatEsc(s.nome) + ': ' : ''}${f.auto_riconosciute} auto su ${f.auto_totali} riconosciute; ${parti.join('; ')}`;
+  }).join(' · ') + '.';
 }
 
 function chatTipicoSede(i, btn) {
@@ -7881,7 +8050,7 @@ function carbonAssumptions() {
     baseline_combustibile: _cbSel('cb_comb', 'diesel'),
     metodo_elettricita: _cbSel('cb_metodo', 'location'),
     fv_autoconsumo_kwh_anno: num('cb_fv', 0),
-    giorni_operativi_anno: Math.round(num('cb_giorni', 365)),
+    giorni_operativi_anno: Math.round(num('cb_giorni', 220)),
     // vuoto = incertezza calcolata dalle fonti dati (metodologia 1.1.0); un valore = sconto manuale
     incertezza_metodo: v('cb_inc').trim() === '' ? 'calcolata' : 'manuale',
     incertezza_pct: num('cb_inc', 0),
@@ -7903,7 +8072,10 @@ function carbonFuel() {
   const base = window._reportLastReq || {};
   const fromForm = parseFloat(document.getElementById('cb_kml').value);
   const fromTco = parseFloat((base.tco_params || {}).km_l);
-  return { diesel_km_l: !isNaN(fromForm) && fromForm > 0 ? fromForm : (!isNaN(fromTco) && fromTco > 0 ? fromTco : 10) };
+  // senza dato: consumo dell'auto di oggi dalla tabella ipotesi (6,9 l/100 km reali, OBFCM)
+  const v = ((window.__ipotesiY35 || {}).voci || []).find(x => x.voce === 'auto_diesel_l100km');
+  const kmlStd = v && v.valore > 0 ? Math.round(10000 / v.valore) / 100 : 14.49;
+  return { diesel_km_l: !isNaN(fromForm) && fromForm > 0 ? fromForm : (!isNaN(fromTco) && fromTco > 0 ? fromTco : kmlStd) };
 }
 
 function openCarbonAccounting() {
@@ -7925,7 +8097,7 @@ async function runCarbonQuick() {
     elettrificazione_pct: Math.min(100, Math.max(0, num('cq_el', 100))),
     ricarica_aziendale_pct: Math.min(100, Math.max(0, num('cq_az', 70))),
     consumo_kwh_km: num('cq_kwh', 22) / 100,
-    fuel: { diesel_km_l: num('cq_kml', 10) },
+    fuel: { diesel_km_l: num('cq_kml', 14.5) },
     carbon: {
       baseline_combustibile: _cbSel('cq_comb', 'diesel'),
       fv_autoconsumo_kwh_anno: Math.max(0, num('cq_fv', 0)),

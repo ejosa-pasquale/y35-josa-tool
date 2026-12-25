@@ -19,6 +19,7 @@ import math
 from typing import Optional
 
 from app import schemas, engine
+from josa_core import ipotesi as ipotesi_y35
 from josa_core.chat_engine import profile_to_analysis_payload
 from josa_core.tco_powertrain import (ModelloVeicolo, business_case_infrastruttura,
                                       prezzo_energia_da_readiness, tco_mensile_modello)
@@ -332,30 +333,60 @@ def _risparmio_annuo(p: dict, economia: dict) -> dict:
         km_bev = km_phev = p["km_anno_veicolo"]
     n_bev = p["n_bev"] - p["n_bev_esistenti"]
     n_phev = p["n_phev"] - p["n_phev_esistenti"]
-    if economia.get("quota_elettrica_phev_indicata") or not p["km_per_gruppo"] or not phev:
+    # Quota elettrica dei PHEV: quella indicata dall'utente, altrimenti i km consentiti dalla
+    # batteria con una ricarica al giorno (la stessa regola della CO2)
+    km_g_phev = p["km_giornalieri_phev"] if p["km_per_gruppo"] else p["km_giornalieri"]
+    if economia.get("quota_elettrica_phev_indicata") or not phev or not km_g_phev:
         quota = economia["quota_elettrica_phev_pct"] / 100.0
     else:
-        quota = min(1.0, float(phev["autonomia_elettrica_km"]) / max(1e-9, p["km_giornalieri_phev"]))
+        quota = min(1.0, float(phev["autonomia_elettrica_km"]) / max(1e-9, float(km_g_phev)))
+    # litri evitati dal PHEV: il suo consumo a carburante (dichiarato o standard OBFCM)
+    l100_phev = float(phev.get("consumo_benzina_l100km") or 7.4) if phev else 7.4
     km_phev_el = n_phev * km_phev * quota
     km_bev_tot = n_bev * km_bev
     kwh = km_phev_el * (phev["consumo_kwh_km"] if phev else 0.17) + km_bev_tot * (bev["consumo_kwh_km"] if bev else 0.18)
     p_en = _prezzo_energia(p["pct_casa"], economia)
     p_carb = economia["prezzo_carburante_eur_l"]
+    # carburante delle PHEV a batteria scarica: benzina, o gasolio per le PHEV diesel
+    p_benz = p_carb if p.get("alimentazione_phev") == "diesel" else float(economia.get("prezzo_benzina_eur_l") or p_carb)
     spesa = p.get("spesa_carburante_eur_anno")
     km_conv = km_bev_tot + n_phev * km_phev
+    # Oggi: tutti i km dei veicoli da convertire con l'auto attuale (spesa reale, se indicata)
     if spesa and km_conv > 0:
-        carburante_evitato = spesa * (km_bev_tot + km_phev_el) / km_conv
-        litri_evitati = carburante_evitato / p_carb
+        carburante_oggi = float(spesa)
+        litri_oggi = carburante_oggi / p_carb
     else:
-        litri_evitati = km_phev_el * 6.0 / 100.0 + km_bev_tot * economia["consumo_carburante_l100km"] / 100.0
-        carburante_evitato = litri_evitati * p_carb
+        litri_oggi = km_conv * economia["consumo_carburante_l100km"] / 100.0
+        carburante_oggi = litri_oggi * p_carb
+    # Dopo: le PHEV fanno prima i km in batteria, il resto a benzina al loro consumo reale
+    km_phev_carb = n_phev * km_phev * (1.0 - quota)
+    litri_phev = km_phev_carb * l100_phev / 100.0
+    benzina_phev = litri_phev * p_benz
+    litri_evitati = litri_oggi - litri_phev
+    carburante_evitato = carburante_oggi - benzina_phev
     risparmio = carburante_evitato - kwh * p_en
     return {"kwh_anno": round(kwh), "litri_evitati_anno": round(litri_evitati),
             "carburante_evitato_eur_anno": round(carburante_evitato),
+            "carburante_oggi_eur_anno": round(carburante_oggi), "benzina_phev_eur_anno": round(benzina_phev),
+            "km_phev_a_carburante_anno": round(km_phev_carb),
+            "km_convertiti_anno": round(km_conv), "km_elettrici_anno": round(km_bev_tot + km_phev_el),
+            "litri_oggi_anno": round(litri_oggi), "litri_phev_anno": round(litri_phev),
             "quota_elettrica_phev_pct": round(quota * 100, 1),
             "veicoli_nel_risparmio": n_bev + n_phev,
             "base_carburante": "spesa reale" if spesa else "km x consumo",
             "prezzo_energia_medio_eur_kwh": round(p_en, 4), "risparmio_energia_eur_anno": round(risparmio)}
+
+
+def _flotta_sintesi(fm) -> dict | None:
+    """Elenco flotta valutato per la sede: righe per modello e medie passate al motore."""
+    if not fm:
+        return None
+    campi = ("testo", "n", "modello", "alimentazione", "carburante", "autonomia_wltp_km", "autonomia_reale_km",
+             "km_giorno", "quota_elettrica_pct", "kwh_giorno", "litri_giorno", "fonte", "origine", "nota")
+    return {"righe": [{k: r.get(k) for k in campi} for r in fm["righe"]],
+            "medie": fm["sedi"][0]["campi_sede"] if fm.get("sedi") else {},
+            "auto_totali": fm["auto_totali"], "auto_riconosciute": fm["auto_riconosciute"],
+            "regola_phev": fm["regola_phev"], "catalogo_versione": fm["catalogo_versione"]}
 
 
 def _n_wallbox(p: dict) -> int:
@@ -569,11 +600,148 @@ def _lista(x) -> list:
     return [float(v) for v in x] if isinstance(x, (list, tuple)) else []
 
 
+def _scenari_km(aut_base: Optional[float]) -> dict:
+    """km in elettrico delle PHEV negli scenari prudente/base/ottimo (tabella ipotesi). Se il
+    cliente ha indicato un'autonomia diversa dallo standard, gli scenari la scalano."""
+    sc = dict(ipotesi_y35.valore("phev_autonomia_scenari_km", {"prudente": 80, "base": 105, "ottimo": 120}))
+    if aut_base and sc.get("base") and abs(float(aut_base) - float(sc["base"])) > 0.05:
+        k = float(aut_base) / float(sc["base"])
+        sc = {n: round(float(v) * k, 1) for n, v in sc.items()}
+    return {n: float(sc[n]) for n in ("prudente", "base", "ottimo")}
+
+
+def _scenari_sede(p, econ_par, econ, bc, manut, capex, tasso, piano, economia, cfg, sim,
+                  gruppi_co2, fuel_co2, carbon_co2) -> dict:
+    """Prudente / base / ottimo: stesse colonnine e stesso CAPEX (si dimensiona sul base),
+    cambiano i km in elettrico delle PHEV, quindi risparmio, payback e CO2."""
+    phev = next((g for g in p["gruppi"] if g["gruppo"] == "PHEV"), None)
+    aut_base = float(phev["autonomia_elettrica_km"]) if phev else None
+    punti = int(sum(int(v) for v in cfg.values()))
+    out = {}
+    for nome, km in _scenari_km(aut_base).items():
+        if nome == "base" or not phev:
+            e, b = econ, bc
+            co2 = float(sim["kpi"].get("co2", 0.0))
+        else:
+            gr = [dict(g, autonomia_elettrica_km=km) if g["gruppo"] == "PHEV" else g for g in p["gruppi"]]
+            e = _risparmio_annuo(dict(p, gruppi=gr), econ_par)
+            b = _business_case(capex, p["adeguamento_rete_eur"], e["risparmio_energia_eur_anno"] + manut, tasso,
+                               piano, economia["rete_nel_business_case"])
+            gco2 = [g.model_copy(update={"autonomia_elettrica_km": km}) if g.gruppo == "PHEV" else g for g in gruppi_co2]
+            res = engine._carbon_from_kpi(dict(sim["kpi"]), gco2, fuel_co2, carbon_co2, sim.get("timeline_p_kw"))
+            co2 = float(res["riduzione_netta_tco2e_anno"])
+        out[nome] = {
+            "autonomia_phev_km": km if phev else None,
+            "quota_elettrica_phev_pct": e["quota_elettrica_phev_pct"] if phev else None,
+            "risparmio_a_regime_eur": round(e["risparmio_energia_eur_anno"] + manut),
+            "litri_evitati_anno": e["litri_evitati_anno"],
+            "payback_mesi": b.get("payback_mesi"), "van_eur": b.get("van_eur"),
+            "co2_netta_t_anno": round(co2, 2),
+            "capex_eur": capex, "punti": punti,
+            "_business_case": b,
+        }
+    return out
+
+
+def _costo_per_auto(p: dict, econ_par: dict) -> list:
+    """Costo dell'energia per un'auto, al giorno e all'anno, se ricarica sempre a casa, in
+    azienda o alla colonnina pubblica, contro l'auto di oggi. PHEV: prima la batteria, poi
+    il carburante."""
+    giorni = econ_par["giorni_lavorativi_anno"]
+    l100_oggi = econ_par["consumo_carburante_l100km"]
+    p_carb = econ_par["prezzo_carburante_eur_l"]
+    p_benz = p_carb if p.get("alimentazione_phev") == "diesel" else float(econ_par.get("prezzo_benzina_eur_l") or p_carb)
+    canali = {"casa": econ_par["prezzo_energia_domestica_eur_kwh"],
+              "azienda": econ_par["prezzo_energia_aziendale_eur_kwh"],
+              "pubblica": econ_par["prezzo_energia_pubblica_eur_kwh"]}
+    out = []
+    for g in p["gruppi"]:
+        tipo = g["gruppo"]
+        if p["km_per_gruppo"]:
+            km_anno = p["km_giornalieri_bev" if tipo == "BEV" else "km_giornalieri_phev"] * giorni
+        else:
+            km_anno = p["km_anno_veicolo"]
+        km_g = km_anno / giorni if giorni else 0.0
+        oggi_g = km_g * l100_oggi / 100.0 * p_carb
+        if tipo == "PHEV":
+            km_el = min(km_g, float(g.get("autonomia_elettrica_km") or 0.0))
+            carb_g = (km_g - km_el) * float(g.get("consumo_benzina_l100km") or 7.4) / 100.0 * p_benz
+        else:
+            km_el, carb_g = km_g, 0.0
+        kwh_g = km_el * float(g["consumo_kwh_km"])
+        riga = {"tipo": tipo, "km_giorno": round(km_g, 1), "km_anno": round(km_anno),
+                "km_elettrici_giorno": round(km_el, 1), "kwh_giorno": round(kwh_g, 2),
+                "carburante_dopo_eur_giorno": round(carb_g, 2),
+                "oggi_eur_giorno": round(oggi_g, 2), "oggi_eur_anno": round(oggi_g * giorni)}
+        for c, prezzo in canali.items():
+            eg = kwh_g * prezzo + carb_g
+            riga[c] = {"prezzo_eur_kwh": prezzo, "eur_giorno": round(eg, 2), "eur_anno": round(eg * giorni),
+                       "risparmio_eur_anno": round((oggi_g - eg) * giorni)}
+        out.append(riga)
+    return out
+
+
+def _scenari_gruppo(sedi_out: list, profile: dict, tasso: float) -> dict:
+    out = {}
+    for nome in ("prudente", "base", "ottimo"):
+        sedi_s = [dict(s, economia=dict(s["economia"], risparmio_a_regime_eur=s["scenari"][nome]["risparmio_a_regime_eur"]),
+                       business_case=s["scenari"][nome]["_business_case"]) for s in sedi_out]
+        capex = sum(s["capex_eur"] for s in sedi_out)
+        risp = sum(s["scenari"][nome]["risparmio_a_regime_eur"] for s in sedi_out)
+        b = _business_case_gruppo(sedi_s, profile, capex, risp, tasso)
+        aut = [s["scenari"][nome]["autonomia_phev_km"] for s in sedi_out if s["scenari"][nome]["autonomia_phev_km"]]
+        out[nome] = {"autonomia_phev_km": aut[0] if aut else None,
+                     "risparmio_a_regime_eur": risp,
+                     "litri_evitati_anno": sum(s["scenari"][nome]["litri_evitati_anno"] for s in sedi_out),
+                     "payback_mesi": b.get("payback_mesi"), "van_eur": b.get("van_eur"),
+                     "co2_netta_t_anno": round(sum(s["scenari"][nome]["co2_netta_t_anno"] for s in sedi_out), 2),
+                     "capex_eur": capex, "punti": sum(s["scenari"][nome]["punti"] for s in sedi_out)}
+    return out
+
+
+# campo del profilo (chat) -> voce della tabella delle ipotesi
+_VOCI_CLIENTE = {
+    "prezzo_carburante_eur_l": "prezzo_gasolio_eur_l", "prezzo_benzina_eur_l": "prezzo_benzina_eur_l",
+    "consumo_carburante_l100km": "auto_diesel_l100km", "presenza_pct": "presenza_pct",
+    "prezzo_energia_aziendale_eur_kwh": "prezzo_energia_aziendale_eur_kwh",
+    "prezzo_energia_domestica_eur_kwh": "prezzo_energia_domestica_eur_kwh",
+    "prezzo_energia_pubblica_eur_kwh": "prezzo_energia_pubblica_eur_kwh",
+    "costo_wallbox_casa_eur": "costo_wallbox_casa_eur",
+    "autonomia_elettrica_km_phev": "phev_autonomia_elettrica_km",
+    "consumo_carburante_phev_l100km": "phev_consumo_benzina_l100km",
+    "consumo_kwh_km_phev": "phev_consumo_kwh_km", "consumo_kwh_km_bev": "bev_consumo_kwh_km",
+}
+
+
+def _tabella_ipotesi(profile: dict) -> list:
+    """Tabella delle ipotesi dello studio: valore usato, fonte e data; origine 'cliente' se indicato."""
+    usate = {}
+    for campo, voce in _VOCI_CLIENTE.items():
+        try:
+            v = profile.get(campo)
+            if v is not None and str(v).strip() != "":
+                usate[voce] = float(v)
+        except (TypeError, ValueError):
+            pass
+    return ipotesi_y35.tabella(usate)
+
+
+def _ipotesi_co2(economia: dict):
+    """Consumo dell'auto sostituita e giorni d'uso per la CO2: gli stessi dell'economia."""
+    l100 = float(economia.get("consumo_carburante_l100km") or 6.9)
+    fuel = schemas.FuelCostsIn(diesel_km_l=round(100.0 / l100, 2),
+                               diesel_eur_l=float(economia["prezzo_carburante_eur_l"]))
+    carbon_in = schemas.CarbonAssumptionsIn(giorni_operativi_anno=int(economia["giorni_lavorativi_anno"]))
+    return fuel, carbon_in
+
+
 def run_chat_analysis(profile: dict, catalogo: Optional[list] = None) -> dict:
     payload = profile_to_analysis_payload(profile, catalogo)
     economia, ipotesi = payload["economia"], list(payload["ipotesi"])
     tolleranza = economia["tolleranza_tra_veicoli_min"]
     tasso = economia["tasso_sconto_pct"] / 100.0
+
+    fuel_co2, carbon_co2 = _ipotesi_co2(economia)
 
     sedi_out = []
     for p in payload["sedi"]:
@@ -595,6 +763,18 @@ def run_chat_analysis(profile: dict, catalogo: Optional[list] = None) -> dict:
         stress_wb = _stress_wallbox_non_usata(gruppi, cat, policy, energia, cfg, tolleranza,
                                               p["budget_max_eur"], p["pct_casa"],
                                               economia["quota_wallbox_non_usata_pct"])
+        # CO2 con le stesse ipotesi dell'economia dello studio (consumo dell'auto sostituita,
+        # giorni lavorativi), non con i default del motore (10 km/l, 365 giorni), e su tutti i
+        # km dell'anno: la presenza in sede vale solo per il dimensionamento delle colonnine
+        gruppi_co2 = [g.model_copy(update={"probabilita_utilizzo_pct": None}) for g in gruppi]
+        for kpi_x, tl_x in [(sim["kpi"], sim.get("timeline_p_kw"))] + [
+                (x.get("kpi") or {}, x.get("timeline_p_kw")) for x in opt.get("soluzioni", [])]:
+            if kpi_x:
+                if kpi_x.get("co2_lorda_scarico") is not None:   # gasolio allo scarico, stesse ipotesi
+                    kpi_x["co2_lorda_scarico"] = float(kpi_x["co2_lorda_scarico"]) * (
+                        schemas.FuelCostsIn().diesel_km_l / fuel_co2.diesel_km_l) * (
+                        carbon_co2.giorni_operativi_anno / float(ipotesi_y35.giorni_anno()))
+                engine._attach_carbon(kpi_x, gruppi_co2, fuel_co2, carbon_co2, tl_x, policy.p_rete_kw)
         raccomandata = _soluzione(sim, cfg)
         altre = [s for s in opt.get("soluzioni", []) if s["config"] != cfg][:4]
 
@@ -617,8 +797,9 @@ def run_chat_analysis(profile: dict, catalogo: Optional[list] = None) -> dict:
         flex = _flessibilita_su_giorni(sim["kpi"].get("flessibilita") or {}, economia["giorni_lavorativi_anno"])
         # Con prezzi per fascia, l'energia in sede costa il prezzo medio pesato sulla curva
         # simulata di questa sede; senza fasce resta il prezzo in azienda (invariato).
-        econ = _risparmio_annuo(p, dict(economia, prezzo_energia_aziendale_eur_kwh=flex["prezzo_medio_sede_eur_kwh"])
-                                if flex.get("attiva") else economia)
+        econ_par = (dict(economia, prezzo_energia_aziendale_eur_kwh=flex["prezzo_medio_sede_eur_kwh"])
+                    if flex.get("attiva") else economia)
+        econ = _risparmio_annuo(p, econ_par)
         manut = economia["risparmio_manutenzione_eur_anno"] * (p["n_phev"] + p["n_bev"]) / max(
             1, sum(s["n_phev"] + s["n_bev"] for s in payload["sedi"]))
         risparmio = econ["risparmio_energia_eur_anno"] + manut
@@ -632,6 +813,9 @@ def run_chat_analysis(profile: dict, catalogo: Optional[list] = None) -> dict:
             capex_anni[0] += round(infra["quota_fissa_eur"])
             piano = (rampa, capex_anni, mesi, len(mesi))
         bc = _business_case(capex, p["adeguamento_rete_eur"], risparmio, tasso, piano, economia["rete_nel_business_case"])
+        scenari = _scenari_sede(p, econ_par, econ, bc, manut, capex, tasso, piano, economia, cfg,
+                                sim, gruppi_co2, fuel_co2, carbon_co2)
+        costo_auto = _costo_per_auto(p, econ_par)
         sedi_out.append({
             "nome": p["nome"], "n_phev": p["n_phev"], "n_bev": p["n_bev"], "pct_casa": p["pct_casa"],
             "km_giornalieri": p["km_giornalieri"], "mix_dichiarato": p["mix_dichiarato"],
@@ -652,10 +836,14 @@ def run_chat_analysis(profile: dict, catalogo: Optional[list] = None) -> dict:
             "adeguamento_rete_ipotesi": p["adeguamento_rete_ipotesi"], "capex_eur": capex,
             "economia": dict(econ, risparmio_manutenzione_eur_anno=round(manut), risparmio_a_regime_eur=round(risparmio)),
             "business_case": bc, "n_plugin_gia_in_flotta": n_es,
+            "scenari": scenari, "costo_per_auto": costo_auto,
+            "flotta_modelli": _flotta_sintesi(p.get("flotta_modelli")),
             "budget_indicato": p["budget_indicato"],
             "soluzioni": [raccomandata] + altre,
             "payload_usato": {"gruppi": p["gruppi"], "catalogo_hardware": p["catalogo_hardware"],
-                              "policy": p["policy"], "budget_max_eur": p["budget_max_eur"]},
+                              "policy": p["policy"], "budget_max_eur": p["budget_max_eur"],
+                              "fuel": fuel_co2.model_dump(),
+                              "carbon": {"giorni_operativi_anno": carbon_co2.giorni_operativi_anno}},
         })
         if p["adeguamento_rete_ipotesi"]:
             ipotesi.append(f"{p['nome']}: adeguamento rete {p['adeguamento_rete_eur']:,.0f} € (ipotesi standard Y35, linea elettrica non stimata)".replace(",", "."))
@@ -670,6 +858,11 @@ def run_chat_analysis(profile: dict, catalogo: Optional[list] = None) -> dict:
             ipotesi.append(f"{p['nome']}: " + (
                 "di notte le auto restano in sede (non indicato)" if p["notte_in_sede"] else
                 f"le auto lasciano la sede a fine finestra ({p['finestra'].split('-')[1]}): la ricarica in sede finisce entro quell'ora (non indicato)"))
+        if p.get("flotta_modelli"):
+            fm = p["flotta_modelli"]
+            ipotesi.append(f"{p['nome']}: consumi e autonomie dai modelli reali dell'elenco flotta "
+                           f"({fm['auto_riconosciute']} auto su {fm['auto_totali']} riconosciute nel catalogo Y35 "
+                           f"del {fm['catalogo_versione']}; le altre con i valori standard)")
         if not p["mix_dichiarato"]:
             ipotesi.append(f"{p['nome']}: mix PHEV/BEV non indicato, tutti i veicoli trattati come "
                            f"{'PHEV' if p['n_phev'] else 'BEV'}")
@@ -702,7 +895,11 @@ def run_chat_analysis(profile: dict, catalogo: Optional[list] = None) -> dict:
         "tutte_verificate": all(s["verifica_settimanale"]["superata"] for s in sedi_out),
         "stress_wallbox_non_usata": _stress_gruppo(sedi_out),
         "flessibilita": _flessibilita_gruppo(sedi_out),
+        "scenari": _scenari_gruppo(sedi_out, profile, tasso),
     }
+    for s_ in sedi_out:          # il business case di ogni scenario serve solo al totale di gruppo
+        for sc_ in s_["scenari"].values():
+            sc_.pop("_business_case", None)
 
     tco = []
     modelli = [m for m in (profile.get("modelli") or []) if isinstance(m, dict) and m.get("nome")]
@@ -731,6 +928,7 @@ def run_chat_analysis(profile: dict, catalogo: Optional[list] = None) -> dict:
         "soluzioni": prima["soluzioni"],
         "payload_usato": prima["payload_usato"],
         "profilo_conversazionale": profile,
+        "ipotesi_tabella": _tabella_ipotesi(profile),
         "sedi": sedi_out,
         "gruppo": gruppo,
         "tco_modelli": tco,
@@ -742,5 +940,8 @@ def run_chat_analysis(profile: dict, catalogo: Optional[list] = None) -> dict:
             "quota_ricarica_pubblica_pct": economia["quota_ricarica_pubblica_pct"],
             "convenzione_flussi": "fine anno (come i report Y35)",
             "presenza_pct": economia["presenza_pct"],
+            # ipotesi della CO2 (uguali all'economia dello studio)
+            "co2_km_l_auto_sostituita": fuel_co2.diesel_km_l,
+            "co2_giorni_anno": carbon_co2.giorni_operativi_anno,
         },
     }

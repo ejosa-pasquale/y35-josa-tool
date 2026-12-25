@@ -152,7 +152,7 @@ ep = engine.run_carbon_ex_post(schemas.CarbonExPostRequest(
                                        kwh_deposito=19000, kwh_pubblica=1000,
                                        km_per_gruppo={"Last Mile": 90000}, fonte_dati="CPMS"),
     ]))
-be_gen = 100000 / 10 * FE_DIESEL / 1000
+be_gen = 100000 / schemas.FuelCostsIn().diesel_km_l * FE_DIESEL / 1000  # consumo standard della tabella ipotesi
 pe_gen = 21500 * FE_EL / 1000
 assert close(ep["periodi"][0]["riduzione_lorda_tco2e"], be_gen - pe_gen)
 assert close(ep["totale"]["riduzione_lorda_tco2e"], sum(p["riduzione_lorda_tco2e"] for p in ep["periodi"]), tol=2e-3)
@@ -212,14 +212,14 @@ if not os.environ.get("ACCESS_PASSWORD"):
 # --- 13b. Stima rapida (home): 50 veicoli x 25.000 km, 60% elettrificati, 70% in azienda ---
 qr = engine.run_carbon_quick(schemas.CarbonQuickRequest(
     n_veicoli=50, km_anno_veicolo=25000, elettrificazione_pct=60, ricarica_aziendale_pct=70))
-be_ev = 30 * 25000 / 10.0 * FE_DIESEL / 1000.0
+be_ev = 30 * 25000 / schemas.FuelCostsIn().diesel_km_l * FE_DIESEL / 1000.0  # consumo standard della tabella ipotesi
 pe_ev = 30 * 25000 * 0.22 * FE_EL / 1000.0
 assert close(qr["baseline_tco2e"], be_ev, 0.01), qr["baseline_tco2e"]
 assert close(qr["progetto_tco2e"], pe_ev, 0.01), qr["progetto_tco2e"]
 assert close(qr["riduzione_lorda_tco2e"], be_ev - pe_ev, 0.01)
 assert qr["riduzione_netta_tco2e_anno"] < qr["riduzione_lorda_tco2e"]
 sr = qr["stima_rapida"]
-assert close(sr["baseline_flotta_tco2e_anno"], 50 * 25000 / 10.0 * FE_DIESEL / 1000.0, 0.01)
+assert close(sr["baseline_flotta_tco2e_anno"], 50 * 25000 / schemas.FuelCostsIn().diesel_km_l * FE_DIESEL / 1000.0, 0.01)
 assert close(sr["riduzione_pct_flotta"], qr["riduzione_netta_tco2e_anno"] / sr["baseline_flotta_tco2e_anno"] * 100, 0.1)
 assert sr["ricarica_pubblica_pct"] == 30.0
 # Location-based senza FV: la % in azienda non cambia la CO2; con FV in sito si'

@@ -67,7 +67,7 @@ def flusso_cassa(flussi: list, cumulati: list) -> bytes:
     ax.axhline(0, color=GRIGIO, lw=0.8)
     ax.yaxis.set_major_formatter(_eur_k)
     ax.grid(axis="y", color="#E3EAED", lw=0.6)
-    ax.legend(frameon=False, fontsize=8, loc="upper left")
+    ax.legend(frameon=False, fontsize=8, loc="upper center", bbox_to_anchor=(0.5, -0.12), ncol=2)
     return _png(fig)
 
 
@@ -87,14 +87,14 @@ def scenari_casa(etichette: list, capex: list, van: list) -> bytes:
     import numpy as np
     x = np.arange(len(etichette))
     fig, ax = plt.subplots(figsize=(6.4, 2.8))
-    ax.bar(x - 0.18, capex, width=0.36, color=BLU, label="CAPEX hardware")
+    ax.bar(x - 0.18, capex, width=0.36, color=BLU, label="Investimento (CAPEX)")
     ax.bar(x + 0.18, van, width=0.36, color=[VERDE if v >= 0 else ROSSO for v in van], label="VAN a 5 anni")
     ax.set_xticks(x)
     ax.set_xticklabels([f"Casa {e}" for e in etichette])
     ax.axhline(0, color=GRIGIO, lw=0.8)
     ax.yaxis.set_major_formatter(_eur_k)
     ax.grid(axis="y", color="#E3EAED", lw=0.6)
-    ax.legend(frameon=False, fontsize=8)
+    ax.legend(frameon=False, fontsize=8, loc="upper center", bbox_to_anchor=(0.5, -0.12), ncol=2)
     return _png(fig)
 
 

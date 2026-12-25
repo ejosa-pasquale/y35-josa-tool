@@ -43,7 +43,12 @@ def num(v, dec: int = 0) -> str:
 
 
 def eur(v) -> str:
-    return "–" if v is None else ("− " if v < 0 else "") + "€ " + num(abs(v))
+    return "–" if v is None else ("−\u00a0" if v < 0 else "") + "€\u00a0" + num(abs(v))
+
+
+def eur2(v) -> str:
+    """Euro con i centesimi, per i costi al giorno."""
+    return "–" if v is None else ("−\u00a0" if v < 0 else "") + "€\u00a0" + num(abs(v), 2)
 
 
 def pct(v, dec: int = 0) -> str:
@@ -171,15 +176,107 @@ def _profilo_potenza(sede: dict) -> list:
 
 
 def _variante_bc(bc: dict, capex_tot: float, rete: float, risparmio: float, tasso: float,
-                 k_capex: float = 1.0, k_risp: float = 1.0) -> dict:
-    """Business case con CAPEX e risparmio variati, stessa rampa e stesso calendario."""
+                 k_capex: float = 1.0, k_risp: float = 1.0, anni: int = 5) -> dict:
+    """Business case con CAPEX e risparmio variati, stessa rampa e stesso calendario.
+    payback_esteso_mesi: rientro cercato fino a 15 anni (oltre l'orizzonte del VAN), per dire
+    "in quanto tempo" anche quando il rientro supera i 5 anni."""
     capex_anni = [c * k_capex for c in (bc.get("capex_per_anno_eur") or [capex_tot])]
     if bc.get("adeguamento_rete_incluso"):
         capex_anni = [capex_anni[0] + rete] + capex_anni[1:]
-    r = business_case_infrastruttura(capex_anni, risparmio * k_risp,
-                                     rampa_adozione=tuple(bc.get("rampa_adozione") or (0.3, 0.9, 1.0)),
+    rampa = tuple(bc.get("rampa_adozione") or (0.3, 0.9, 1.0))
+    r = business_case_infrastruttura(capex_anni, risparmio * k_risp, anni=anni, rampa_adozione=rampa,
                                      tasso_sconto=tasso, capex_a_t0=False)
-    return {"payback_mesi": r.payback_mesi, "van_eur": r.van_eur}
+    lungo = business_case_infrastruttura(capex_anni, risparmio * k_risp, anni=ORIZZONTE_RIENTRO_ANNI,
+                                         rampa_adozione=rampa, tasso_sconto=tasso, capex_a_t0=False)
+    return {"payback_mesi": r.payback_mesi, "van_eur": r.van_eur, "payback_esteso_mesi": lungo.payback_mesi}
+
+
+ORIZZONTE_RIENTRO_ANNI = 15
+VITA_UTILE_ANNI = 10   # vita utile di riferimento delle colonnine per il VAN di lungo periodo
+
+
+def rientro_txt(m5, esteso=None) -> str:
+    """Rientro leggibile: in mesi entro 5 anni, in anni oltre (fino a 15), altrimenti "oltre 15 anni"."""
+    if m5 is not None:
+        return f"{m5} mesi"
+    if esteso is not None:
+        return f"{esteso} mesi ({num(esteso / 12, 1)} anni)"
+    return f"oltre {ORIZZONTE_RIENTRO_ANNI} anni"
+
+
+def pareggio(bc: dict, capex: float, rete: float, risparmio: float, tasso: float) -> dict:
+    """Punto di pareggio del VAN a 5 anni: il VAN e' lineare in CAPEX e risparmio, quindi bastano
+    due punti per trovare il CAPEX massimo (a pari risparmio) e il risparmio minimo (a pari CAPEX)."""
+    out = {}
+    v1 = _variante_bc(bc, capex, rete, risparmio, tasso)["van_eur"]
+    v0c = _variante_bc(bc, capex, rete, risparmio, tasso, k_capex=0.0)["van_eur"]
+    if v0c > v1:
+        out["k_capex"] = v0c / (v0c - v1)
+    v0r = _variante_bc(bc, capex, rete, risparmio, tasso, k_risp=0.0)["van_eur"]
+    if v1 > v0r:
+        out["k_risp"] = -v0r / (v1 - v0r)
+    return out
+
+
+def _it(testo: str) -> str:
+    """Numeri all'italiana nelle ipotesi che arrivano dal motore (0.26 -> 0,26; 90 % -> 90%)."""
+    t = re.sub(r"(?<=\d)\.(?=\d{1,2}(?!\d))", ",", str(testo))
+    t = re.sub(r"(\d) %", r"\1%", t)
+    return t.replace("%. ", "%; ")
+
+
+def co2_metodologia(sedi: list, econ: dict, carburante: str) -> Optional[dict]:
+    """CO2 del piano con la libreria carbon (metodologia allineata alla ISO 14064-2), sugli stessi
+    dati del business case: i km elettrici sono quelli che producono i litri evitati del risparmio,
+    i kWh sono quelli dell'economia. Include la benzina residua dei PHEV, la quota biogenica e lo
+    sconto per incertezza calcolato (IPCC Approach 1), come il modulo Carbon Accounting."""
+    from josa_core.carbon.quantify import CarbonAssumptions, EnergyActivity, GroupActivity, quantify
+    consumo = float(econ.get("consumo_carburante_l100km") or 6.0)
+    q_pub = float(econ.get("quota_ricarica_pubblica_pct") or 0) / 100.0
+    gruppi, kwh = [], 0.0
+    for s in sedi:
+        e = s.get("economia") or {}
+        if e.get("km_convertiti_anno"):
+            # economia con i km dell'anno espliciti: un gruppo per sede, km a carburante delle PHEV dichiarati
+            km_tot = float(e["km_convertiti_anno"])
+            l_oggi = float(e.get("litri_oggi_anno") or km_tot * consumo / 100)
+            km_term = float(e.get("km_phev_a_carburante_anno") or 0)
+            l_phev = float(e.get("litri_phev_anno") or km_term * consumo / 100)
+            if km_tot > 0 and l_oggi > 0:
+                gruppi.append(GroupActivity(gruppo=s["nome"], n_veicoli=int(s.get("n_bev") or 0) + int(s.get("n_phev") or 0),
+                                            km=km_tot, km_termici_phev=km_term,
+                                            l100km_benzina_phev=(100 * l_phev / km_term) if km_term else consumo,
+                                            baseline_km_l=km_tot / l_oggi))
+                kwh += float(e.get("kwh_anno") or 0)
+            continue
+        litri = float(e.get("litri_evitati_anno") or 0)
+        qe = float(e.get("quota_elettrica_phev_pct") or 70) / 100.0
+        n_b, n_p = int(s.get("n_bev") or 0), int(s.get("n_phev") or 0)
+        den = n_b + n_p * qe
+        if litri <= 0 or den <= 0:
+            continue
+        km_v = litri * 100.0 / consumo / den        # km annui per veicolo coerenti con i litri evitati
+        if n_b:
+            gruppi.append(GroupActivity(gruppo=f"{s['nome']} BEV", n_veicoli=n_b, km=n_b * km_v,
+                                        baseline_km_l=100.0 / consumo))
+        if n_p:
+            gruppi.append(GroupActivity(gruppo=f"{s['nome']} PHEV", n_veicoli=n_p, km=n_p * km_v,
+                                        km_termici_phev=n_p * km_v * (1 - qe), l100km_benzina_phev=consumo,
+                                        baseline_km_l=100.0 / consumo))
+        kwh += float(e.get("kwh_anno") or 0)
+    if not gruppi:
+        return None
+    # valori annui passati come "giorno tipo" con 1 giorno operativo: il risultato e' gia' annuo
+    r = quantify(gruppi, EnergyActivity(kwh_deposito=kwh * (1 - q_pub), kwh_pubblica=kwh * q_pub),
+                 CarbonAssumptions(giorni_operativi_anno=1,
+                                   baseline_combustibile="benzina" if carburante == "benzina" else "diesel"))
+    pf = r.get("progetto_per_fonte_tco2e") or {}
+    return {"baseline_t": r["baseline_tco2e"], "progetto_t": r["progetto_tco2e"],
+            "elettrico_t": pf.get("deposito", 0) + pf.get("pubblica", 0) + pf.get("domestica", 0),
+            "phev_benzina_t": pf.get("phev_benzina", 0), "lorda_t": r["riduzione_lorda_tco2e"],
+            "netta_t": r["riduzione_netta_tco2e_anno"], "riduzione_pct": r["riduzione_pct"],
+            "sconto_pct": (r.get("incertezza") or {}).get("sconto_applicato_pct", 0.0),
+            "km": r.get("km_periodo"), "kwh": kwh}
 
 
 def _alimentazione_attuale(profilo: dict) -> str:
@@ -617,6 +714,132 @@ def analisi_da_percorso_guidato(req: dict) -> dict:
 
 # ── costruzione del report ────────────────────────────────────────────────
 
+def _data_it(v) -> str:
+    try:
+        x = _dt.date.fromisoformat(str(v)[:10])
+        return f"{x.day:02d}/{x.month:02d}/{x.year}"
+    except (TypeError, ValueError):
+        return str(v) if v else "–"
+
+
+def _pct_segno(v: float, dec: int = 1) -> str:
+    return ("+" if v > 0 else "−" if v < 0 else "") + num(abs(v), dec) + "%"
+
+
+def _verdetto(van, van10, rientro: str, par: dict, capex: float, risparmio: float, co2: Optional[dict],
+              n_veicoli: int, scen: Optional[dict] = None) -> list:
+    """Le tre risposte che il cliente cerca nella prima pagina: conviene, quanto margine c'e', quanta CO2."""
+    righe = []
+    if van is not None and van >= 0:
+        righe.append(["Conviene?", f"Sì: il piano si ripaga in {rientro} e crea {eur(van)} di valore attualizzato "
+                                   f"in 5 anni ({eur(van10)} in {VITA_UTILE_ANNI} anni)."])
+    elif van10 is not None and van10 >= 0:
+        righe.append(["Conviene?", f"Sì, sulla vita utile delle colonnine: rientro in {rientro}. Il VAN è negativo a 5 anni "
+                                   f"({eur(van)}) e positivo a {VITA_UTILE_ANNI} anni ({eur(van10)})."])
+    else:
+        righe.append(["Conviene?", f"Non con i dati attuali: rientro in {rientro}, VAN a 5 anni {eur(van)} e a "
+                                   f"{VITA_UTILE_ANNI} anni {eur(van10)}. Le leve per renderlo conveniente sono qui sotto."])
+    kc, kr = par.get("k_capex"), par.get("k_risp")
+    leve = []
+    pos = van is not None and van >= 0
+    if kc is not None and kc > 0:
+        leve.append(("CAPEX fino a " if pos else "un CAPEX di ") + f"{eur(capex * kc)} ({_pct_segno((kc - 1) * 100, 0)})")
+    if kr is not None and kr > 0:
+        leve.append(("risparmio fino a " if pos else "un risparmio di ") + f"{eur(risparmio * kr)} l'anno ({_pct_segno((kr - 1) * 100, 0)})")
+    if leve:
+        if van is not None and van >= 0:
+            righe.append(["Quanto margine c'è?", "Il VAN a 5 anni resta positivo con " + " oppure ".join(leve) +
+                          ", una variabile alla volta (Cap. {cap:econ})."])
+        else:
+            righe.append(["Cosa lo rende conveniente?", "Il VAN a 5 anni va in pari con " + " oppure ".join(leve) +
+                          ", una variabile alla volta (Cap. {cap:econ})."])
+    pr = (scen or {}).get("prudente")
+    if pr and pr.get("van_eur") is not None:
+        righe.append(["E nel caso prudente?", f"Se le ibride fanno solo {num(pr.get('autonomia_phev_km'))} km al giorno in "
+                      f"elettrico il risparmio scende a {eur(pr.get('risparmio_a_regime_eur'))} l'anno e il VAN a 5 anni è "
+                      f"{eur(pr.get('van_eur'))} (Cap. {{cap:robust}})."])
+    if co2:
+        righe.append(["Quanta CO₂ si evita?", f"{num(co2['netta_t'], 1)} tCO₂ l'anno a regime (−{num(co2['riduzione_pct'])}%), "
+                                              "valore prudente al netto dell'incertezza (Cap. {cap:esg})."])
+    return righe
+
+
+def _pareggio_testo(van) -> str:
+    if van is not None and van >= 0:
+        return ("Il piano ha VAN positivo a 5 anni. La tabella indica fin dove ogni variabile può peggiorare, da sola, "
+                "prima che il VAN vada a zero.")
+    return ("Il piano ha VAN negativo a 5 anni. La tabella indica quanto deve migliorare ogni variabile, da sola, per "
+            "portarlo a zero: sono le leve su cui lavorare con i preventivi e con il contratto di fornitura dell'energia.")
+
+
+def _righe_pareggio(par: dict, capex: float, risparmio: float, econ: dict, sedi: list, kwh_anno: float,
+                    litri: float) -> list:
+    righe = []
+    kc, kr = par.get("k_capex"), par.get("k_risp")
+    if kc is not None and kc > 0:
+        righe.append(["CAPEX totale", eur(capex), eur(capex * kc), _pct_segno((kc - 1) * 100)])
+    if kr is not None:
+        righe.append(["Risparmio a regime (€/anno)", eur(risparmio), eur(risparmio * kr), _pct_segno((kr - 1) * 100)])
+        delta = risparmio * (1 - kr)          # di quanto puo' scendere (o deve salire) il risparmio
+        p_en = sum(float(s["economia"].get("prezzo_energia_medio_eur_kwh") or 0) * float(s["economia"].get("kwh_anno") or 0)
+                   for s in sedi) / kwh_anno if kwh_anno else 0
+        if p_en > 0:
+            p2 = p_en + delta / kwh_anno
+            if p2 > 0:
+                righe.append(["Prezzo medio dell'energia di ricarica (€/kWh)", num(p_en, 3), num(p2, 3),
+                              _pct_segno((p2 / p_en - 1) * 100)])
+        p_c = float(econ.get("prezzo_carburante_eur_l") or 0)
+        if p_c > 0 and litri > 0:
+            p3 = p_c - delta / litri
+            if p3 > 0:
+                righe.append([f"Prezzo del carburante (€/l)", num(p_c, 3), num(p3, 3), _pct_segno((p3 / p_c - 1) * 100)])
+    return righe
+
+
+def costo_per_luogo(sedi: list, extra_sedi: dict, econ: dict) -> Optional[dict]:
+    """Costo al giorno di un'auto tipo della flotta per luogo di ricarica (casa, azienda, pubblica),
+    confrontato con l'auto a combustione di oggi. Stessi prezzi, consumi e quota elettrica dei PHEV
+    del business case; i km sono la media della flotta pesata sui veicoli."""
+    p_c = econ.get("prezzo_carburante_eur_l")
+    l100 = econ.get("consumo_carburante_l100km")
+    prezzi = [("A casa", econ.get("prezzo_energia_domestica_eur_kwh")),
+              ("In azienda", econ.get("prezzo_energia_aziendale_eur_kwh")),
+              ("Colonnina pubblica", econ.get("prezzo_energia_pubblica_eur_kwh"))]
+    if not p_c or not l100 or not all(v for _, v in prezzi):
+        return None
+    tipi = {}
+    for s in sedi:
+        ex = extra_sedi.get(s["nome"], {})
+        cons = {str(g.get("gruppo", "")).upper(): g.get("consumo_kwh_km") for g in (ex.get("gruppi") or []) if isinstance(g, dict)}
+        qe = float((s.get("economia") or {}).get("quota_elettrica_phev_pct") or 70) / 100.0
+        for tipo, n, km in (("BEV", s.get("n_bev") or 0, ex.get("km_giornalieri_bev") or s["km_giornalieri"]),
+                            ("PHEV", s.get("n_phev") or 0, ex.get("km_giornalieri_phev") or s["km_giornalieri"])):
+            if not n:
+                continue
+            t = tipi.setdefault(tipo, {"n": 0, "km": 0.0, "kwh_km": 0.0, "qe": 0.0})
+            t["n"] += n
+            t["km"] += n * float(km)
+            t["kwh_km"] += n * float(cons.get(tipo) or 0.2)
+            t["qe"] += n * (qe if tipo == "PHEV" else 1.0)
+    if not tipi:
+        return None
+    out = {"prezzo_carburante": p_c, "l100": l100, "tipi": []}
+    for tipo in ("PHEV", "BEV"):
+        t = tipi.get(tipo)
+        if not t:
+            continue
+        n = t["n"]
+        km, kwh_km, qe = t["km"] / n, t["kwh_km"] / n, t["qe"] / n
+        km_el, km_term = km * qe, km * (1 - qe)
+        kwh = km_el * kwh_km
+        carb_resto = km_term * l100 / 100 * p_c
+        oggi = km * l100 / 100 * p_c
+        righe = [(lab, kwh * pr + carb_resto) for lab, pr in prezzi]
+        out["tipi"].append(dict(tipo=tipo, n=n, km=km, km_el=km_el, km_term=km_term, kwh=kwh,
+                                litri_resto=km_term * l100 / 100, carb_resto=carb_resto, oggi=oggi, righe=righe))
+    return out
+
+
 def costruisci_report(analisi: dict, cliente: dict, grafici=None) -> Doc:
     """analisi: risposta di /api/v1/chat/analyze. cliente: ragione_sociale, referente,
     data_emissione (AAAA-MM-GG), riferimento, emesso_da, note_team, messaggio_chiave."""
@@ -707,6 +930,19 @@ def costruisci_report(analisi: dict, cliente: dict, grafici=None) -> Doc:
     verificate = bool(g.get("tutte_verificate"))
     toll = metodo.get("tolleranza_tra_veicoli_min", 60)
     stress = g.get("stress_wallbox_non_usata")
+    base5 = _variante_bc(bc, capex, rete, risparmio, tasso)
+    pb_esteso = pb if pb is not None else base5["payback_esteso_mesi"]
+    rientro = rientro_txt(pb, pb_esteso)
+    van10 = _variante_bc(bc, capex, rete, risparmio, tasso, anni=VITA_UTILE_ANNI)["van_eur"]
+    par = pareggio(bc, capex, rete, risparmio, tasso) if capex > 0 and risparmio > 0 else {}
+    carb = _alimentazione_attuale(profilo)
+    try:
+        co2 = co2_metodologia(sedi, econ, carb)
+    except Exception:  # pragma: no cover - dati incompleti: il report esce senza il calcolo carbon
+        co2 = None
+    voci_inv = ["colonnine"] + (["linea elettrica"] if g.get("infrastruttura_eur") else []) + \
+               (["wallbox domestiche"] if g.get("n_wallbox_casa") else [])
+    inv_txt = f"{eur(capex)} di investimento ({_elenco(voci_inv)})"
 
     # ── Executive Summary ──
     d.h1("Executive Summary")
@@ -715,16 +951,18 @@ def costruisci_report(analisi: dict, cliente: dict, grafici=None) -> Doc:
         chiave = (f"{nome} può elettrificare {n_veicoli} veicoli " + (f"su {len(sedi)} sedi " if multi else "") +
                   f"con {ac} punti AC" + (f" e {dc} DC" if dc else "") +
                   " in sede, nel numero minimo calcolato dall'algoritmo Y35 e verificato su settimane simulate. "
-                  f"Il piano richiede {eur(capex)} di hardware e genera un risparmio di {eur(risparmio)} l'anno a regime: "
-                  f"rientro in {mesi_txt(pb)} e VAN a 5 anni di {eur(van)} (sconto {num(tasso * 100)}%).")
+                  f"Il piano richiede {inv_txt} e genera un risparmio di {eur(risparmio)} l'anno a regime: "
+                  f"rientro in {rientro} e VAN a 5 anni di {eur(van)} (sconto {num(tasso * 100)}%).")
     d.chiave(chiave)
+    d.tab("Il verdetto in sintesi", ["Domanda", "Risposta"], _verdetto(
+        van, van10, rientro, par, capex, risparmio, co2, n_veicoli, g.get("scenari")), allinea="ll", larghezze=[2.6, 6.6])
     d.tab("Il filo logico del report", ["Domanda", "Risposta di sintesi", "Dove"], [
         ["1. Da dove partiamo?", f"{n_veicoli} veicoli" + (f" su {len(sedi)} sedi" if multi else "") +
          f", {n_phev} PHEV e {n_bev} BEV nel piano", "Cap. {cap:flotta}–{cap:ipotesi}"],
         ["2. Quanta energia e potenza servono?", f"{num(e_sede)} kWh al giorno in sede; potenza gestita dal DLM "
          f"entro {num(sum(float(s.get('picco_kw') or 0) for s in sedi))} kW", "Cap. {cap:metodo}–{cap:dim}"],
         ["3. Quanti punti?", f"{ac} punti AC" + (f" + {dc} DC" if dc else "") + " calcolati con l'algoritmo Y35", "Cap. {cap:dim}"],
-        ["4. Conviene?", f"CAPEX {eur(capex)}, risparmio {eur(risparmio)}/anno, rientro {mesi_txt(pb)}", "Cap. {cap:econ}"],
+        ["4. Conviene?", f"CAPEX {eur(capex)}, risparmio {eur(risparmio)}/anno, rientro {rientro}", "Cap. {cap:econ}"],
         ["5. Quanto è robusto?", "Verifica settimanale, stress test e sensibilità economica", "Cap. {cap:robust}"],
         ["6. Come si procede?", "Percorso a gate e KPI di governo", "Cap. {cap:impl}, {cap:concl}"],
     ], allinea="lll", larghezze=[2.6, 5.4, 1.2])
@@ -767,18 +1005,23 @@ def costruisci_report(analisi: dict, cliente: dict, grafici=None) -> Doc:
     if g.get("n_wallbox_casa"):
         righe_bc.append([f"Wallbox domestiche ({g['n_wallbox_casa']})", eur(g.get("capex_wallbox_casa_eur"))])
     righe_bc += [["CAPEX totale", eur(capex)],
-                 ["Adeguamento della rete", eur(rete) + (" (incluso nel business case)" if rete_incl else " (voce separata)")],
+                 ["Adeguamento della fornitura (distributore)",
+                  (eur(rete) + (" (incluso nel business case)" if rete_incl else " (voce separata)")) if rete > 0
+                  else "non indicato: da verificare con il sopralluogo"],
                  ["Risparmio a regime", eur(risparmio) + " l'anno"],
-                 ["Rientro", mesi_txt(pb)],
+                 ["Rientro", rientro],
                  [f"VAN a 5 anni (sconto {num(tasso * 100)}%)", eur(van)],
-                 ["Con l'adeguamento della rete" if not rete_incl else "Senza l'adeguamento della rete",
-                  f"rientro {mesi_txt((con_rete if not rete_incl else senza_rete).get('payback_mesi'))}, "
-                  f"VAN {eur((con_rete if not rete_incl else senza_rete).get('van_eur'))}"]]
+                 [f"VAN a {VITA_UTILE_ANNI} anni (vita utile delle colonnine)", eur(van10)]]
+    if rete > 0:
+        righe_bc.append(["Con l'adeguamento della rete" if not rete_incl else "Senza l'adeguamento della rete",
+                         f"rientro {mesi_txt((con_rete if not rete_incl else senza_rete).get('payback_mesi'))}, "
+                         f"VAN {eur((con_rete if not rete_incl else senza_rete).get('van_eur'))}"])
     d.tab("Sintesi del business case", ["Voce", "Valore"], righe_bc, allinea="lr", larghezze=[4, 5.2])
 
     d.h2("Condizioni di validità")
-    d.p("Il risultato vale con i dati forniti e con le ipotesi standard Y35 usate al posto dei dati mancanti:")
-    d.elenco(ipotesi[:12])
+    d.p("Il risultato vale con i dati forniti e con le ipotesi standard Y35 usate al posto dei dati mancanti. "
+        "Le principali sono qui sotto; l'elenco completo è nel Capitolo {cap:ipotesi}.")
+    d.elenco([_it(x) for x in ipotesi[:6]])
 
     # ── 1. Punto di partenza ──
     d.cap("flotta", f"Punto di Partenza: la Flotta {nome}")
@@ -836,15 +1079,38 @@ def costruisci_report(analisi: dict, cliente: dict, grafici=None) -> Doc:
     for k, lab, fmt in [("presenza_pct", "Presenza in sede nei giorni lavorativi", lambda v: pct(v)),
                         ("giorni_lavorativi_anno", "Giorni lavorativi all'anno", lambda v: num(v)),
                         ("quota_ricarica_pubblica_pct", "Quota di ricarica pubblica", lambda v: pct(v)),
-                        ("quota_elettrica_phev_pct", "PHEV: quota di km in elettrico", lambda v: pct(v)),
+                        ("quota_elettrica_phev_pct", "PHEV: quota di km in elettrico", lambda v: pct(v)) if not any(
+                            (s.get("economia") or {}).get("km_elettrici_anno") for s in sedi) else (None, None, None),
                         ("quota_sede_con_wallbox_pct", "Energia in sede di chi ha la wallbox", lambda v: pct(v)),
                         ("costo_wallbox_casa_eur", "Costo della wallbox domestica", lambda v: eur(v))]:
-        if econ.get(k) is not None:
+        if k and econ.get(k) is not None:
             righe.append([lab, fmt(econ[k]), "dato del cliente" if profilo.get(k) is not None else "ipotesi standard Y35"])
     if righe:
         d.tab("Parametri di uso e ricarica", ["Voce", "Valore", "Origine"], righe, allinea="lrl", larghezze=[3.6, 1.8, 3.6])
+    tab_ip = [x for x in (analisi.get("ipotesi_tabella") or []) if isinstance(x, dict)]
+    if tab_ip:
+        d.sez("Tabella delle ipotesi: valore, fonte e data")
+        righe = []
+        for x in tab_ip:
+            v = x.get("valore")
+            if isinstance(v, dict):
+                v = " / ".join(f"{num(z) if isinstance(z, (int, float)) else z}" for z in v.values()) + \
+                    f" ({' / '.join(str(k) for k in v)})"
+            elif isinstance(v, (list, tuple)):
+                v = " / ".join(num(z) if isinstance(z, (int, float)) else str(z) for z in v)
+            elif isinstance(v, bool):
+                v = "sì" if v else "no"
+            elif isinstance(v, (int, float)):
+                v = num(v) if float(v).is_integer() else f"{float(v):.3f}".rstrip("0").replace(".", ",")
+            righe.append([_it(x.get("descrizione") or x.get("voce") or ""), f"{v} {x.get('unita') or ''}".strip(),
+                          _it(x.get("fonte") or "–"), _data_it(x.get("data")),
+                          "dato del cliente" if x.get("origine") == "cliente" else "standard Y35"])
+        d.tab("Ipotesi usate nel calcolo, con fonte e data", ["Voce", "Valore", "Fonte", "Data", "Origine"], righe,
+              allinea="lrlll", larghezze=[3.2, 1.6, 3.0, 1.2, 1.4])
+        d.p("Un'unica tabella alimenta dimensionamento, business case, CO₂ e report: ogni valore si sostituisce con il "
+            "dato del cliente quando è disponibile, e il calcolo si aggiorna con gli stessi criteri.")
     d.sez("Ipotesi standard Y35 usate al posto dei dati mancanti")
-    d.elenco(ipotesi)
+    d.elenco([_it(x) for x in ipotesi])
     d.p("Ogni ipotesi va sostituita con il dato reale in fase esecutiva: Y35 aggiorna il calcolo con gli stessi criteri.")
 
     # ── 3. Metodologia ──
@@ -874,9 +1140,47 @@ def costruisci_report(analisi: dict, cliente: dict, grafici=None) -> Doc:
     d.chiave("Messaggio chiave. Si carica dove costa meno e dove l'auto sta ferma: prima la sede, poi, se conviene, "
              "la casa, per ultima la rete pubblica.")
     pa, pd_, pp = econ.get("prezzo_energia_aziendale_eur_kwh"), econ.get("prezzo_energia_domestica_eur_kwh"), econ.get("prezzo_energia_pubblica_eur_kwh")
+    luogo = costo_per_luogo(sedi, extra_sedi, econ)
+    if luogo:
+        d.sez("Quanto costa un'auto al giorno, secondo dove si ricarica")
+        for t in luogo["tipi"]:
+            if t["tipo"] == "PHEV" and t["km_term"] < 0.5:
+                d.p(f"Esempio di una giornata. Un'auto ibrida plug-in della flotta percorre in media {num(t['km'])} km al giorno: "
+                    f"con una ricarica completa li fa tutti a batteria ({num(t['kwh'], 1)} kWh), senza usare carburante. "
+                    "Il costo dipende solo da dove si ricarica.")
+            elif t["tipo"] == "PHEV":
+                d.p(f"Esempio di una giornata. Un'auto ibrida plug-in della flotta percorre in media {num(t['km'])} km al giorno: "
+                    f"i primi {num(t['km_el'])} km a batteria ({num(t['kwh'], 1)} kWh) e i restanti {num(t['km_term'])} km a carburante "
+                    f"({num(t['litri_resto'], 1)} litri a {num(luogo['l100'], 1)} l/100 km, {eur2(t['carb_resto'])}). "
+                    "Il costo dell'elettrico dipende da dove si ricarica; quello del carburante resta uguale.")
+            else:
+                d.p(f"Un'auto elettrica (BEV) della flotta percorre in media {num(t['km'])} km al giorno con {num(t['kwh'], 1)} kWh: "
+                    "tutto il costo dipende da dove si ricarica.")
+        righe = []
+        for t in luogo["tipi"]:
+            righe.append([f"Auto di oggi a combustione, {num(t['km'])} km ({num(luogo['l100'], 1)} l/100 km, "
+                          f"€ {num(luogo['prezzo_carburante'], 2)}/l)", eur2(t["oggi"]), "–", "–"])
+            for lab, c in t["righe"]:
+                righe.append([f"{t['tipo']} ricaricata {lab.lower().replace('colonnina pubblica', 'alla colonnina pubblica')}",
+                              eur2(c), eur2(t["oggi"] - c), eur((t["oggi"] - c) * giorni)])
+        d.tab("Costo di energia e carburante per auto al giorno, per luogo di ricarica",
+              ["Auto e ricarica", "Costo al giorno", "Risparmio al giorno", f"Risparmio in {giorni} giorni"], righe,
+              allinea="lrrr", larghezze=[4.2, 1.6, 1.7, 1.8])
+        peggio = [f"{t['tipo']} {lab.lower()}" for t in luogo["tipi"] for lab, c in t["righe"] if c >= t["oggi"]]
+        d.p("Il risparmio si fa dove l'auto sta ferma e l'energia costa meno. " +
+            (f"Con la sola ricarica pubblica si spende più di oggi ({_elenco(peggio)}): è il motivo per cui il piano "
+             "porta in sede la maggior parte dell'energia. " if peggio else
+             "Anche con la ricarica pubblica si spende meno di oggi, ma il risparmio si riduce molto. ") +
+            "Per le ibride plug-in il risultato vale se l'auto viene ricaricata ogni giorno: un'ibrida che non si "
+            "ricarica viaggia a carburante e il risparmio sparisce.")
     d.sez("Massimizzare la ricarica in azienda")
-    d.p(f"La ricarica in sede è la più economica" + (f" (€ {num(pa, 2)}/kWh contro € {num(pp, 2)} in pubblico)" if pa and pp else "") +
-        ": la strategia serve in sede l'intera energia dei giorni di presenza, nella finestra di sosta.")
+    if pa and pd_ and pd_ < pa:
+        d.p(f"La ricarica in sede (€ {num(pa, 2)}/kWh) costa poco più di quella a casa (€ {num(pd_, 2)}/kWh) e molto meno di "
+            f"quella pubblica" + (f" (€ {num(pp, 2)}/kWh)" if pp else "") + ", ed è l'unica che l'azienda controlla e misura: "
+            "la strategia serve in sede l'intera energia dei giorni di presenza, nella finestra di sosta.")
+    else:
+        d.p(f"La ricarica in sede è la più economica" + (f" (€ {num(pa, 2)}/kWh contro € {num(pp, 2)} in pubblico)" if pa and pp else "") +
+            ": la strategia serve in sede l'intera energia dei giorni di presenza, nella finestra di sosta.")
     d.sez("Ricarica domestica")
     d.p("La wallbox a casa si propone dove il conducente la può installare" + (f" (energia a € {num(pd_, 2)}/kWh)" if pd_ else "") +
         ": sostituisce la ricarica pubblica nei giorni fuori ufficio. È un plus da incentivare, non una condizione del piano.")
@@ -911,7 +1215,7 @@ def costruisci_report(analisi: dict, cliente: dict, grafici=None) -> Doc:
     for i, s in enumerate(sedi, 1):
         cfg = s["configurazione_raccomandata"]
         ver = s.get("verifica_settimanale") or {}
-        d.sez(f"Sede di {s['nome']}")
+        d.sez(s['nome'] if str(s['nome']).lower().startswith('sede') else f"Sede di {s['nome']}")
         d.p(f"{s['n_phev'] + s['n_bev']} veicoli ({s['n_phev']} PHEV, {s['n_bev']} BEV), {num(s['km_giornalieri'])} km al giorno "
             f"in media, finestra in sede {s.get('finestra') or '–'}. L'ottimizzatore propone {_cfg_txt(s.get('configurazione_ottimizzatore'))}; "
             f"la verifica settimanale porta a {_cfg_txt(cfg)}.")
@@ -922,7 +1226,7 @@ def costruisci_report(analisi: dict, cliente: dict, grafici=None) -> Doc:
                  ["Copertura nel giorno tipo", pct(s.get("copertura_pct"), 1)],
                  ["Verifica settimanale", "superata" if ver.get("superata") else
                   "non superata in: " + ", ".join(ver.get("scenari_non_superati") or [])]]
-        d.tab(f"Risultati per la sede di {s['nome']}", ["Voce", "Valore"], righe, allinea="lr", larghezze=[4, 5.2])
+        d.tab(f"Risultati — {s['nome']}", ["Voce", "Valore"], righe, allinea="lr", larghezze=[4, 5.2])
         if grafici:
             tl = _profilo_potenza(s)
             if tl:
@@ -972,7 +1276,7 @@ def costruisci_report(analisi: dict, cliente: dict, grafici=None) -> Doc:
                 limitati.append(x)
             righe.append([pct(x["quota"]) + (" (piano)" if x.get("attuale") else (" (oggi)" if x.get("dichiarata") else "")), x["wallbox"], num(x["energia_sede"]),
                           f"{x['punti_ac']}" + (" *" if lim else ""), pct(x.get("copertura_min"), 1), eur(x["capex"]),
-                          eur(x["costo_energia"]), eur(x["risparmio"]), mesi_txt(x["payback_mesi"]), eur(x["van_eur"])])
+                          eur(x["costo_energia"]), eur(x["risparmio"]), rientro_txt(x["payback_mesi"], x.get("payback_esteso_mesi")), eur(x["van_eur"])])
         d.tab("Scenari di ricarica a casa (stessa flotta, stessi prezzi, stessa rampa del piano)",
               ["Quota casa", "Wallbox", "kWh/g in sede", "Punti AC", "Copertura", "CAPEX",
                "Costo energia", "Risparmio", "Rientro", "VAN 5 anni"], righe,
@@ -997,12 +1301,25 @@ def costruisci_report(analisi: dict, cliente: dict, grafici=None) -> Doc:
         if righe:
             d.tab("Risparmio di energia per wallbox rispetto allo scenario senza casa",
                   ["Quota casa", "Wallbox", "Risparmio €/anno per wallbox", "Rientro della wallbox"], righe)
-        d.p(f"Criterio Y35: la wallbox si propone al conducente quando fa risparmiare almeno € 500 l'anno, cioè "
-            f"rientra in circa 3 anni (costo {eur(econ.get('costo_wallbox_casa_eur', 1500))}). Con energia a casa "
-            f"a {num(econ.get('prezzo_energia_domestica_eur_kwh'), 2)} €/kWh e in sede a "
-            f"{num(econ.get('prezzo_energia_aziendale_eur_kwh'), 2)} €/kWh il vantaggio economico viene "
-            "soprattutto dai punti e dalla potenza che non servono in sede, oltre che dalla ricarica pubblica evitata "
-            "nei giorni fuori ufficio.")
+        p_casa, p_sede = econ.get("prezzo_energia_domestica_eur_kwh"), econ.get("prezzo_energia_aziendale_eur_kwh")
+        conv = [x for x in casa if x["wallbox"] and (x.get("risparmio_per_wallbox") or 0) >= 500]
+        zero = next((x for x in casa if x["quota"] == 0), None)
+        meglio = max((x for x in casa if x["wallbox"]), key=lambda x: x.get("van_eur") or -1e12, default=None)
+        prezzi_txt = (f"Con energia a casa a {num(p_casa, 2)} €/kWh e in sede a {num(p_sede, 2)} €/kWh " if p_casa and p_sede else "")
+        if conv:
+            testo_wb = (prezzi_txt + "il criterio è soddisfatto: la wallbox conviene, per l'energia e per i punti e la "
+                        "potenza che non servono in sede, oltre che per la ricarica pubblica evitata nei giorni fuori ufficio.")
+        elif zero and meglio and (meglio.get("van_eur") or -1e12) > (zero.get("van_eur") or -1e12):
+            testo_wb = (prezzi_txt + "la wallbox non rientra con il solo risparmio di energia. Il piano nel suo insieme "
+                        f"però migliora con il {pct(meglio['quota'])} dei conducenti a casa (VAN {eur(meglio['van_eur'])} "
+                        f"contro {eur(zero['van_eur'])} senza casa), perché in sede servono meno punti e meno linea: "
+                        "la wallbox si giustifica per questo, non per il risparmio del singolo conducente.")
+        else:
+            testo_wb = (prezzi_txt + "il criterio non è soddisfatto: l'energia a casa non costa meno di quella in sede e i "
+                        "punti risparmiati in sede non compensano il costo delle wallbox. Conviene proporla solo a chi fa "
+                        "molti giorni fuori ufficio (evita la ricarica pubblica) o con un prezzo dell'energia domestica più basso.")
+        d.p("Criterio Y35: la wallbox si propone al conducente quando fa risparmiare almeno € 500 l'anno, cioè "
+            f"rientra in circa 3 anni (costo {eur(econ.get('costo_wallbox_casa_eur', 1500))}). " + testo_wb)
         d.sez("Politica di incentivo")
         d.elenco([
             "Rimborso a kWh dell'energia caricata a casa, misurata dalla wallbox (contatore MID), al prezzo concordato.",
@@ -1014,7 +1331,8 @@ def costruisci_report(analisi: dict, cliente: dict, grafici=None) -> Doc:
     # ── 7. Piano economico ──
     d.cap("econ", "Piano Economico")
     d.chiave(f"Messaggio chiave. Con {eur(capex)} di investimento" + (" (punti di ricarica e linea elettrica)" if g.get("infrastruttura_eur") else " di hardware") + f" il piano risparmia {eur(risparmio)} l'anno a regime: "
-             f"rientro in {mesi_txt(pb)} e VAN a 5 anni di {eur(van)}.")
+             f"rientro in {rientro} e VAN a 5 anni di {eur(van)}" +
+             (f" ({eur(van10)} a {VITA_UTILE_ANNI} anni)." if van10 is not None else "."))
     d.sez("Investimento: punti di ricarica e linea elettrica")
     righe = [[s["nome"], eur(s["capex_hardware_eur"]), eur(s.get("infrastruttura_eur")), eur(s.get("capex_wallbox_casa_eur")), eur(s["capex_eur"]), eur(s.get("adeguamento_rete_eur"))] for s in sedi]
     if multi:
@@ -1040,8 +1358,9 @@ def costruisci_report(analisi: dict, cliente: dict, grafici=None) -> Doc:
             "in fila lungo il parcheggio, uno ogni 2,5 m, con il quadro di campo in testa: il sopralluogo e la planimetria "
             "sostituiscono queste lunghezze.")
     d.p("I costi unitari sono quelli del catalogo Y35 e vanno confermati con preventivi dopo il sopralluogo. "
-        "L'adeguamento della rete è " + ("incluso" if rete_incl else "esposto come voce separata e non incluso") +
-        " nel rientro e nel VAN principali.")
+        + ("L'adeguamento della fornitura è " + ("incluso" if rete_incl else "esposto come voce separata e non incluso") +
+           " nel rientro e nel VAN principali." if rete > 0 else
+           "L'adeguamento della fornitura con il distributore non è indicato e non è nel rientro: si verifica al sopralluogo."))
     d.sez("Risparmio annuo")
     righe = []
     for s in sedi:
@@ -1077,6 +1396,15 @@ def costruisci_report(analisi: dict, cliente: dict, grafici=None) -> Doc:
          if bc.get("da_calendario_nlt") else
          f"Rampa di adozione standard Y35: {', '.join(pct(r * 100) for r in rampa)} del risparmio a regime nei primi anni. ") +
         f"VAN calcolato al {num(tasso * 100)}% sui 5 anni.")
+    if par:
+        d.sez("Punto di pareggio e margine di sicurezza")
+        d.p(_pareggio_testo(van))
+        d.tab("Valori a cui il VAN a 5 anni è pari a zero (una variabile alla volta, le altre come nel piano)",
+              ["Variabile", "Nel piano", "Pareggio", "Margine"], _righe_pareggio(par, capex, risparmio, econ, sedi, kwh_anno, litri),
+              allinea="lrrr", larghezze=[3.6, 1.9, 1.9, 1.8])
+        d.p("Il margine dice di quanto può peggiorare ciascuna variabile prima che il piano smetta di ripagarsi in 5 anni "
+            "(se il VAN è negativo, di quanto deve migliorare). È il dato da confrontare con i preventivi dopo il "
+            "sopralluogo e con l'andamento dei prezzi di energia e carburante.")
     d.sez("Adeguamento della rete")
     if rete > 0:
         d.tab("Rientro e VAN con e senza l'adeguamento della rete", ["Caso", "Rientro", "VAN a 5 anni"], [
@@ -1093,19 +1421,26 @@ def costruisci_report(analisi: dict, cliente: dict, grafici=None) -> Doc:
     canone_txt = "canone termico indicato dal cliente" if canone_rif else "canone medio di mercato (Dataforce, 4° trim. 2025)"
     canone_rif = canone_rif or CANONE_RIFERIMENTO_EUR
     d.sez("Premio di canone sostenibile")
+    premi = []
     casi_premio = [("Piano raccomandato", van)] + [(f"Casa {pct(x['quota'])}", x["van_eur"]) for x in casa if not x.get("attuale")]
     righe = []
     for lab, v in casi_premio:
         pr = premio_canone(v, rampa or [0.3, 0.9, 1.0], n_conv, tasso)
-        righe.append([lab, eur(v), eur(pr) if pr is not None else "–",
-                      pct(100 * pr / canone_rif, 1) if pr is not None else "–", pct(100 * pr / 700, 1) if pr is not None else "–"])
+        if pr is not None:
+            premi.append(pr)
+        righe.append([lab, eur(v), (("+ " if pr >= 0 else "") + eur(pr)) if pr is not None else "–",
+                      _pct_segno(100 * pr / canone_rif) if pr is not None else "–",
+                      _pct_segno(100 * pr / 700) if pr is not None else "–"])
     d.tab("Premio massimo di canone per veicolo elettrificato (VAN a 5 anni pari a zero)",
-          ["Scenario", "VAN a 5 anni", "Premio max €/mese", f"% di {eur(canone_rif)}", "% di € 700"], righe,
+          ["Scenario", "VAN a 5 anni", "Differenza di canone €/mese", f"% di {eur(canone_rif)}", "% di € 700"], righe,
           larghezze=[2.6, 1.6, 1.6, 1.5, 1.3])
     d.p(f"Il premio di canone è la differenza mensile che l'azienda può pagare per un veicolo plug-in rispetto al "
         f"termico ({n_conv} veicoli convertiti, stessa rampa del risparmio) restando a VAN zero sui 5 anni. "
         f"Riferimento: {canone_txt}, {eur(canone_rif)} al mese IVA esclusa; € 700 per il segmento medio-alto. "
-        "Il premio non entra nel VAN del piano: serve a confrontare le offerte di noleggio.")
+        "Il premio non entra nel VAN del piano: serve a confrontare le offerte di noleggio." +
+        (" Un valore negativo significa che, con questi numeri, il piano non lascia margine per un canone più alto: "
+         "per restare in pari a 5 anni il noleggio del veicolo elettrico dovrebbe costare meno del termico di quella "
+         "cifra al mese, oppure vanno usate le leve del punto di pareggio." if premi and min(premi) < 0 else ""))
 
     # ── 8. Implementazione ──
     d.cap("impl", "Piano di Implementazione")
@@ -1154,24 +1489,45 @@ def costruisci_report(analisi: dict, cliente: dict, grafici=None) -> Doc:
 
     # ── 9. ESG ──
     d.cap("esg", "Impatto ESG")
-    carb = _alimentazione_attuale(profilo)
     ef = EF_BENZINA_KG_L if carb == "benzina" else EF_GASOLIO_KG_L
-    t_prima = litri * ef / 1000.0
-    t_dopo = kwh_anno * EF_RETE_KG_KWH / 1000.0
-    rid = (1 - t_dopo / t_prima) * 100 if t_prima > 0 else None
-    d.chiave(f"Messaggio chiave. Il piano riduce le emissioni del perimetro convertito di circa {num(t_prima - t_dopo)} tCO₂ "
-             f"l'anno" + (f" (−{num(rid)}%)" if rid is not None else "") +
-             "; il residuo dipende dal mix elettrico e si azzera con energia rinnovabile certificata.")
-    d.sez("Riduzione delle emissioni (Scope 1 e 2)")
-    d.tab("Emissioni del perimetro convertito", ["Voce", "Quantità annua", "Fattore", "tCO₂/anno"], [
-        [f"Carburante evitato ({carb})", f"{num(litri)} l", f"{num(ef, 2)} kgCO₂/l", num(t_prima, 1)],
-        ["Energia elettrica di ricarica", f"{num(kwh_anno)} kWh", f"{num(EF_RETE_KG_KWH, 4)} kgCO₂/kWh", num(t_dopo, 1)],
-        ["Riduzione netta", "", "", num(t_prima - t_dopo, 1)],
-    ], allinea="lrrr", larghezze=[3.4, 2, 2, 1.6], totale=True)
-    d.p("Fattori: carburante dalla tabella dei parametri standard nazionali MASE (media 2022–2024); mix elettrico "
-        "ISPRA 2023 per i consumi elettrici (234,7 gCO₂/kWh). Lo Scope 1 si riduce per il carburante evitato; "
-        "l'energia di ricarica è un'emissione indiretta (Scope 2), che le garanzie di origine possono azzerare. "
-        "Metodologia allineata alla ISO 14064-2, verificabile da terza parte.")
+    if co2:
+        t_netta = co2["netta_t"]
+        rampa5 = [rampa[t] if t < len(rampa) else 1.0 for t in range(5)] if rampa else [0.3, 0.9, 1, 1, 1]
+        t_5anni = t_netta * sum(rampa5)
+        d.chiave(f"Messaggio chiave. A regime il piano riduce le emissioni della flotta di {num(t_netta, 1)} tCO₂ l'anno "
+                 f"(−{num(co2['riduzione_pct'])}% rispetto alla flotta a combustione), circa {num(t_5anni)} tCO₂ nei primi 5 anni "
+                 "con la rampa del piano. È un valore prudente: include la benzina residua dei PHEV ed è già ridotto "
+                 "dell'incertezza calcolata sui dati.")
+        d.sez("Riduzione delle emissioni (Scope 1 e 2)")
+        d.tab("Emissioni annue a regime: flotta a combustione e piano", ["Voce", "Quantità annua", "tCO₂/anno"], [
+            [f"Flotta a combustione ({carb}) sugli stessi km", f"{num(co2['km'])} km", num(co2["baseline_t"], 1)],
+            ["Piano: energia elettrica di ricarica", f"{num(co2['kwh'])} kWh", num(co2["elettrico_t"], 1)],
+        ] + ([["Piano: benzina residua dei PHEV", "", num(co2["phev_benzina_t"], 1)]] if co2["phev_benzina_t"] > 0.05 else []) + [
+            ["Riduzione lorda", "", num(co2["lorda_t"], 1)],
+            [f"Sconto per incertezza (−{num(co2['sconto_pct'], 1)}%)", "", "− " + num(co2["lorda_t"] - t_netta, 1)],
+            ["Riduzione netta dichiarabile", "", num(t_netta, 1)],
+        ], allinea="lrr", larghezze=[4.6, 2.4, 1.8], totale=True)
+        d.p(f"Stessi km, litri e kWh del business case. Fattori: {carb} {num(ef, 3)} kgCO₂/l e benzina "
+            f"{num(EF_BENZINA_KG_L, 3)} kgCO₂/l (parametri standard nazionali MASE, media 2022–2024); mix elettrico "
+            "ISPRA 2023 per i consumi elettrici (234,7 gCO₂/kWh), metodo location-based. Lo sconto per incertezza "
+            "propaga l'incertezza di km, consumi, kWh e fattori (IPCC 2006, Approach 1) e la toglie dalla riduzione, "
+            "così il numero dichiarato è prudente. Lo Scope 1 si riduce per il carburante evitato; "
+            "l'energia di ricarica è un'emissione indiretta (Scope 2), che le garanzie di origine o il fotovoltaico "
+            "in sede possono azzerare.")
+        d.p("Metodologia allineata alla ISO 14064-2, verificabile da terza parte. Questa è una stima ex-ante: "
+            "dopo l'avvio, la stessa metodologia si applica ai kWh misurati dalle colonnine e ai km reali.")
+    else:
+        t_prima = litri * ef / 1000.0
+        t_dopo = kwh_anno * EF_RETE_KG_KWH / 1000.0
+        t_netta = t_prima - t_dopo
+        d.chiave(f"Messaggio chiave. Il piano riduce le emissioni del perimetro convertito di circa {num(t_netta)} tCO₂ l'anno.")
+        d.sez("Riduzione delle emissioni (Scope 1 e 2)")
+        d.tab("Emissioni del perimetro convertito", ["Voce", "Quantità annua", "Fattore", "tCO₂/anno"], [
+            [f"Carburante evitato ({carb})", f"{num(litri)} l", f"{num(ef, 2)} kgCO₂/l", num(t_prima, 1)],
+            ["Energia elettrica di ricarica", f"{num(kwh_anno)} kWh", f"{num(EF_RETE_KG_KWH, 4)} kgCO₂/kWh", num(t_dopo, 1)],
+            ["Riduzione netta", "", "", num(t_netta, 1)],
+        ], allinea="lrrr", larghezze=[3.4, 2, 2, 1.6], totale=True)
+        d.p("Metodologia allineata alla ISO 14064-2, verificabile da terza parte.")
 
     # ── 10. Robustezza ──
     d.cap("robust", "Prove di Robustezza")
@@ -1184,13 +1540,35 @@ def costruisci_report(analisi: dict, cliente: dict, grafici=None) -> Doc:
     righe = []
     for lab, kc, kr in varianti:
         v = _variante_bc(bc, capex, rete, risparmio, tasso, kc, kr)
-        righe.append([lab, eur(capex * kc), eur(risparmio * kr), mesi_txt(v["payback_mesi"]), eur(v["van_eur"])])
+        righe.append([lab, eur(capex * kc), eur(risparmio * kr), rientro if (kc, kr) == (1.0, 1.0) else
+                      rientro_txt(v["payback_mesi"], v["payback_esteso_mesi"]), eur(v["van_eur"])])
     d.tab("Rientro e VAN a 5 anni al variare di risparmio e CAPEX", ["Prova", "CAPEX", "Risparmio a regime", "Rientro", "VAN a 5 anni"],
           righe, larghezze=[3.2, 1.5, 1.7, 1.4, 1.5])
     if grafici:
         d.img(grafici.sensibilita([r[0] for r in righe], [_variante_bc(bc, capex, rete, risparmio, tasso, kc, kr)["van_eur"]
                                                           for _, kc, kr in varianti]),
               "VAN a 5 anni nelle prove di sensibilità", larghezza=0.8)
+    scen = g.get("scenari") or {}
+    if all(k in scen for k in ("prudente", "base", "ottimo")):
+        d.sez("Scenari prudente, base e ottimo")
+        righe = []
+        c_base = float(scen["base"].get("co2_netta_t_anno") or 0)
+        for k, lab in (("prudente", "Prudente"), ("base", "Base (piano)"), ("ottimo", "Ottimo")):
+            x = scen[k]
+            r_s = float(x.get("risparmio_a_regime_eur") or 0)
+            v = _variante_bc(bc, capex, rete, risparmio, tasso, k_risp=r_s / risparmio) if risparmio else {}
+            pb_s = x.get("payback_mesi")
+            righe.append([lab, f"{num(x.get('autonomia_phev_km'))} km" if x.get("autonomia_phev_km") is not None else "–",
+                          eur(r_s), rientro if k == "base" else rientro_txt(pb_s, pb_s if pb_s is not None else v.get("payback_esteso_mesi")),
+                          eur(x.get("van_eur")),
+                          num(co2["netta_t"] * float(x.get("co2_netta_t_anno") or 0) / c_base, 1) if co2 and c_base > 0
+                          else (num(x.get("co2_netta_t_anno"), 1) if x.get("co2_netta_t_anno") is not None else "–")])
+        d.tab("Risultato se le ibride plug-in fanno più o meno km in elettrico (stesse colonnine e stesso CAPEX)",
+              ["Scenario", "Km in elettrico al giorno (PHEV)", "Risparmio a regime", "Rientro", "VAN a 5 anni", "tCO₂ evitate/anno"],
+              righe, allinea="lrrrrr", larghezze=[2, 1.9, 1.6, 1.3, 1.5, 1.4])
+        d.p("Le colonnine e il CAPEX sono dimensionati sullo scenario base e restano uguali; cambiano il risparmio e la CO₂, "
+            "perché cambiano i km che le ibride fanno a batteria. I risultati valgono se le ibride vengono ricaricate ogni "
+            "giorno: è la prima cosa da misurare con i dati delle colonnine nei primi mesi.")
     d.sez("Prove tecniche")
     righe = []
     for s in sedi:
@@ -1200,7 +1578,12 @@ def costruisci_report(analisi: dict, cliente: dict, grafici=None) -> Doc:
                               "sì" if sc.get("c5_robustezza_ok") else "no"])
     if righe:
         d.tab("Copertura negli scenari di stress tecnico", ["Sede", "Scenario", "Copertura media", "Superato"], righe, allinea="llrc")
-    if stress:
+    if stress and not stress.get("punti_ac_in_piu"):
+        d.sez("Stress test della ricarica domestica")
+        d.p(f"Se il {pct(stress.get('quota_wallbox_non_usata_pct'))} di chi ha la wallbox a casa ricaricasse comunque in sede, "
+            f"la configurazione raccomandata reggerebbe: servizio al {pct(stress.get('servizio_min_pct'), 1)} senza punti in più. "
+            "La ricarica a casa resta un plus, non una condizione del piano.")
+    elif stress:
         d.sez("Stress test della ricarica domestica")
         d.p(f"Se il {pct(stress.get('quota_wallbox_non_usata_pct'))} di chi ha la wallbox a casa ricaricasse comunque in sede, "
             f"con la configurazione raccomandata il servizio scenderebbe fino al {pct(stress.get('servizio_min_pct'), 1)}. "
@@ -1224,10 +1607,10 @@ def costruisci_report(analisi: dict, cliente: dict, grafici=None) -> Doc:
     d.elenco([
         f"{n_veicoli} veicoli plug-in a regime" + (f" su {len(sedi)} sedi" if multi else "") +
         f" richiedono {num(e_sede)} kWh al giorno in sede, serviti da {ac} punti AC" + (f" e {dc} DC" if dc else "") + " con DLM.",
-        f"L'investimento in hardware è di {eur(capex)}; il risparmio a regime è di {eur(risparmio)} l'anno.",
-        f"Rientro in {mesi_txt(pb)} e VAN a 5 anni di {eur(van)}" +
+        f"L'investimento è di {eur(capex)} ({_elenco(voci_inv)}); il risparmio a regime è di {eur(risparmio)} l'anno.",
+        f"Rientro in {rientro}, VAN a 5 anni di {eur(van)} e a {VITA_UTILE_ANNI} anni di {eur(van10)}" +
         (f"; con l'adeguamento della rete ({eur(rete)}) rientro in {mesi_txt(con_rete.get('payback_mesi'))}." if rete and not rete_incl else "."),
-        f"Le emissioni del perimetro scendono di circa {num(t_prima - t_dopo)} tCO₂ l'anno.",
+        f"Le emissioni della flotta scendono di {num(t_netta, 1)} tCO₂ l'anno a regime (valore prudente, al netto dell'incertezza).",
         "La verifica settimanale è superata in tutte le sedi." if verificate else
         "La verifica settimanale segnala scenari al limite: il vincolo è la potenza o la finestra di sosta (Cap. {cap:robust}).",
     ])
