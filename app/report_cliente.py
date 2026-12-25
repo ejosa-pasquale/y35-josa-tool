@@ -46,6 +46,11 @@ def eur(v) -> str:
     return "–" if v is None else ("−\u00a0" if v < 0 else "") + "€\u00a0" + num(abs(v))
 
 
+def eur2(v) -> str:
+    """Euro con i centesimi, per i costi al giorno."""
+    return "–" if v is None else ("−\u00a0" if v < 0 else "") + "€\u00a0" + num(abs(v), 2)
+
+
 def pct(v, dec: int = 0) -> str:
     return "–" if v is None else num(v, dec) + "%"
 
@@ -765,6 +770,50 @@ def _righe_pareggio(par: dict, capex: float, risparmio: float, econ: dict, sedi:
     return righe
 
 
+def costo_per_luogo(sedi: list, extra_sedi: dict, econ: dict) -> Optional[dict]:
+    """Costo al giorno di un'auto tipo della flotta per luogo di ricarica (casa, azienda, pubblica),
+    confrontato con l'auto a combustione di oggi. Stessi prezzi, consumi e quota elettrica dei PHEV
+    del business case; i km sono la media della flotta pesata sui veicoli."""
+    p_c = econ.get("prezzo_carburante_eur_l")
+    l100 = econ.get("consumo_carburante_l100km")
+    prezzi = [("A casa", econ.get("prezzo_energia_domestica_eur_kwh")),
+              ("In azienda", econ.get("prezzo_energia_aziendale_eur_kwh")),
+              ("Colonnina pubblica", econ.get("prezzo_energia_pubblica_eur_kwh"))]
+    if not p_c or not l100 or not all(v for _, v in prezzi):
+        return None
+    tipi = {}
+    for s in sedi:
+        ex = extra_sedi.get(s["nome"], {})
+        cons = {str(g.get("gruppo", "")).upper(): g.get("consumo_kwh_km") for g in (ex.get("gruppi") or []) if isinstance(g, dict)}
+        qe = float((s.get("economia") or {}).get("quota_elettrica_phev_pct") or 70) / 100.0
+        for tipo, n, km in (("BEV", s.get("n_bev") or 0, ex.get("km_giornalieri_bev") or s["km_giornalieri"]),
+                            ("PHEV", s.get("n_phev") or 0, ex.get("km_giornalieri_phev") or s["km_giornalieri"])):
+            if not n:
+                continue
+            t = tipi.setdefault(tipo, {"n": 0, "km": 0.0, "kwh_km": 0.0, "qe": 0.0})
+            t["n"] += n
+            t["km"] += n * float(km)
+            t["kwh_km"] += n * float(cons.get(tipo) or 0.2)
+            t["qe"] += n * (qe if tipo == "PHEV" else 1.0)
+    if not tipi:
+        return None
+    out = {"prezzo_carburante": p_c, "l100": l100, "tipi": []}
+    for tipo in ("PHEV", "BEV"):
+        t = tipi.get(tipo)
+        if not t:
+            continue
+        n = t["n"]
+        km, kwh_km, qe = t["km"] / n, t["kwh_km"] / n, t["qe"] / n
+        km_el, km_term = km * qe, km * (1 - qe)
+        kwh = km_el * kwh_km
+        carb_resto = km_term * l100 / 100 * p_c
+        oggi = km * l100 / 100 * p_c
+        righe = [(lab, kwh * pr + carb_resto) for lab, pr in prezzi]
+        out["tipi"].append(dict(tipo=tipo, n=n, km=km, km_el=km_el, km_term=km_term, kwh=kwh,
+                                litri_resto=km_term * l100 / 100, carb_resto=carb_resto, oggi=oggi, righe=righe))
+    return out
+
+
 def costruisci_report(analisi: dict, cliente: dict, grafici=None) -> Doc:
     """analisi: risposta di /api/v1/chat/analyze. cliente: ragione_sociale, referente,
     data_emissione (AAAA-MM-GG), riferimento, emesso_da, note_team, messaggio_chiave."""
@@ -1042,9 +1091,43 @@ def costruisci_report(analisi: dict, cliente: dict, grafici=None) -> Doc:
     d.chiave("Messaggio chiave. Si carica dove costa meno e dove l'auto sta ferma: prima la sede, poi, se conviene, "
              "la casa, per ultima la rete pubblica.")
     pa, pd_, pp = econ.get("prezzo_energia_aziendale_eur_kwh"), econ.get("prezzo_energia_domestica_eur_kwh"), econ.get("prezzo_energia_pubblica_eur_kwh")
+    luogo = costo_per_luogo(sedi, extra_sedi, econ)
+    if luogo:
+        d.sez("Quanto costa un'auto al giorno, secondo dove si ricarica")
+        for t in luogo["tipi"]:
+            if t["tipo"] == "PHEV":
+                d.p(f"Esempio di una giornata. Un'auto ibrida plug-in della flotta percorre in media {num(t['km'])} km al giorno: "
+                    f"i primi {num(t['km_el'])} km a batteria ({num(t['kwh'], 1)} kWh) e i restanti {num(t['km_term'])} km a carburante "
+                    f"({num(t['litri_resto'], 1)} litri a {num(luogo['l100'], 1)} l/100 km, {eur2(t['carb_resto'])}). "
+                    "Il costo dell'elettrico dipende da dove si ricarica; quello del carburante resta uguale.")
+            else:
+                d.p(f"Un'auto elettrica (BEV) della flotta percorre in media {num(t['km'])} km al giorno con {num(t['kwh'], 1)} kWh: "
+                    "tutto il costo dipende da dove si ricarica.")
+        righe = []
+        for t in luogo["tipi"]:
+            righe.append([f"Auto di oggi a combustione, {num(t['km'])} km ({num(luogo['l100'], 1)} l/100 km, "
+                          f"€ {num(luogo['prezzo_carburante'], 2)}/l)", eur2(t["oggi"]), "–", "–"])
+            for lab, c in t["righe"]:
+                righe.append([f"{t['tipo']} ricaricata {lab.lower().replace('colonnina pubblica', 'alla colonnina pubblica')}",
+                              eur2(c), eur2(t["oggi"] - c), eur((t["oggi"] - c) * giorni)])
+        d.tab("Costo di energia e carburante per auto al giorno, per luogo di ricarica",
+              ["Auto e ricarica", "Costo al giorno", "Risparmio al giorno", f"Risparmio in {giorni} giorni"], righe,
+              allinea="lrrr", larghezze=[4.2, 1.6, 1.7, 1.8])
+        peggio = [f"{t['tipo']} {lab.lower()}" for t in luogo["tipi"] for lab, c in t["righe"] if c >= t["oggi"]]
+        d.p("Il risparmio si fa dove l'auto sta ferma e l'energia costa meno. " +
+            (f"Con la sola ricarica pubblica si spende più di oggi ({_elenco(peggio)}): è il motivo per cui il piano "
+             "porta in sede la maggior parte dell'energia. " if peggio else
+             "Anche con la ricarica pubblica si spende meno di oggi, ma il risparmio si riduce molto. ") +
+            "Per le ibride plug-in il risultato vale se l'auto viene ricaricata ogni giorno: un'ibrida che non si "
+            "ricarica viaggia a carburante e il risparmio sparisce.")
     d.sez("Massimizzare la ricarica in azienda")
-    d.p(f"La ricarica in sede è la più economica" + (f" (€ {num(pa, 2)}/kWh contro € {num(pp, 2)} in pubblico)" if pa and pp else "") +
-        ": la strategia serve in sede l'intera energia dei giorni di presenza, nella finestra di sosta.")
+    if pa and pd_ and pd_ < pa:
+        d.p(f"La ricarica in sede (€ {num(pa, 2)}/kWh) costa poco più di quella a casa (€ {num(pd_, 2)}/kWh) e molto meno di "
+            f"quella pubblica" + (f" (€ {num(pp, 2)}/kWh)" if pp else "") + ", ed è l'unica che l'azienda controlla e misura: "
+            "la strategia serve in sede l'intera energia dei giorni di presenza, nella finestra di sosta.")
+    else:
+        d.p(f"La ricarica in sede è la più economica" + (f" (€ {num(pa, 2)}/kWh contro € {num(pp, 2)} in pubblico)" if pa and pp else "") +
+            ": la strategia serve in sede l'intera energia dei giorni di presenza, nella finestra di sosta.")
     d.sez("Ricarica domestica")
     d.p("La wallbox a casa si propone dove il conducente la può installare" + (f" (energia a € {num(pd_, 2)}/kWh)" if pd_ else "") +
         ": sostituisce la ricarica pubblica nei giorni fuori ufficio. È un plus da incentivare, non una condizione del piano.")
@@ -1079,7 +1162,7 @@ def costruisci_report(analisi: dict, cliente: dict, grafici=None) -> Doc:
     for i, s in enumerate(sedi, 1):
         cfg = s["configurazione_raccomandata"]
         ver = s.get("verifica_settimanale") or {}
-        d.sez(f"Sede di {s['nome']}")
+        d.sez(s['nome'] if str(s['nome']).lower().startswith('sede') else f"Sede di {s['nome']}")
         d.p(f"{s['n_phev'] + s['n_bev']} veicoli ({s['n_phev']} PHEV, {s['n_bev']} BEV), {num(s['km_giornalieri'])} km al giorno "
             f"in media, finestra in sede {s.get('finestra') or '–'}. L'ottimizzatore propone {_cfg_txt(s.get('configurazione_ottimizzatore'))}; "
             f"la verifica settimanale porta a {_cfg_txt(cfg)}.")
@@ -1090,7 +1173,7 @@ def costruisci_report(analisi: dict, cliente: dict, grafici=None) -> Doc:
                  ["Copertura nel giorno tipo", pct(s.get("copertura_pct"), 1)],
                  ["Verifica settimanale", "superata" if ver.get("superata") else
                   "non superata in: " + ", ".join(ver.get("scenari_non_superati") or [])]]
-        d.tab(f"Risultati per la sede di {s['nome']}", ["Voce", "Valore"], righe, allinea="lr", larghezze=[4, 5.2])
+        d.tab(f"Risultati — {s['nome']}", ["Voce", "Valore"], righe, allinea="lr", larghezze=[4, 5.2])
         if grafici:
             tl = _profilo_potenza(s)
             if tl:
