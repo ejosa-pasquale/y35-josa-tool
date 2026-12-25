@@ -54,7 +54,7 @@ OPTIONAL_FIELDS = [
     "conversioni_per_anno", "scadenze_nlt_mesi",  # calendario delle conversioni (rampa del risparmio)
     "quota_ricarica_pubblica_pct", "costo_wallbox_casa_eur", "quota_sede_con_wallbox_pct",
     "consumo_kwh_km_bev", "consumo_kwh_km_phev",  # consumi in elettrico, se noti
-    "autonomia_elettrica_km_phev", "consumo_carburante_phev_l100km",  # PHEV: km in elettrico al giorno e consumo a benzina, se noti
+    "autonomia_elettrica_km_phev", "consumo_carburante_phev_l100km", "alimentazione_phev",  # PHEV: km in elettrico al giorno e consumo a benzina, se noti
     "adeguamento_rete_nel_payback",               # False = rete solo come voce separata
     "punti_ac_esistenti", "punti_dc_esistenti",   # punti gia' installati in sede (CAPEX solo sui nuovi)
     "quota_wallbox_non_usata_pct",                # stress test: % di chi ha la wallbox che carica in sede
@@ -70,30 +70,21 @@ OPTIONAL_FIELDS = [
 
 # Ipotesi standard della metodologia Y35 (report sui casi reali). Si usano solo
 # quando l'utente non conosce il dato, e finiscono sempre nella lista "ipotesi".
-def _prezzo_rif(voce: str, riserva: float) -> float:
-    """Prezzo carburante di riferimento (MIMIT) dal file dati del confronto costi: un solo
-    posto da aggiornare per tutto il tool."""
-    try:
-        from pathlib import Path
-        f = Path(__file__).parent / "confronto_costi" / "prezzi_riferimento.json"
-        return float(json.loads(f.read_text(encoding="utf-8"))["prezzi"][voce]["valore"])
-    except Exception:
-        return riserva
+from josa_core import ipotesi as _ip   # tabella unica delle ipotesi, con fonte e data
 
 
 STANDARD_Y35 = {
-    "prezzo_energia_aziendale_eur_kwh": 0.32,
-    "prezzo_energia_domestica_eur_kwh": 0.26,
-    "prezzo_energia_pubblica_eur_kwh": 0.69,
+    "prezzo_energia_aziendale_eur_kwh": float(_ip.valore("prezzo_energia_aziendale_eur_kwh", 0.32)),
+    "prezzo_energia_domestica_eur_kwh": float(_ip.valore("prezzo_energia_domestica_eur_kwh", 0.26)),
+    "prezzo_energia_pubblica_eur_kwh": float(_ip.valore("prezzo_energia_pubblica_eur_kwh", 0.69)),
     # carburante dell'auto di oggi (gasolio) e della parte a benzina delle PHEV: prezzi medi
     # self service MIMIT, IVA inclusa, dal file prezzi_riferimento.json
-    "prezzo_carburante_eur_l": _prezzo_rif("gasolio", 2.124),
-    "prezzo_benzina_eur_l": _prezzo_rif("benzina", 1.865),
-    # Consumo reale medio delle auto diesel nuove (immatricolate 2021), dai dati di bordo
-    # OBFCM: 6,88 l/100 km (WLTP 5,82). Commissione europea, COM(2024) 122, tabella 3.
-    "consumo_carburante_l100km": 6.9,
-    "presenza_pct": 90.0,
-    "giorni_lavorativi_anno": 220,
+    "prezzo_carburante_eur_l": float(_ip.valore("prezzo_gasolio_eur_l", 2.124)),
+    "prezzo_benzina_eur_l": float(_ip.valore("prezzo_benzina_eur_l", 1.865)),
+    # consumo reale dell'auto diesel di oggi (OBFCM, Commissione europea COM(2024) 122)
+    "consumo_carburante_l100km": float(_ip.valore("auto_diesel_l100km", 6.9)),
+    "presenza_pct": float(_ip.valore("presenza_pct", 90.0)),
+    "giorni_lavorativi_anno": int(_ip.valore("giorni_lavorativi_anno", 220)),
     "quota_elettrica_phev_pct": 70.0,
     "adeguamento_rete_eur": 50000.0,          # per sede
     "adeguamento_rete_sede_minore_eur": 20000.0,
@@ -102,7 +93,7 @@ STANDARD_Y35 = {
     "tolleranza_rotazione_gestita_min": 30.0, # cambio auto con notifica del CPMS (report caso D)
     "tasso_sconto_pct": 10.0,
     "quota_ricarica_pubblica_pct": 10.0,      # quota dell'energia caricata alla colonnina pubblica
-    "costo_wallbox_casa_eur": 1500.0,         # wallbox domestica per ogni conducente che ricarica a casa
+    "costo_wallbox_casa_eur": float(_ip.valore("costo_wallbox_casa_eur", 1500.0)),        # wallbox domestica per ogni conducente che ricarica a casa
     "quota_sede_con_wallbox_pct": 30.0,       # energia che chi ha la wallbox carica comunque in sede
     "quota_wallbox_non_usata_pct": 70.0,      # stress test: chi ha la wallbox che carica in sede (caso B)
 }
@@ -112,8 +103,10 @@ STANDARD_Y35 = {
 # di PHEV immatricolati 2021-2023 (dati OBFCM dell'EEA; Oeko-Institut, policy brief PHEV 2025).
 # autonomia_elettrica_km: km in elettrico al giorno con una ricarica (standard Y35, Pasquale 2026-12-25);
 # la batteria utile ne deriva (autonomia x consumo). Un valore del cliente prevale.
-PHEV_STD = {"autonomia_elettrica_km": 105.0, "consumo_kwh_km": 0.17, "potenza_ac_kw": 6.6, "consumo_l100km": 7.4}
-BEV_STD = {"batteria_kwh": 70.0, "consumo_kwh_km": 0.18, "potenza_ac_kw": 9.0}
+PHEV_STD = {"autonomia_elettrica_km": float(_ip.valore("phev_autonomia_elettrica_km", 105.0)),
+            "consumo_kwh_km": float(_ip.valore("phev_consumo_kwh_km", 0.17)), "potenza_ac_kw": 6.6,
+            "consumo_l100km": float(_ip.valore("phev_consumo_benzina_l100km", 7.4))}
+BEV_STD = {"batteria_kwh": 70.0, "consumo_kwh_km": float(_ip.valore("bev_consumo_kwh_km", 0.18)), "potenza_ac_kw": 9.0}
 
 # Catalogo standard di sede. Costi = ipotesi standard Y35: punto AC 2.500 EUR,
 # punto DC 30-50 kW 18.000 EUR. Le wallbox domestiche non ci sono: non sono colonnine di sede.
@@ -647,7 +640,9 @@ def payload_sede(sede: dict, economia: dict, catalogo: Optional[list] = None) ->
     gruppi = []
     cons_phev = _num(sede.get("consumo_kwh_km_phev")) or PHEV_STD["consumo_kwh_km"]
     aut_phev = _num(sede.get("autonomia_elettrica_km_phev")) or PHEV_STD["autonomia_elettrica_km"]
-    l100_phev = _num(sede.get("consumo_carburante_phev_l100km")) or PHEV_STD["consumo_l100km"]
+    phev_diesel = str(sede.get("alimentazione_phev") or "").strip().lower().startswith(("diesel", "gasolio"))
+    l100_phev = _num(sede.get("consumo_carburante_phev_l100km")) or (
+        float(_ip.valore("phev_consumo_diesel_l100km", 6.5)) if phev_diesel else PHEV_STD["consumo_l100km"])
     if n_phev:
         gruppi.append(dict(
             gruppo="PHEV", n_veicoli=n_phev, consumo_kwh_km=cons_phev,
@@ -703,6 +698,7 @@ def payload_sede(sede: dict, economia: dict, catalogo: Optional[list] = None) ->
         "punti_ac_esistenti": int(_num(sede.get("punti_ac_esistenti")) or 0),
         "punti_dc_esistenti": int(_num(sede.get("punti_dc_esistenti")) or 0),
         "spesa_carburante_eur_anno": _num(sede.get("spesa_carburante_eur_anno")),
+        "alimentazione_phev": "diesel" if phev_diesel else "benzina",
         "conversioni_per_anno": _lista_num(sede.get("conversioni_per_anno")),
         "scadenze_nlt_mesi": _lista_num(sede.get("scadenze_nlt_mesi")),
         "adeguamento_rete_eur": adeg, "adeguamento_rete_ipotesi": adeg_ipotesi,

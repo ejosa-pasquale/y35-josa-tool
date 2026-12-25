@@ -26,7 +26,8 @@ print("[chat] wallbox domestiche fuori dal catalogo di sede, punto AC 2.500 EUR"
 # --- 2. Mix PHEV/BEV: due gruppi con i parametri calibrati ---
 g = {x["gruppo"]: x for x in p["gruppi"]}
 assert g["PHEV"]["n_veicoli"] == 10 and g["BEV"]["n_veicoli"] == 5
-assert g["PHEV"]["consumo_kwh_km"] == 0.17 and abs(g["PHEV"]["batteria_kwh"] * 0.7 - 12) < 0.01
+assert g["PHEV"]["consumo_kwh_km"] == 0.17 and abs(g["PHEV"]["batteria_kwh"] * 0.7 - 105 * 0.17) < 0.01  # 105 km standard Y35
+assert g["PHEV"]["autonomia_elettrica_km"] == 105
 assert g["PHEV"]["accetta_ricarica_dc"] is False and g["PHEV"]["potenza_max_ricarica_ac_kw"] == 6.6
 assert g["BEV"]["consumo_kwh_km"] == 0.18 and g["BEV"]["batteria_kwh"] == 70
 assert g["PHEV"]["profilo"] == "Office" and g["PHEV"]["contemporanei_max"] == 10
@@ -62,7 +63,8 @@ assert out["soluzioni"] == out["sedi"][0]["soluzioni"]  # compatibile con il fro
 print("[chat] due sedi, totale di gruppo coerente")
 
 # --- 5. Caso A dal chatbot = percorso completo (15 AC, ~531 kWh, report 13-15 AC e ~544 kWh) ---
-caso_a = dict(n_veicoli=44, n_phev=41, n_bev=3, km_giornalieri=108, profilo="Office", finestra_inizio="08:00",
+# PHEV dei casi reali: le auto del cliente (12 kWh utili, circa 70 km), non lo standard Y35 di 105 km
+caso_a = dict(autonomia_elettrica_km_phev=70.6, n_veicoli=44, n_phev=41, n_bev=3, km_giornalieri=108, profilo="Office", finestra_inizio="08:00",
               finestra_fine="18:00", pct_casa=0, p_rete_kw=100, prezzo_energia_aziendale_eur_kwh=0.32,
               prezzo_energia_pubblica_eur_kwh=0.66, prezzo_carburante_eur_l=1.80, presenza_pct=90)
 s = run_chat_analysis(caso_a)["sedi"][0]
@@ -80,7 +82,7 @@ sedi_b = [("Sede 1", 69, 48.5, 66, 10), ("Sede 2", 61, 61.7, 35, 20), ("Sede 3",
           ("Sede 4", 28, 69.9, 35, 0), ("Sede 5", 22, 54.3, 30, 0)]
 out = run_chat_analysis(dict(profilo="Office", finestra_inizio="09:00", finestra_fine="17:00", p_rete_kw=100,
                              prezzo_carburante_eur_l=2.19,
-                             sedi=[dict(nome=n, n_phev=round(v * .63), n_bev=round(v * .27), km_giornalieri=km,
+                             sedi=[dict(nome=n, autonomia_elettrica_km_phev=70.6, n_phev=round(v * .63), n_bev=round(v * .27), km_giornalieri=km,
                                         pct_casa=r, punti_ac_esistenti=e) for n, v, km, r, e in sedi_b]))
 gr = out["gruppo"]
 st = gr["stress_wallbox_non_usata"]
@@ -135,7 +137,7 @@ caso_c = dict(profilo="Office", finestra_inizio="08:30", finestra_fine="16:30", 
               prezzo_energia_pubblica_eur_kwh=0.65, prezzo_carburante_eur_l=2.20, presenza_pct=90,
               consumo_kwh_km_bev=0.20, consumo_kwh_km_phev=0.20, quota_ricarica_pubblica_pct=10,
               conversioni_per_anno=[12, 14, 6, 7], adeguamento_rete_nel_payback=False,
-              sedi=[dict(nome="Sede 1", n_bev=31, n_phev=7, n_bev_esistenti=1, n_phev_esistenti=2,
+              sedi=[dict(nome="Sede 1", autonomia_elettrica_km_phev=60, n_bev=31, n_phev=7, n_bev_esistenti=1, n_phev_esistenti=2,
                          km_giornalieri_bev=170, km_giornalieri_phev=80, pct_casa=50, p_rete_kw=100,
                          adeguamento_rete_eur=50000, spesa_carburante_eur_anno=137157),
                     dict(nome="Sede 2", n_bev=4, n_phev=0, km_giornalieri_bev=151, pct_casa=50, p_rete_kw=3500,
