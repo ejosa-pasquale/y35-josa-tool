@@ -2854,6 +2854,7 @@ applicaAccessoInterno();
 
 // ---------- Number count-up animation ----------
 function animateNumber(el, target, opts) {
+  if (!el) return;
   opts = opts || {};
   const decimals = opts.decimals ?? 0;
   const suffix = opts.suffix ?? '';
@@ -5412,7 +5413,17 @@ function renderResult(ctx) {
     renderDimsBadge('dimsBadgeResult', ['tecnico','economico','normativo','energetico','esg']);
   });
 
-  window.__compareData = { risp, co2, trees };
+  // Carburante di oggi, costo elettrico e risparmio: dalla chat valgono quelli dello studio
+  // (consumo, prezzo e giorni lavorativi dichiarati), non i default del motore
+  let cmpDiesel = k.costo_carburante_anno, cmpEv = k.costo_ev_anno, cmpRisp = risp;
+  const _sc = _studioChat(), _scS = _sc && _sc.sedi[window.__sedeSel || 0];
+  if (_scS && _scS.economia) {
+    const ec = _scS.economia;
+    cmpDiesel = ec.carburante_evitato_eur_anno;
+    cmpRisp = ec.risparmio_a_regime_eur;
+    cmpEv = cmpDiesel - ec.risparmio_energia_eur_anno;
+  }
+  window.__compareData = { risp: cmpRisp, diesel: cmpDiesel, ev: cmpEv, co2, trees };
   switchCompare('economico');
   _rrInfrastruttura(top, catalogo, ctxPolicy, capexTotale, costoWallboxCasa);
 }
@@ -5452,15 +5463,14 @@ function switchCompare(which) {
   const body = document.getElementById('compareBody');
   if (which === 'economico') {
     body.innerHTML = `
-      <div class="compare-row"><span class="label">Gestione diesel (oggi)</span><span class="value diesel" id="cmpDiesel">—</span></div>
-      <div class="compare-row"><span class="label">Flotta elettrificata (proposta)</span><span class="value electric" id="cmpElectric">${fmtEur(0)}</span></div>
+      ${d.diesel != null ? `<div class="compare-row"><span class="label">Carburante oggi</span><span class="value diesel" id="cmpFuel">${fmtEur(d.diesel)}/anno</span></div>` : ''}
+      ${d.ev != null ? `<div class="compare-row"><span class="label">Energia elettrica (proposta)</span><span class="value" id="cmpEv">${fmtEur(d.ev)}/anno</span></div>` : ''}
+      <div class="compare-row"><span class="label">Risparmio annuo</span><span class="value electric" id="cmpElectric">${fmtEur(0)}</span></div>
       <p style="font-size:11px;color:var(--text-faint);margin:10px 0 0;">Stima basata su costi diesel medi di riferimento — personalizzabili nella verifica avanzata.</p>
     `;
     requestAnimationFrame(() => {
-      animateNumber({ set textContent(v){ document.getElementById('cmpDiesel').textContent = fmtEur(v); } }, d.risp, { decimals: 0 });
-      document.getElementById('cmpElectric').textContent = fmtEur(0) + ' risparmio annuo: ' + fmtEur(d.risp);
-      document.getElementById('cmpElectric').textContent = '';
-      animateNumber({ set textContent(v){ document.getElementById('cmpElectric').textContent = '+' + fmtEur(v) + '/anno'; } }, d.risp, { decimals: 0 });
+      // l'elemento puo' sparire se si cambia vista durante l'animazione
+      animateNumber({ set textContent(v){ const el = document.getElementById('cmpElectric'); if (el) el.textContent = (v >= 0 ? '+' : '') + fmtEur(v) + '/anno'; } }, d.risp, { decimals: 0 });
     });
   } else {
     body.innerHTML = `
