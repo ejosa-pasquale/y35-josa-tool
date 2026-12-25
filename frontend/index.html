@@ -3408,7 +3408,7 @@ function showError(panelId, err) {
   document.getElementById(panelId).innerHTML =
     `<h3>Qualcosa non ha funzionato</h3><div class="error-box">${String(err).replace(/</g,'&lt;')}</div>`;
 }
-function fmtEur(x) { return '€ ' + Number(x).toLocaleString('it-IT', {maximumFractionDigits: 0}); }
+function fmtEur(x) { return '€ ' + Number(x).toLocaleString('it-IT', {maximumFractionDigits: 0, useGrouping: 'always'}); }  // 'always': anche 9.896, non 9896
 
 // ---------- Full KPI breakdown (tutti i campi del motore, organizzati) ----------
 const KPI_META = {
