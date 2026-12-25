@@ -1,17 +1,25 @@
 {
   "libreria": "Prezzi di riferimento per il confronto Gasolio vs Elettrico",
-  "versione": "2026.12-1",
-  "data_caricamento": "2026-12-02",
+  "versione": "2026.12-2",
+  "data_caricamento": "2026-12-25",
   "note": "Valori di partenza modificabili dall'utente. Ogni prezzo riporta fonte, data e se e' espresso IVA inclusa. Aggiornare questo file (non il codice) quando escono nuovi dati. I canali casa, pubblico AC e pubblico DC non hanno un default: il prezzo lo inserisce l'utente.",
   "iva_pct_default": 22.0,
   "iva_fonte": "DPR 633/1972, art. 16 (aliquota ordinaria)",
   "prezzi": {
     "gasolio": {
-      "valore": 2.208,
+      "valore": 2.124,
       "unita": "EUR/l",
       "iva_inclusa": true,
-      "fonte": "MIMIT, prezzo medio nazionale self service del gasolio (comunicazione giornaliera)",
-      "data": "2026-11-16",
+      "fonte": "MIMIT, prezzo medio nazionale self service del gasolio (comunicazione giornaliera, ripresa da ANSA il 23/12/2026)",
+      "data": "2026-12-23",
+      "url": "https://www.mimit.gov.it/it/prezzo-medio-carburanti"
+    },
+    "benzina": {
+      "valore": 1.865,
+      "unita": "EUR/l",
+      "iva_inclusa": true,
+      "fonte": "MIMIT, prezzo medio nazionale self service della benzina (comunicazione giornaliera, ripresa da ANSA il 23/12/2026)",
+      "data": "2026-12-23",
       "url": "https://www.mimit.gov.it/it/prezzo-medio-carburanti"
     },
     "energia_azienda": {
