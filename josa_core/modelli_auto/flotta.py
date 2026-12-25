@@ -303,8 +303,11 @@ def _colonna_in(linea: str) -> bool:
 # ---------------------------------------------------------------- valutazione
 
 def _fattore_scenario(scenario: str) -> float:
-    s = [float(x) for x in _ipotesi("phev_autonomia_scenari_km")]
+    sc = _ipotesi("phev_autonomia_scenari_km")
     base = float(_ipotesi("phev_autonomia_elettrica_km"))
+    if isinstance(sc, dict):
+        return float(sc.get(scenario, base)) / base
+    s = [float(x) for x in sc]
     return {"prudente": min(s) / base, "ottimo": max(s) / base}.get(scenario, 1.0)
 
 
@@ -393,7 +396,7 @@ def _aggrega(righe: list[dict]) -> dict:
     tot = {"n_phev": 0, "n_bev": 0, "n_termiche": 0, "n_escluse": 0}
     acc = {"BEV": {"km": 0.0, "kwh": 0.0, "n_km": 0, "batt": 0.0, "n_batt": 0, "cons_n": 0.0},
            "PHEV": {"km": 0.0, "km_el": 0.0, "kwh": 0.0, "litri": 0.0, "n_km": 0, "cons_n": 0.0,
-                    "l100_n": 0.0, "aut_n": 0.0}}
+                    "l100_n": 0.0, "aut_n": 0.0, "n_diesel": 0}}
     for r in righe:
         a, n = r.get("alimentazione"), r["n"]
         if a == "ICE":
@@ -409,6 +412,7 @@ def _aggrega(righe: list[dict]) -> dict:
             g["batt"] += n * r["batteria_utile_kwh"]
             g["n_batt"] += n
         if a == "PHEV":
+            g["n_diesel"] += n if r.get("carburante") == "diesel" else 0
             g["l100_n"] += n * r["consumo_l100km"]
             g["aut_n"] += n * r["autonomia_scenario_km"]
         if r.get("km_giorno"):
@@ -427,6 +431,8 @@ def _aggrega(righe: list[dict]) -> dict:
         if b["n_km"] == tot["n_bev"]:
             campi["km_giornalieri_bev"] = round(b["km"] / tot["n_bev"], 1)
     if tot["n_phev"]:
+        # prezzo del carburante: quello della maggioranza dei PHEV (il consumo resta pesato sui km)
+        campi["alimentazione_phev"] = "diesel" if p["n_diesel"] * 2 > tot["n_phev"] else "benzina"
         if p["km"] and p["n_km"] == tot["n_phev"]:
             km_medio = p["km"] / tot["n_phev"]
             # autonomia equivalente: con min(1, autonomia/km medio) da' gli stessi km elettrici delle singole auto
@@ -506,7 +512,9 @@ def applica_flotta_sede(sede: dict, km_giorno_default: Optional[float] = None,
         if k in ("km_giornalieri_bev", "km_giornalieri_phev") and not (agg["n_phev"] and agg["n_bev"]):
             continue    # un solo gruppo: bastano i km della sede
         # consumi e autonomie: valgono quelli dei modelli; km e conteggi indicati restano
-        if _num(sede.get(k)) is None or k.startswith(("consumo_", "autonomia_", "batteria_")):
+        if k == "alimentazione_phev":
+            nuova[k] = v
+        elif _num(sede.get(k)) is None or k.startswith(("consumo_", "autonomia_", "batteria_")):
             nuova[k] = v
     if conta and agg["n_phev"] + agg["n_bev"] > 0:
         nuova["n_phev"], nuova["n_bev"] = agg["n_phev"], agg["n_bev"]

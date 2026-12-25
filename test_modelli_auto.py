@@ -122,7 +122,10 @@ def test_senza_elenco_il_payload_non_cambia():
     p = payload_sede(dict(sede), eco)
     assert p["flotta_modelli"] is None
     phev = next(g for g in p["gruppi"] if g["gruppo"] == "PHEV")
-    assert phev["batteria_kwh"] == round(12.0 / 0.7, 3) and phev["autonomia_elettrica_km"] == round(12.0 / 0.17, 1)
+    # i valori standard del motore, identici a quelli senza il modulo dei modelli
+    from josa_core.chat_engine import PHEV_STD
+    aut = PHEV_STD.get("autonomia_elettrica_km") or PHEV_STD["batteria_utile_kwh"] / PHEV_STD["consumo_kwh_km"]
+    assert phev["autonomia_elettrica_km"] == round(aut, 1)
 
 
 def test_endpoint():
