@@ -166,6 +166,8 @@ def simulazione(
             "wait_p95_min": float(np.nanpercentile([v.get('wait_h', 0.0) for v in v_sim if v.get('wait_h') is not None], 95) * 60) if any(v.get('wait_h') is not None for v in v_sim) else 0.0,
             "queue_max": float(np.max(queue_timeline)),
             "c_cap": c_cap, "risp": risp_diesel - costo_ev, "risp_teorico": risp_diesel - costo_ev_teorico, "mnt": c_mnt,
+            # le due voci del risparmio, per mostrarle senza ricalcolarle (solo lettura)
+            "costo_carburante_anno": risp_diesel, "costo_ev_anno": costo_ev,
             "pena_en": pena_en, "staff_ext": staff_cost_effective, "staff_ext_recorded": staff_cost, "co2": co2, "trees": int(co2 * 50),
             "e_int": e_int, "e_ext": e_ext_effective, "e_ext_recorded": e_ext, "e_unserved": unserved_energy,
             "e_tot": e_tot, "e_need": demand_ref,
@@ -993,6 +995,9 @@ def simulazione_soc(
             "c_cap": c_cap,
             "risp": risp_diesel - costo_ev,
             "risp_teorico": risp_diesel - costo_ev_teorico,
+            # le due voci del risparmio, per mostrarle senza ricalcolarle (solo lettura)
+            "costo_carburante_anno": risp_diesel,
+            "costo_ev_anno": costo_ev,
             "mnt": c_mnt,
             "pena_en": pena_en,
             "staff_ext": staff_cost_effective,
