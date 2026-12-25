@@ -23,7 +23,7 @@
       "fonte": "Stima Y35: 7,4 l/100 km x rapporto diesel/benzina reale delle auto tradizionali (6,88 / 7,89, COM(2024) 122). Nessuna fonte diretta",
       "data": "2026-12-25", "url": ""},
     "phev_consumo_kwh_km": {"descrizione": "PHEV: consumo in elettrico", "valore": 0.17, "unita": "kWh/km",
-      "fonte": "Standard Y35 (report clienti GVS e Beko)", "data": "2026-10-11", "url": ""},
+      "fonte": "Standard Y35 (report clienti, casi A e B)", "data": "2026-10-11", "url": ""},
     "bev_consumo_kwh_km": {"descrizione": "Auto elettrica: consumo reale, perdite di ricarica comprese", "valore": 0.18, "unita": "kWh/km",
       "fonte": "Umweltbundesamt, Texte 160/2022: circa 18 kWh/100 km reali, circa 15% sopra il WLTP; perdite di ricarica medie 17,5%",
       "data": "2022", "url": "https://www.umweltbundesamt.de/sites/default/files/medien/479/publikationen/texte_160-2022_energieverbrauch_von_elektroautos.pdf"},
