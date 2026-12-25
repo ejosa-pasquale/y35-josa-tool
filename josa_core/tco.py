@@ -10,6 +10,9 @@ dispacciamento reale (josa_core.ems) e dal confronto CAPEX vs Pay-per-Use
 """
 
 from dataclasses import dataclass, field
+from josa_core.ipotesi import giorni_anno as _giorni_anno
+
+GIORNI_ANNO = _giorni_anno()   # km giornalieri -> anno (giorni lavorativi, tabella ipotesi)
 from typing import Optional
 
 from .utils import npv as _npv, payback_year as _payback_year, TASSO_SCONTO_DEFAULT
@@ -136,9 +139,9 @@ def compute_breakeven_analysis(
     capex_delta0 = tco_result.capex_differenziale_t0_eur
 
     e_ext_kwh_g = max(0.0, e_tot_kwh_g - e_int_kwh_g)
-    ev_energy_y = (e_int_kwh_g * prezzo_energia_privato_eur_kwh + e_ext_kwh_g * prezzo_energia_pubblico_eur_kwh) * 365.0
+    ev_energy_y = (e_int_kwh_g * prezzo_energia_privato_eur_kwh + e_ext_kwh_g * prezzo_energia_pubblico_eur_kwh) * GIORNI_ANNO
 
-    total_energy_y = max(0.0, e_tot_kwh_g * 365.0)
+    total_energy_y = max(0.0, e_tot_kwh_g * GIORNI_ANNO)
     internal_share = (e_int_kwh_g / e_tot_kwh_g) if e_tot_kwh_g > 0 else 0.0
     external_share = max(0.0, 1.0 - internal_share)
     current_avg_price = (ev_energy_y / total_energy_y) if total_energy_y > 0 else 0.0
@@ -245,6 +248,7 @@ def compute_tco_analysis(
     financial: FinancialAssumptions,
     e_home_kwh_g: float = 0.0,
     prezzo_energia_domestica_eur_kwh: Optional[float] = None,
+    carburante_phev_annuo_eur: float = 0.0,
 ) -> TCOResult:
     """Calcola il confronto finanziario Diesel vs EV su un orizzonte pluriennale.
 
@@ -266,14 +270,14 @@ def compute_tco_analysis(
     vc = vehicle_costs
     nv = max(0, n_veicoli)
 
-    diesel_fuel_y = (fleet_km_day_total / diesel_km_l * diesel_eur_l) * 365.0
+    diesel_fuel_y = (fleet_km_day_total / diesel_km_l * diesel_eur_l) * GIORNI_ANNO
     prezzo_domestico = prezzo_energia_domestica_eur_kwh if prezzo_energia_domestica_eur_kwh is not None else prezzo_energia_privato_eur_kwh
     ev_energy_y = (
         e_int_kwh_g * prezzo_energia_privato_eur_kwh
         + e_ext_kwh_g * prezzo_energia_pubblico_eur_kwh
         + e_home_kwh_g * prezzo_domestico
-    ) * 365.0
-    ev_home_energy_y = e_home_kwh_g * prezzo_domestico * 365.0
+    ) * GIORNI_ANNO + carburante_phev_annuo_eur   # benzina delle PHEV oltre la batteria
+    ev_home_energy_y = e_home_kwh_g * prezzo_domestico * GIORNI_ANNO
 
     veh_mnt_diesel_y = vc.manutenzione_diesel_anno_eur * nv
     veh_mnt_ev_y = vc.manutenzione_ev_anno_eur * nv
@@ -360,7 +364,7 @@ def compute_tco_analysis(
     # Km di break-even: quanti km totali di flotta prima che il risparmio cumulato
     # superi l'investimento iniziale. Complementare al payback in anni — utile per
     # confrontare tecnologie diverse su flotte con volumi di km molto diversi.
-    km_anno = fleet_km_day_total * 365.0
+    km_anno = fleet_km_day_total * GIORNI_ANNO
     if annual_savings > 0 and km_anno > 0:
         # km_breakeven = capex / (risparmio_per_km)
         risparmio_per_km = annual_savings / km_anno
@@ -447,7 +451,7 @@ def compute_hybrid_roi(
     coperto dall'elettrico — MA se il conducente non ricarica, consuma benzina.
     Questo abbassa il risparmio reale rispetto all'ottimo teorico.
     """
-    giorni_anno = 365
+    giorni_anno = GIORNI_ANNO
     km_tot_y = km_giornalieri_per_veicolo * n_veicoli * giorni_anno
 
     km_elettrici_g = min(km_giornalieri_per_veicolo, autonomia_elettrica_km)

@@ -13,6 +13,10 @@ soc_buffer_pct).
 import zlib
 
 import numpy as np
+from josa_core.ipotesi import giorni_anno as _giorni_anno
+
+# km giornalieri -> anno: giorni lavorativi della tabella ipotesi (prima 365)
+GIORNI_ANNO = _giorni_anno()
 import pandas as pd
 
 from .models import EngineConfig, FuelCosts, SocPolicy
@@ -142,16 +146,16 @@ def simulazione(
 
     c_cap = sum((hw_params[t]["acq"] + hw_params[t]["ins"]) * q for t, q in config.items())
     c_mnt = sum(hw_params[t]["mnt"] * q for t, q in config.items())
-    risp_diesel = (fleet_km_day_total / fuel.km_l * fuel.e_l) * 365
-    staff_cost = (e_ext / 30 * fuel.h_rate) * 365
-    pena_en = (e_ext * (costi['pub'] - costi['pri'])) * 365
-    costo_ev_teorico = (e_int * costi['pri'] + e_ext * costi['pub']) * 365 + staff_cost + c_mnt
+    risp_diesel = (fleet_km_day_total / fuel.km_l * fuel.e_l) * GIORNI_ANNO
+    staff_cost = (e_ext / 30 * fuel.h_rate) * GIORNI_ANNO
+    pena_en = (e_ext * (costi['pub'] - costi['pri'])) * GIORNI_ANNO
+    costo_ev_teorico = (e_int * costi['pri'] + e_ext * costi['pub']) * GIORNI_ANNO + staff_cost + c_mnt
     demand_ref = max(float(e_tot), float(e_int + e_ext))
     e_ext_effective = max(float(e_ext), float(demand_ref - e_int))
     unserved_energy = max(0.0, float(demand_ref - (e_int + e_ext)))
-    staff_cost_effective = (e_ext_effective / 30 * fuel.h_rate) * 365
-    costo_ev = (e_int * costi['pri'] + e_ext_effective * costi['pub']) * 365 + staff_cost_effective + c_mnt
-    co2 = (fleet_km_day_total / fuel.km_l * _FE_GASOLIO_KG_L * 365) / 1000  # lorda, solo scarico: app.engine la sostituisce con la riduzione netta
+    staff_cost_effective = (e_ext_effective / 30 * fuel.h_rate) * GIORNI_ANNO
+    costo_ev = (e_int * costi['pri'] + e_ext_effective * costi['pub']) * GIORNI_ANNO + staff_cost_effective + c_mnt
+    co2 = (fleet_km_day_total / fuel.km_l * _FE_GASOLIO_KG_L * GIORNI_ANNO) / 1000  # lorda, solo scarico: app.engine la sostituisce con la riduzione netta
     
     energy_need_recorded = e_int + e_ext
     coverage_recorded = round((e_int / energy_need_recorded) * 100, 1) if energy_need_recorded > 0 else 100.0
@@ -835,9 +839,9 @@ def simulazione_soc(
     e_ext_day = e_ext / sim_days_int
     e_home_private_day = e_home_private / sim_days_int
 
-    risp_diesel = (fleet_km_day_total / fuel.km_l * fuel.e_l) * 365
-    staff_cost = (e_ext_day / 30 * fuel.h_rate) * 365
-    pena_en = (e_ext_day * (costi["pub"] - costi["pri"])) * 365
+    risp_diesel = (fleet_km_day_total / fuel.km_l * fuel.e_l) * GIORNI_ANNO
+    staff_cost = (e_ext_day / 30 * fuel.h_rate) * GIORNI_ANNO
+    pena_en = (e_ext_day * (costi["pub"] - costi["pri"])) * GIORNI_ANNO
     # Validazione economica: se una combinazione carica meno energia totale, non deve apparire
     # piu' conveniente solo perche' lascia domanda scoperta. La domanda di riferimento e' la
     # missione giornaliera simulata (e_tot_day). In logica ibrida il gap programmato non e
@@ -870,12 +874,12 @@ def simulazione_soc(
     # pri_sede == costi["pri"] e nessun numero cambia.
     _prezzi_fasce = fasce_orarie.prezzi_fasce(costi.get("fasce"), costi["pri"]) if costi.get("fasce") else None
     pri_sede = fasce_orarie.prezzo_medio_pesato(power_timeline, _prezzi_fasce, costi["pri"]) if _prezzi_fasce else costi["pri"]
-    staff_cost = (e_ext_day / 30 * fuel.h_rate) * 365
-    pena_en = (e_ext_effective_day * (costi["pub"] - costi["pri"])) * 365
-    costo_ev_teorico = (e_int_day * pri_sede + e_home_private_effective_day * costi["pri"] + e_ext_day * costi["pub"]) * 365 + staff_cost + c_mnt
-    staff_cost_effective = (e_ext_effective_day / 30 * fuel.h_rate) * 365
-    costo_ev = (e_int_day * pri_sede + e_home_private_effective_day * costi["pri"] + e_ext_effective_day * costi["pub"]) * 365 + staff_cost_effective + c_mnt
-    co2 = (fleet_km_day_total / fuel.km_l * _FE_GASOLIO_KG_L * 365) / 1000  # lorda, solo scarico: app.engine la sostituisce con la riduzione netta
+    staff_cost = (e_ext_day / 30 * fuel.h_rate) * GIORNI_ANNO
+    pena_en = (e_ext_effective_day * (costi["pub"] - costi["pri"])) * GIORNI_ANNO
+    costo_ev_teorico = (e_int_day * pri_sede + e_home_private_effective_day * costi["pri"] + e_ext_day * costi["pub"]) * GIORNI_ANNO + staff_cost + c_mnt
+    staff_cost_effective = (e_ext_effective_day / 30 * fuel.h_rate) * GIORNI_ANNO
+    costo_ev = (e_int_day * pri_sede + e_home_private_effective_day * costi["pri"] + e_ext_effective_day * costi["pub"]) * GIORNI_ANNO + staff_cost_effective + c_mnt
+    co2 = (fleet_km_day_total / fuel.km_l * _FE_GASOLIO_KG_L * GIORNI_ANNO) / 1000  # lorda, solo scarico: app.engine la sostituisce con la riduzione netta
 
     waits = [w for w in wait_list_h if w is not None]
     wait_avg_min = float(np.mean(waits) * 60) if waits else 0.0
