@@ -4921,6 +4921,7 @@ async function runFullAnalysis() {
   // Prepara il body per il Business Report — ora top è definito
   if (top) {
     window.__reportFonte = 'guidato';
+    { const cbG = document.getElementById('cb_giorni'); if (cbG && cbG.value === '220') cbG.value = 365; }  // dopo uno studio dalla chat
     window._reportLastReq = _reportLastReq = {
       gruppi: groups,
       catalogo_hardware: catalogo,
@@ -6805,6 +6806,7 @@ function _tcoParamsChat(d, s) {
   const t = {c_pri_medio: (s.economia || {}).prezzo_energia_medio_eur_kwh || 0.32,
              e_l: parseFloat(pr.prezzo_carburante_eur_l) || 1.85, fin_discount_rate: ((d.metodo || {}).tasso_sconto_pct ?? 10) / 100};
   if (l100 > 0) t.km_l = Math.round(1000 / l100) / 10;
+  else if ((d.metodo || {}).co2_km_l_auto_sostituita) t.km_l = d.metodo.co2_km_l_auto_sostituita;  // standard dello studio (6 l/100 km)
   if (pr.prezzo_energia_pubblica_eur_kwh) t.c_pub = parseFloat(pr.prezzo_energia_pubblica_eur_kwh);
   return t;
 }
@@ -6814,6 +6816,9 @@ function _applicaStudioChat(i) {
   if (!s) return;
   window.__sedeSel = i;
   const pu = s.payload_usato || {};
+  // CO2 sui giorni lavorativi dello studio, come il risparmio
+  const cbG = document.getElementById('cb_giorni');
+  if (cbG && (d.metodo || {}).co2_giorni_anno) cbG.value = d.metodo.co2_giorni_anno;
   const bc = s.business_case || {};
   const top = (s.soluzioni || [])[0] || {};
   if (lastAnalysisResult) lastAnalysisResult.complianceData = s.normativa || null;

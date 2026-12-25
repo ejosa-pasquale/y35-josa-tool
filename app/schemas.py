@@ -330,6 +330,15 @@ class SimulateRequest(BaseModel):
         ),
     )
 
+    @model_validator(mode="after")
+    def _colonnine_nel_catalogo(self):
+        # Un tipo di colonnina assente dal catalogo faceva fallire il motore con un errore 500
+        nomi = {h.nome for h in self.catalogo_hardware}
+        mancanti = [t for t, q in self.configurazione.quantita.items() if int(q) > 0 and t not in nomi]
+        if mancanti:
+            raise ValueError(f"Colonnina non presente nel catalogo: {', '.join(mancanti)}")
+        return self
+
 
 class ScenarioSensitivita(BaseModel):
     """Una variante della settimana tipo per la verifica di robustezza."""
@@ -444,6 +453,11 @@ class GanttSegmento(BaseModel):
     inizio: float = Field(description="Ora di inizio dall'inizio dell'orizzonte (0-24 per un giorno, 0-168 per una settimana)")
     fine: float = Field(description="Ora di fine")
     stato: str = Field(description="'lavoro' | 'carica_azienda' | 'finestra_domestica' | 'sosta'")
+    # dettagli usati dal Gantt (etichetta della barra, colonnina, energia): senza questi
+    # campi la risposta dell'API li scartava
+    colonnina: Optional[str] = None
+    energia_kwh: Optional[float] = None
+    note: Optional[str] = None
 
 
 class GanttVeicolo(BaseModel):
