@@ -199,3 +199,16 @@ def test_modello_excel_km_dal_carburante():
     assert righe["Tesla Model Y"]["km_giorno"] == round(round(2400 / 7.9 * 100) / 220, 1)
     bo = r["profilo"]["sedi"][1]
     assert bo["finestra_fine"] == "19:00" and bo["spesa_carburante_eur_anno"] > 0
+
+
+def test_modello_excel_carburante_totale_della_riga_segnalato():
+    from openpyxl import load_workbook
+    from josa_core.modelli_auto.modello_excel import genera_modello, leggi_modello
+    wb = load_workbook(io.BytesIO(genera_modello(esempio=True)))
+    assert "per auto" in wb["Auto"]["F1"].value and "per auto" in wb["Auto"]["G1"].value
+    wb["Auto"]["G2"] = 340 * 6        # spesa delle 6 Golf scritta come totale
+    wb["Auto"]["E2"] = None
+    buf = io.BytesIO()
+    wb.save(buf)
+    r = leggi_modello(buf.getvalue())
+    assert any("forse è il totale" in a for a in r["avvisi"])

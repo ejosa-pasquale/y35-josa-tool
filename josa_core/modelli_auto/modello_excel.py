@@ -62,8 +62,8 @@ AUTO = [
     ("Alimentazione", "BEV (elettrica) / PHEV (plug-in): serve solo se il modello non viene riconosciuto"),
     ("Sede *", "Come nel foglio Sedi; si può lasciare vuota se la sede è una sola"),
     ("Km/anno per auto", "Dal contratto di noleggio o dal contachilometri. Se non ci sono, basta il carburante al mese"),
-    ("Carburante al mese (litri)", "Dell'auto di oggi che verrà sostituita, dal report della carta carburante"),
-    ("Spesa carburante al mese (€)", "In alternativa ai litri"),
+    ("Carburante al mese per auto (litri)", "Di UNA sola auto di oggi (non il totale della riga se la quantità è più di 1), dal report della carta carburante"),
+    ("Spesa carburante al mese per auto (€)", "Di UNA sola auto, in alternativa ai litri"),
     ("Carburante oggi", "Gasolio / Benzina (standard gasolio)"),
     ("Anno", "Anno di immatricolazione o di arrivo, se già in flotta"),
     ("Già in flotta oggi?", "Sì se l'auto elettrica o plug-in c'è già: conta per le colonnine, non per il risparmio"),
@@ -93,11 +93,11 @@ GUIDA = [
     ("Auto", "Alimentazione", "No", "Serve solo se il modello non è nel nostro catalogo.", "BEV = 100% elettrica, PHEV = ibrida plug-in."),
     ("Auto", "Sede", "Sì, se le sedi sono più di una", "Dice dove l'auto si ricarica.", "La stessa scritta nel foglio Sedi."),
     ("Auto", "Km/anno per auto", "Km o carburante: almeno uno",
-     "Il dato che pesa di più: dice quanti km si fanno in elettrico e quanta energia serve.",
+     "Km di UNA auto. Il dato che pesa di più: dice quanti km si fanno in elettrico e quanta energia serve.",
      "Contratto di noleggio (km contrattuali) o letture del contachilometri."),
-    ("Auto", "Carburante al mese (litri o €) e tipo", "Km o carburante: almeno uno",
-     "Se mancano i km, li ricaviamo dai litri con il consumo reale medio (6,9 l/100 km gasolio, 7,9 benzina). Con i km e il carburante insieme, i km dimensionano e il carburante dà il risparmio.",
-     "Report mensile della carta carburante, auto per auto."),
+    ("Auto", "Carburante al mese per auto (litri o €) e tipo", "Km o carburante: almeno uno",
+     "Il valore è di UNA auto, anche se la riga ha quantità 6. Se mancano i km, li ricaviamo dai litri con il consumo reale medio (6,9 l/100 km gasolio, 7,9 benzina). Con i km e il carburante insieme, i km dimensionano e il carburante dà il risparmio.",
+     "Report mensile della carta carburante, auto per auto. Per il totale di tutte le auto usa il foglio Sedi."),
     ("Auto", "Anno", "No", "Distingue generazioni diverse dello stesso modello.", "Libretto o contratto."),
     ("Auto", "Già in flotta oggi?", "No", "Le auto già elettriche contano per le colonnine ma non per il risparmio.", "Sì / No."),
     ("Azienda", "Prezzi di energia (azienda, casa, colonnina pubblica)", "No",
@@ -248,6 +248,9 @@ def genera_modello(esempio: bool = False) -> bytes:
     buf = io.BytesIO()
     wb.save(buf)
     return buf.getvalue()
+
+
+KM_ANNO_MAX = 80000     # oltre: valore da verificare (forse il totale di piu' auto)
 
 
 def _si(v) -> Optional[bool]:
@@ -420,6 +423,12 @@ def leggi_modello(dati: bytes) -> dict:
                 r["km_anno"], r["km_da_carburante"] = round(km_da_litri), True
         elif r.get("spesa"):
             r["spesa_anno_oggi"] = r["spesa"]
+        km_auto = r.get("km_anno") or (r["km_giorno"] * giorni if r.get("km_giorno") else None)
+        if km_auto and km_auto > KM_ANNO_MAX:
+            km_txt = f"{km_auto:,.0f}".replace(",", ".")
+            avvisi.append(f"Auto, riga {r['riga']}: {r['testo']} risulta a {km_txt} km/anno per auto"
+                          + (f" (dal carburante, quantità {r['n']}: forse è il totale della riga e non di una auto?)"
+                             if r.get("km_da_carburante") and r["n"] > 1 else "") + ". Da verificare.")
 
     flotta0 = valuta_flotta(righe)
     for s in sedi:
