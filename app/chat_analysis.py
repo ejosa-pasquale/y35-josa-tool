@@ -377,6 +377,18 @@ def _risparmio_annuo(p: dict, economia: dict) -> dict:
             "prezzo_energia_medio_eur_kwh": round(p_en, 4), "risparmio_energia_eur_anno": round(risparmio)}
 
 
+def _flotta_sintesi(fm) -> dict | None:
+    """Elenco flotta valutato per la sede: righe per modello e medie passate al motore."""
+    if not fm:
+        return None
+    campi = ("testo", "n", "modello", "alimentazione", "carburante", "autonomia_wltp_km", "autonomia_reale_km",
+             "km_giorno", "quota_elettrica_pct", "kwh_giorno", "litri_giorno", "fonte", "origine", "nota")
+    return {"righe": [{k: r.get(k) for k in campi} for r in fm["righe"]],
+            "medie": fm["sedi"][0]["campi_sede"] if fm.get("sedi") else {},
+            "auto_totali": fm["auto_totali"], "auto_riconosciute": fm["auto_riconosciute"],
+            "regola_phev": fm["regola_phev"], "catalogo_versione": fm["catalogo_versione"]}
+
+
 def _n_wallbox(p: dict) -> int:
     """Wallbox domestiche: la quota pct_casa di ogni gruppo, arrotondata per gruppo (x,5 per eccesso)."""
     return int(sum(math.floor(g["n_veicoli"] * p["pct_casa"] / 100.0 + 0.5) for g in p["gruppi"])) if p["pct_casa"] > 0 else 0
@@ -825,6 +837,7 @@ def run_chat_analysis(profile: dict, catalogo: Optional[list] = None) -> dict:
             "economia": dict(econ, risparmio_manutenzione_eur_anno=round(manut), risparmio_a_regime_eur=round(risparmio)),
             "business_case": bc, "n_plugin_gia_in_flotta": n_es,
             "scenari": scenari, "costo_per_auto": costo_auto,
+            "flotta_modelli": _flotta_sintesi(p.get("flotta_modelli")),
             "budget_indicato": p["budget_indicato"],
             "soluzioni": [raccomandata] + altre,
             "payload_usato": {"gruppi": p["gruppi"], "catalogo_hardware": p["catalogo_hardware"],
@@ -845,6 +858,11 @@ def run_chat_analysis(profile: dict, catalogo: Optional[list] = None) -> dict:
             ipotesi.append(f"{p['nome']}: " + (
                 "di notte le auto restano in sede (non indicato)" if p["notte_in_sede"] else
                 f"le auto lasciano la sede a fine finestra ({p['finestra'].split('-')[1]}): la ricarica in sede finisce entro quell'ora (non indicato)"))
+        if p.get("flotta_modelli"):
+            fm = p["flotta_modelli"]
+            ipotesi.append(f"{p['nome']}: consumi e autonomie dai modelli reali dell'elenco flotta "
+                           f"({fm['auto_riconosciute']} auto su {fm['auto_totali']} riconosciute nel catalogo Y35 "
+                           f"del {fm['catalogo_versione']}; le altre con i valori standard)")
         if not p["mix_dichiarato"]:
             ipotesi.append(f"{p['nome']}: mix PHEV/BEV non indicato, tutti i veicoli trattati come "
                            f"{'PHEV' if p['n_phev'] else 'BEV'}")

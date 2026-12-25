@@ -1,0 +1,2182 @@
+{
+ "versione": "2026-12-25",
+ "descrizione": "Catalogo modelli Y35: autonomia WLTP (dichiarata) e autonomia reale tenute separate, ognuna con la sua fonte.",
+ "fattore_reale_su_wltp_phev": {
+  "valore": 0.8,
+  "fonte": "Rapporto tra autonomia reale e WLTP su 7 PHEV con entrambi i dati: Highmotor 14/10/2026 (GLC 300 e 0,85; X1 xDrive30e 0,84; XC60 T8 0,80; Tonale 0,82; NX 450h+ 0,74; Formentor e-Hybrid 0,77) e ADAC Ecotest Lynk & Co 08 (0,88). Mediana 0,82, arrotondata per difetto a 0,80.",
+  "uso": "Solo per i PHEV con la sola autonomia WLTP: autonomia reale = WLTP x 0,80."
+ },
+ "fonti": {
+  "evdb": {
+   "nome": "EV Database (ev-database.org), tabelle 'Range of full electric vehicles' e 'Energy consumption of full electric vehicles'",
+   "url": "https://ev-database.org/cheatsheet/range-electric-car",
+   "url2": "https://ev-database.org/cheatsheet/energy-consumption-electric-car",
+   "consultato": "2026-12-25",
+   "nota": "Autonomia reale = stima EV Database su percorso misto, media tra clima mite e freddo; consumo reale in Wh/km nelle stesse condizioni. Batteria utile ricavata: autonomia reale x consumo."
+  },
+  "adac2026": {
+   "nome": "ADAC Autokatalog, Plug-in-Hybrid: Modelle, Reichweiten (25/02/2026)",
+   "url": "https://www.adac.de/rund-ums-fahrzeug/autokatalog/marken-modelle/auto/plug-in-hybrid/",
+   "consultato": "2026-12-25",
+   "nota": "Autonomia elettrica WLTP; per Lynk & Co 08 anche la misura ADAC Ecotest."
+  },
+  "highmotor2026": {
+   "nome": "Highmotor, ranking PHEV premium per autonomia elettrica reale (14/10/2026)",
+   "url": "https://www.highmotor.com/en/2026-ranking-the-6-premium-plug-in-hybrid-compact-suvs-with-the-highest-real-world-electric-range-on-the-spanish-market.html",
+   "consultato": "2026-12-25",
+   "nota": "WLTP e autonomia reale stimata dalla redazione su registrazioni di guida."
+  },
+  "alvolante2026": {
+   "nome": "alVolante, 'Auto ibride plug-in: consumi e autonomia elettrica reali' (18/04/2026)",
+   "url": "https://www.alvolante.it/news/auto-ibride-plug-consumi-e-autonomia-elettrica-reali-413273",
+   "consultato": "2026-12-25",
+   "nota": "Autonomia elettrica misurata nel traffico reale, media città/extraurbano/autostrada."
+  },
+  "fdm2025": {
+   "nome": "FDM (Automobilclub danese), 'Se plugin-hybridernes rækkevidde i FDMs test' (20/05/2025)",
+   "url": "https://fdm.dk/guides/elbil/se-plugin-hybridernes-raekkevidde-fdms-test",
+   "consultato": "2026-12-25",
+   "nota": "Autonomia elettrica misurata da FDM su generazioni precedenti; i modelli segnati 'inverno' sono misurati sotto 10 °C."
+  },
+  "motor1_2025": {
+   "nome": "Motor1 Italia, 'Auto ibride plug-in, quelle con più autonomia elettrica'",
+   "url": "https://it.motor1.com/news/809091/auto-ibride-plug-in-autonomia/",
+   "consultato": "2026-12-25",
+   "nota": "Autonomia elettrica WLTP dichiarata."
+  },
+  "irishexaminer2025": {
+   "nome": "Irish Examiner, 'The plug-in hybrids with the longest electric range in 2025' (15/11/2025)",
+   "url": "https://www.irishexaminer.com/motoring/arid-41741931.html",
+   "consultato": "2026-12-25",
+   "nota": "Autonomia elettrica dichiarata (ciclo WLTP)."
+  },
+  "vw2024": {
+   "nome": "Volkswagen Newsroom, comunicato Tiguan eHybrid (22/02/2024)",
+   "url": "https://www.volkswagen-newsroom.com/en/press-releases/now-available-to-order-long-range-plug-in-hybrid-drives-for-the-tiguan-from-48655-euro-18182",
+   "consultato": "2026-12-25",
+   "nota": "WLTP circa 120 km nella versione piu' favorevole, batteria 19,7 kWh netti."
+  },
+  "stellantis2024": {
+   "nome": "Stellantis Media, Peugeot apre gli ordini per il nuovo 3008 ibrido plug-in (11/09/2024)",
+   "url": "https://www.media.stellantis.com/it-it/peugeot/press/peugeot-apre-gli-ordini-per-il-nuovo-peugeot-3008-ibrido-plug-in",
+   "consultato": "2026-12-25",
+   "nota": "WLTP 87 km, batteria 21 kWh, AC 7,4 kW."
+  },
+  "ecomento2024": {
+   "nome": "ecomento.de, 'BMW X3 30e xDrive fährt 90 Kilometer elektrisch' (19/06/2024)",
+   "url": "https://ecomento.de/2024/06/19/bmw-x3-30e-xdrive-faehrt-90-kilometer-elektrisch/",
+   "consultato": "2026-12-25",
+   "nota": "WLTP 81-90 km secondo l'allestimento: usato 81 (prudente)."
+  },
+  "autoit2026": {
+   "nome": "auto.it, primo test Jeep Compass PHEV e 4xe (15/07/2026)",
+   "url": "https://www.auto.it/news/anteprime/primo-test/2026/07/14-8970510/jeep_compass_phev_e_4xe_primo_test_di_nuova_plug-in_e_integrale_100_elettrica",
+   "consultato": "2026-12-25",
+   "nota": "WLTP fino a 94 km, batteria 17,9 kWh."
+  }
+ },
+ "modelli": [
+  {
+   "id": "tesla-model-3-rwd",
+   "marca": "Tesla",
+   "modello": "Model 3",
+   "versione": "RWD",
+   "alimentazione": "BEV",
+   "autonomia_wltp_km": null,
+   "autonomia_reale_km": 450,
+   "consumo_reale_kwh_100km": 13.3,
+   "batteria_utile_kwh": 59.9,
+   "fonte_reale": "evdb",
+   "fonte_wltp": null,
+   "alias": []
+  },
+  {
+   "id": "tesla-model-3-premium-rwd-long-range",
+   "marca": "Tesla",
+   "modello": "Model 3",
+   "versione": "Premium RWD (Long Range)",
+   "alimentazione": "BEV",
+   "autonomia_wltp_km": null,
+   "autonomia_reale_km": 580,
+   "consumo_reale_kwh_100km": 13.6,
+   "batteria_utile_kwh": 78.9,
+   "fonte_reale": "evdb",
+   "fonte_wltp": null,
+   "alias": [
+    "long range rwd"
+   ]
+  },
+  {
+   "id": "tesla-model-3-premium-awd-long-range",
+   "marca": "Tesla",
+   "modello": "Model 3",
+   "versione": "Premium AWD (Long Range)",
+   "alimentazione": "BEV",
+   "autonomia_wltp_km": null,
+   "autonomia_reale_km": 555,
+   "consumo_reale_kwh_100km": 14.2,
+   "batteria_utile_kwh": 78.8,
+   "fonte_reale": "evdb",
+   "fonte_wltp": null,
+   "alias": [
+    "long range awd",
+    "long range dual motor"
+   ]
+  },
+  {
+   "id": "tesla-model-y-rwd",
+   "marca": "Tesla",
+   "modello": "Model Y",
+   "versione": "RWD",
+   "alimentazione": "BEV",
+   "autonomia_wltp_km": null,
+   "autonomia_reale_km": 380,
+   "consumo_reale_kwh_100km": 15.8,
+   "batteria_utile_kwh": 60.0,
+   "fonte_reale": "evdb",
+   "fonte_wltp": null,
+   "alias": [
+    "standard"
+   ]
+  },
+  {
+   "id": "tesla-model-y-premium-rwd-long-range",
+   "marca": "Tesla",
+   "modello": "Model Y",
+   "versione": "Premium RWD (Long Range)",
+   "alimentazione": "BEV",
+   "autonomia_wltp_km": null,
+   "autonomia_reale_km": 465,
+   "consumo_reale_kwh_100km": 15.9,
+   "batteria_utile_kwh": 73.9,
+   "fonte_reale": "evdb",
+   "fonte_wltp": null,
+   "alias": [
+    "long range rwd"
+   ]
+  },
+  {
+   "id": "tesla-model-y-premium-awd-long-range",
+   "marca": "Tesla",
+   "modello": "Model Y",
+   "versione": "Premium AWD (Long Range)",
+   "alimentazione": "BEV",
+   "autonomia_wltp_km": null,
+   "autonomia_reale_km": 475,
+   "consumo_reale_kwh_100km": 16.6,
+   "batteria_utile_kwh": 78.8,
+   "fonte_reale": "evdb",
+   "fonte_wltp": null,
+   "alias": [
+    "long range awd",
+    "long range dual motor"
+   ]
+  },
+  {
+   "id": "volkswagen-id-3-neo-58-kwh",
+   "marca": "Volkswagen",
+   "modello": "ID.3",
+   "versione": "Neo 58 kWh",
+   "alimentazione": "BEV",
+   "autonomia_wltp_km": null,
+   "autonomia_reale_km": 365,
+   "consumo_reale_kwh_100km": 15.9,
+   "batteria_utile_kwh": 58.0,
+   "fonte_reale": "evdb",
+   "fonte_wltp": null,
+   "alias": [
+    "pro",
+    "58"
+   ]
+  },
+  {
+   "id": "volkswagen-id-3-neo-79-kwh",
+   "marca": "Volkswagen",
+   "modello": "ID.3",
+   "versione": "Neo 79 kWh",
+   "alimentazione": "BEV",
+   "autonomia_wltp_km": null,
+   "autonomia_reale_km": 490,
+   "consumo_reale_kwh_100km": 16.1,
+   "batteria_utile_kwh": 78.9,
+   "fonte_reale": "evdb",
+   "fonte_wltp": null,
+   "alias": [
+    "pro s",
+    "77",
+    "79"
+   ]
+  },
+  {
+   "id": "volkswagen-id-7-77-kwh",
+   "marca": "Volkswagen",
+   "modello": "ID.7",
+   "versione": "77 kWh",
+   "alimentazione": "BEV",
+   "autonomia_wltp_km": null,
+   "autonomia_reale_km": 475,
+   "consumo_reale_kwh_100km": 16.2,
+   "batteria_utile_kwh": 77.0,
+   "fonte_reale": "evdb",
+   "fonte_wltp": null,
+   "alias": [
+    "pro"
+   ]
+  },
+  {
+   "id": "volkswagen-id-7-86-kwh",
+   "marca": "Volkswagen",
+   "modello": "ID.7",
+   "versione": "86 kWh",
+   "alimentazione": "BEV",
+   "autonomia_wltp_km": null,
+   "autonomia_reale_km": 525,
+   "consumo_reale_kwh_100km": 16.4,
+   "batteria_utile_kwh": 86.1,
+   "fonte_reale": "evdb",
+   "fonte_wltp": null,
+   "alias": [
+    "pro s",
+    "86"
+   ]
+  },
+  {
+   "id": "volkswagen-id-7-tourer-77-kwh",
+   "marca": "Volkswagen",
+   "modello": "ID.7 Tourer",
+   "versione": "77 kWh",
+   "alimentazione": "BEV",
+   "autonomia_wltp_km": null,
+   "autonomia_reale_km": 470,
+   "consumo_reale_kwh_100km": 16.4,
+   "batteria_utile_kwh": 77.1,
+   "fonte_reale": "evdb",
+   "fonte_wltp": null,
+   "alias": [
+    "pro"
+   ]
+  },
+  {
+   "id": "volkswagen-id-7-tourer-86-kwh",
+   "marca": "Volkswagen",
+   "modello": "ID.7 Tourer",
+   "versione": "86 kWh",
+   "alimentazione": "BEV",
+   "autonomia_wltp_km": null,
+   "autonomia_reale_km": 520,
+   "consumo_reale_kwh_100km": 16.5,
+   "batteria_utile_kwh": 85.8,
+   "fonte_reale": "evdb",
+   "fonte_wltp": null,
+   "alias": [
+    "pro s",
+    "86"
+   ]
+  },
+  {
+   "id": "skoda-enyaq-85",
+   "marca": "Skoda",
+   "modello": "Enyaq",
+   "versione": "85",
+   "alimentazione": "BEV",
+   "autonomia_wltp_km": null,
+   "autonomia_reale_km": 460,
+   "consumo_reale_kwh_100km": 16.7,
+   "batteria_utile_kwh": 76.8,
+   "fonte_reale": "evdb",
+   "fonte_wltp": null,
+   "alias": []
+  },
+  {
+   "id": "skoda-elroq-60",
+   "marca": "Skoda",
+   "modello": "Elroq",
+   "versione": "60",
+   "alimentazione": "BEV",
+   "autonomia_wltp_km": null,
+   "autonomia_reale_km": 345,
+   "consumo_reale_kwh_100km": 16.8,
+   "batteria_utile_kwh": 58.0,
+   "fonte_reale": "evdb",
+   "fonte_wltp": null,
+   "alias": []
+  },
+  {
+   "id": "skoda-elroq-85",
+   "marca": "Skoda",
+   "modello": "Elroq",
+   "versione": "85",
+   "alimentazione": "BEV",
+   "autonomia_wltp_km": null,
+   "autonomia_reale_km": 450,
+   "consumo_reale_kwh_100km": 17.1,
+   "batteria_utile_kwh": 77.0,
+   "fonte_reale": "evdb",
+   "fonte_wltp": null,
+   "alias": []
+  },
+  {
+   "id": "audi-q4-e-tron",
+   "marca": "Audi",
+   "modello": "Q4 e-tron",
+   "versione": "",
+   "alimentazione": "BEV",
+   "autonomia_wltp_km": null,
+   "autonomia_reale_km": 340,
+   "consumo_reale_kwh_100km": 17.4,
+   "batteria_utile_kwh": 59.2,
+   "fonte_reale": "evdb",
+   "fonte_wltp": null,
+   "alias": [
+    "q4 40",
+    "45"
+   ]
+  },
+  {
+   "id": "audi-q4-e-tron-performance-77-kwh",
+   "marca": "Audi",
+   "modello": "Q4 e-tron",
+   "versione": "performance 77 kWh",
+   "alimentazione": "BEV",
+   "autonomia_wltp_km": null,
+   "autonomia_reale_km": 425,
+   "consumo_reale_kwh_100km": 18.1,
+   "batteria_utile_kwh": 76.9,
+   "fonte_reale": "evdb",
+   "fonte_wltp": null,
+   "alias": [
+    "performance"
+   ]
+  },
+  {
+   "id": "audi-q4-sportback-e-tron",
+   "marca": "Audi",
+   "modello": "Q4 Sportback e-tron",
+   "versione": "",
+   "alimentazione": "BEV",
+   "autonomia_wltp_km": null,
+   "autonomia_reale_km": 355,
+   "consumo_reale_kwh_100km": 16.6,
+   "batteria_utile_kwh": 58.9,
+   "fonte_reale": "evdb",
+   "fonte_wltp": null,
+   "alias": [
+    "q4 sportback"
+   ]
+  },
+  {
+   "id": "bmw-i4-edrive40",
+   "marca": "BMW",
+   "modello": "i4",
+   "versione": "eDrive40",
+   "alimentazione": "BEV",
+   "autonomia_wltp_km": null,
+   "autonomia_reale_km": 525,
+   "consumo_reale_kwh_100km": 15.5,
+   "batteria_utile_kwh": 81.4,
+   "fonte_reale": "evdb",
+   "fonte_wltp": null,
+   "alias": [
+    "edrive40"
+   ]
+  },
+  {
+   "id": "bmw-ix1-edrive20",
+   "marca": "BMW",
+   "modello": "iX1",
+   "versione": "eDrive20",
+   "alimentazione": "BEV",
+   "autonomia_wltp_km": null,
+   "autonomia_reale_km": 400,
+   "consumo_reale_kwh_100km": 16.3,
+   "batteria_utile_kwh": 65.2,
+   "fonte_reale": "evdb",
+   "fonte_wltp": null,
+   "alias": [
+    "edrive20"
+   ]
+  },
+  {
+   "id": "bmw-ix1-xdrive30",
+   "marca": "BMW",
+   "modello": "iX1",
+   "versione": "xDrive30",
+   "alimentazione": "BEV",
+   "autonomia_wltp_km": null,
+   "autonomia_reale_km": 390,
+   "consumo_reale_kwh_100km": 16.7,
+   "batteria_utile_kwh": 65.1,
+   "fonte_reale": "evdb",
+   "fonte_wltp": null,
+   "alias": [
+    "xdrive30"
+   ]
+  },
+  {
+   "id": "bmw-ix2-edrive20",
+   "marca": "BMW",
+   "modello": "iX2",
+   "versione": "eDrive20",
+   "alimentazione": "BEV",
+   "autonomia_wltp_km": null,
+   "autonomia_reale_km": 405,
+   "consumo_reale_kwh_100km": 16.1,
+   "batteria_utile_kwh": 65.2,
+   "fonte_reale": "evdb",
+   "fonte_wltp": null,
+   "alias": [
+    "edrive20"
+   ]
+  },
+  {
+   "id": "mercedes-benz-cla-250",
+   "marca": "Mercedes-Benz",
+   "modello": "CLA",
+   "versione": "250+",
+   "alimentazione": "BEV",
+   "autonomia_wltp_km": null,
+   "autonomia_reale_km": 585,
+   "consumo_reale_kwh_100km": 14.5,
+   "batteria_utile_kwh": 84.8,
+   "fonte_reale": "evdb",
+   "fonte_wltp": null,
+   "alias": [
+    "cla 250"
+   ]
+  },
+  {
+   "id": "volvo-ex30-p5-long-range",
+   "marca": "Volvo",
+   "modello": "EX30",
+   "versione": "P5 Long Range",
+   "alimentazione": "BEV",
+   "autonomia_wltp_km": null,
+   "autonomia_reale_km": 365,
+   "consumo_reale_kwh_100km": 17.8,
+   "batteria_utile_kwh": 65.0,
+   "fonte_reale": "evdb",
+   "fonte_wltp": null,
+   "alias": [
+    "single motor extended range",
+    "extended range"
+   ]
+  },
+  {
+   "id": "volvo-ex40-p5",
+   "marca": "Volvo",
+   "modello": "EX40",
+   "versione": "P5",
+   "alimentazione": "BEV",
+   "autonomia_wltp_km": null,
+   "autonomia_reale_km": 345,
+   "consumo_reale_kwh_100km": 19.4,
+   "batteria_utile_kwh": 66.9,
+   "fonte_reale": "evdb",
+   "fonte_wltp": null,
+   "alias": [
+    "single motor"
+   ]
+  },
+  {
+   "id": "volvo-ex40-p5-long-range",
+   "marca": "Volvo",
+   "modello": "EX40",
+   "versione": "P5 Long Range",
+   "alimentazione": "BEV",
+   "autonomia_wltp_km": null,
+   "autonomia_reale_km": 400,
+   "consumo_reale_kwh_100km": 19.8,
+   "batteria_utile_kwh": 79.2,
+   "fonte_reale": "evdb",
+   "fonte_wltp": null,
+   "alias": [
+    "extended range"
+   ]
+  },
+  {
+   "id": "polestar-2-long-range-single-motor",
+   "marca": "Polestar",
+   "modello": "2",
+   "versione": "Long Range Single Motor",
+   "alimentazione": "BEV",
+   "autonomia_wltp_km": null,
+   "autonomia_reale_km": 475,
+   "consumo_reale_kwh_100km": 16.6,
+   "batteria_utile_kwh": 78.8,
+   "fonte_reale": "evdb",
+   "fonte_wltp": null,
+   "alias": [
+    "long range"
+   ]
+  },
+  {
+   "id": "peugeot-e-208-54-kwh",
+   "marca": "Peugeot",
+   "modello": "e-208",
+   "versione": "54 kWh",
+   "alimentazione": "BEV",
+   "autonomia_wltp_km": null,
+   "autonomia_reale_km": 335,
+   "consumo_reale_kwh_100km": 15.2,
+   "batteria_utile_kwh": 50.9,
+   "fonte_reale": "evdb",
+   "fonte_wltp": null,
+   "alias": [
+    "e 208"
+   ]
+  },
+  {
+   "id": "peugeot-e-2008-54-kwh",
+   "marca": "Peugeot",
+   "modello": "e-2008",
+   "versione": "54 kWh",
+   "alimentazione": "BEV",
+   "autonomia_wltp_km": null,
+   "autonomia_reale_km": 300,
+   "consumo_reale_kwh_100km": 16.9,
+   "batteria_utile_kwh": 50.7,
+   "fonte_reale": "evdb",
+   "fonte_wltp": null,
+   "alias": [
+    "e 2008"
+   ]
+  },
+  {
+   "id": "peugeot-e-3008-73-kwh",
+   "marca": "Peugeot",
+   "modello": "e-3008",
+   "versione": "73 kWh",
+   "alimentazione": "BEV",
+   "autonomia_wltp_km": null,
+   "autonomia_reale_km": 380,
+   "consumo_reale_kwh_100km": 19.2,
+   "batteria_utile_kwh": 73.0,
+   "fonte_reale": "evdb",
+   "fonte_wltp": null,
+   "alias": [
+    "e 3008"
+   ]
+  },
+  {
+   "id": "peugeot-e-3008-97-kwh-long-range",
+   "marca": "Peugeot",
+   "modello": "e-3008",
+   "versione": "97 kWh Long Range",
+   "alimentazione": "BEV",
+   "autonomia_wltp_km": null,
+   "autonomia_reale_km": 500,
+   "consumo_reale_kwh_100km": 19.4,
+   "batteria_utile_kwh": 97.0,
+   "fonte_reale": "evdb",
+   "fonte_wltp": null,
+   "alias": [
+    "long range"
+   ]
+  },
+  {
+   "id": "opel-corsa-electric-54-kwh",
+   "marca": "Opel",
+   "modello": "Corsa Electric",
+   "versione": "54 kWh",
+   "alimentazione": "BEV",
+   "autonomia_wltp_km": null,
+   "autonomia_reale_km": 335,
+   "consumo_reale_kwh_100km": 15.2,
+   "batteria_utile_kwh": 50.9,
+   "fonte_reale": "evdb",
+   "fonte_wltp": null,
+   "alias": [
+    "corsa e",
+    "corsa elettrica"
+   ]
+  },
+  {
+   "id": "opel-frontera-electric-54-kwh",
+   "marca": "Opel",
+   "modello": "Frontera Electric",
+   "versione": "54 kWh",
+   "alimentazione": "BEV",
+   "autonomia_wltp_km": null,
+   "autonomia_reale_km": 285,
+   "consumo_reale_kwh_100km": 18.5,
+   "batteria_utile_kwh": 52.7,
+   "fonte_reale": "evdb",
+   "fonte_wltp": null,
+   "alias": [
+    "frontera elettrica"
+   ]
+  },
+  {
+   "id": "fiat-600e",
+   "marca": "Fiat",
+   "modello": "600e",
+   "versione": "",
+   "alimentazione": "BEV",
+   "autonomia_wltp_km": null,
+   "autonomia_reale_km": 310,
+   "consumo_reale_kwh_100km": 16.4,
+   "batteria_utile_kwh": 50.8,
+   "fonte_reale": "evdb",
+   "fonte_wltp": null,
+   "alias": [
+    "600 e",
+    "600 elettrica"
+   ]
+  },
+  {
+   "id": "fiat-500e-42-kwh",
+   "marca": "Fiat",
+   "modello": "500e",
+   "versione": "42 kWh",
+   "alimentazione": "BEV",
+   "autonomia_wltp_km": null,
+   "autonomia_reale_km": 235,
+   "consumo_reale_kwh_100km": 15.9,
+   "batteria_utile_kwh": 37.4,
+   "fonte_reale": "evdb",
+   "fonte_wltp": null,
+   "alias": [
+    "500 e",
+    "500 elettrica"
+   ]
+  },
+  {
+   "id": "jeep-avenger-electric",
+   "marca": "Jeep",
+   "modello": "Avenger Electric",
+   "versione": "",
+   "alimentazione": "BEV",
+   "autonomia_wltp_km": null,
+   "autonomia_reale_km": 310,
+   "consumo_reale_kwh_100km": 16.4,
+   "batteria_utile_kwh": 50.8,
+   "fonte_reale": "evdb",
+   "fonte_wltp": null,
+   "alias": [
+    "avenger elettrica",
+    "avenger bev"
+   ]
+  },
+  {
+   "id": "renault-5-e-tech-52-kwh",
+   "marca": "Renault",
+   "modello": "5 E-Tech",
+   "versione": "52 kWh",
+   "alimentazione": "BEV",
+   "autonomia_wltp_km": null,
+   "autonomia_reale_km": 345,
+   "consumo_reale_kwh_100km": 15.1,
+   "batteria_utile_kwh": 52.1,
+   "fonte_reale": "evdb",
+   "fonte_wltp": null,
+   "alias": [
+    "r5",
+    "renault 5"
+   ]
+  },
+  {
+   "id": "renault-megane-e-tech-67-kwh",
+   "marca": "Renault",
+   "modello": "Megane E-Tech",
+   "versione": "67 kWh",
+   "alimentazione": "BEV",
+   "autonomia_wltp_km": null,
+   "autonomia_reale_km": 420,
+   "consumo_reale_kwh_100km": 16.0,
+   "batteria_utile_kwh": 67.2,
+   "fonte_reale": "evdb",
+   "fonte_wltp": null,
+   "alias": [
+    "megane elettrica"
+   ]
+  },
+  {
+   "id": "renault-scenic-e-tech-87-kwh",
+   "marca": "Renault",
+   "modello": "Scenic E-Tech",
+   "versione": "87 kWh",
+   "alimentazione": "BEV",
+   "autonomia_wltp_km": null,
+   "autonomia_reale_km": 500,
+   "consumo_reale_kwh_100km": 17.8,
+   "batteria_utile_kwh": 89.0,
+   "fonte_reale": "evdb",
+   "fonte_wltp": null,
+   "alias": [
+    "scenic elettrica"
+   ]
+  },
+  {
+   "id": "kia-ev3-long-range",
+   "marca": "Kia",
+   "modello": "EV3",
+   "versione": "Long Range",
+   "alimentazione": "BEV",
+   "autonomia_wltp_km": null,
+   "autonomia_reale_km": 455,
+   "consumo_reale_kwh_100km": 17.1,
+   "batteria_utile_kwh": 77.8,
+   "fonte_reale": "evdb",
+   "fonte_wltp": null,
+   "alias": []
+  },
+  {
+   "id": "kia-ev6-long-range-2wd",
+   "marca": "Kia",
+   "modello": "EV6",
+   "versione": "Long Range 2WD",
+   "alimentazione": "BEV",
+   "autonomia_wltp_km": null,
+   "autonomia_reale_km": 455,
+   "consumo_reale_kwh_100km": 17.6,
+   "batteria_utile_kwh": 80.1,
+   "fonte_reale": "evdb",
+   "fonte_wltp": null,
+   "alias": []
+  },
+  {
+   "id": "hyundai-kona-electric-65-kwh",
+   "marca": "Hyundai",
+   "modello": "Kona Electric",
+   "versione": "65 kWh",
+   "alimentazione": "BEV",
+   "autonomia_wltp_km": null,
+   "autonomia_reale_km": 390,
+   "consumo_reale_kwh_100km": 16.8,
+   "batteria_utile_kwh": 65.5,
+   "fonte_reale": "evdb",
+   "fonte_wltp": null,
+   "alias": [
+    "kona elettrica",
+    "kona ev"
+   ]
+  },
+  {
+   "id": "hyundai-ioniq-5-84-kwh-rwd",
+   "marca": "Hyundai",
+   "modello": "IONIQ 5",
+   "versione": "84 kWh RWD",
+   "alimentazione": "BEV",
+   "autonomia_wltp_km": null,
+   "autonomia_reale_km": 450,
+   "consumo_reale_kwh_100km": 17.8,
+   "batteria_utile_kwh": 80.1,
+   "fonte_reale": "evdb",
+   "fonte_wltp": null,
+   "alias": []
+  },
+  {
+   "id": "cupra-born-58-kwh",
+   "marca": "Cupra",
+   "modello": "Born",
+   "versione": "58 kWh",
+   "alimentazione": "BEV",
+   "autonomia_wltp_km": null,
+   "autonomia_reale_km": 360,
+   "consumo_reale_kwh_100km": 16.1,
+   "batteria_utile_kwh": 58.0,
+   "fonte_reale": "evdb",
+   "fonte_wltp": null,
+   "alias": []
+  },
+  {
+   "id": "cupra-born-79-kwh",
+   "marca": "Cupra",
+   "modello": "Born",
+   "versione": "79 kWh",
+   "alimentazione": "BEV",
+   "autonomia_wltp_km": null,
+   "autonomia_reale_km": 485,
+   "consumo_reale_kwh_100km": 16.3,
+   "batteria_utile_kwh": 79.1,
+   "fonte_reale": "evdb",
+   "fonte_wltp": null,
+   "alias": [
+    "77",
+    "79"
+   ]
+  },
+  {
+   "id": "mg-mg4-long-range",
+   "marca": "MG",
+   "modello": "MG4",
+   "versione": "Long Range",
+   "alimentazione": "BEV",
+   "autonomia_wltp_km": null,
+   "autonomia_reale_km": 360,
+   "consumo_reale_kwh_100km": 17.1,
+   "batteria_utile_kwh": 61.6,
+   "fonte_reale": "evdb",
+   "fonte_wltp": null,
+   "alias": [
+    "mg 4"
+   ]
+  },
+  {
+   "id": "byd-dolphin-60-4-kwh",
+   "marca": "BYD",
+   "modello": "Dolphin",
+   "versione": "60.4 kWh",
+   "alimentazione": "BEV",
+   "autonomia_wltp_km": null,
+   "autonomia_reale_km": 350,
+   "consumo_reale_kwh_100km": 17.3,
+   "batteria_utile_kwh": 60.5,
+   "fonte_reale": "evdb",
+   "fonte_wltp": null,
+   "alias": []
+  },
+  {
+   "id": "byd-atto-3-evo-rwd",
+   "marca": "BYD",
+   "modello": "Atto 3",
+   "versione": "Evo RWD",
+   "alimentazione": "BEV",
+   "autonomia_wltp_km": null,
+   "autonomia_reale_km": 405,
+   "consumo_reale_kwh_100km": 18.5,
+   "batteria_utile_kwh": 74.9,
+   "fonte_reale": "evdb",
+   "fonte_wltp": null,
+   "alias": [
+    "atto3"
+   ]
+  },
+  {
+   "id": "byd-seal-82-5-kwh-rwd",
+   "marca": "BYD",
+   "modello": "Seal",
+   "versione": "82.5 kWh RWD",
+   "alimentazione": "BEV",
+   "autonomia_wltp_km": null,
+   "autonomia_reale_km": 480,
+   "consumo_reale_kwh_100km": 17.2,
+   "batteria_utile_kwh": 82.6,
+   "fonte_reale": "evdb",
+   "fonte_wltp": null,
+   "alias": []
+  },
+  {
+   "id": "byd-seal-u-87-kwh",
+   "marca": "BYD",
+   "modello": "Seal U",
+   "versione": "87 kWh",
+   "alimentazione": "BEV",
+   "autonomia_wltp_km": null,
+   "autonomia_reale_km": 425,
+   "consumo_reale_kwh_100km": 20.5,
+   "batteria_utile_kwh": 87.1,
+   "fonte_reale": "evdb",
+   "fonte_wltp": null,
+   "alias": [
+    "seal u elettrica"
+   ]
+  },
+  {
+   "id": "ford-explorer-extended-range-rwd",
+   "marca": "Ford",
+   "modello": "Explorer",
+   "versione": "Extended Range RWD",
+   "alimentazione": "BEV",
+   "autonomia_wltp_km": null,
+   "autonomia_reale_km": 450,
+   "consumo_reale_kwh_100km": 17.6,
+   "batteria_utile_kwh": 79.2,
+   "fonte_reale": "evdb",
+   "fonte_wltp": null,
+   "alias": [
+    "explorer elettrica"
+   ]
+  },
+  {
+   "id": "ford-explorer-standard-range-rwd",
+   "marca": "Ford",
+   "modello": "Explorer",
+   "versione": "Standard Range RWD",
+   "alimentazione": "BEV",
+   "autonomia_wltp_km": null,
+   "autonomia_reale_km": 335,
+   "consumo_reale_kwh_100km": 17.3,
+   "batteria_utile_kwh": 58.0,
+   "fonte_reale": "evdb",
+   "fonte_wltp": null,
+   "alias": []
+  },
+  {
+   "id": "citroen-e-c3-aircross-54-kwh",
+   "marca": "Citroen",
+   "modello": "e-C3 Aircross",
+   "versione": "54 kWh",
+   "alimentazione": "BEV",
+   "autonomia_wltp_km": null,
+   "autonomia_reale_km": 285,
+   "consumo_reale_kwh_100km": 18.5,
+   "batteria_utile_kwh": 52.7,
+   "fonte_reale": "evdb",
+   "fonte_wltp": null,
+   "alias": [
+    "c3 aircross elettrica"
+   ]
+  },
+  {
+   "id": "toyota-bz4x-fwd-73-1-kwh",
+   "marca": "Toyota",
+   "modello": "bZ4X",
+   "versione": "FWD 73.1 kWh",
+   "alimentazione": "BEV",
+   "autonomia_wltp_km": null,
+   "autonomia_reale_km": 385,
+   "consumo_reale_kwh_100km": 17.9,
+   "batteria_utile_kwh": 68.9,
+   "fonte_reale": "evdb",
+   "fonte_wltp": null,
+   "alias": [
+    "bz4x"
+   ]
+  },
+  {
+   "id": "dacia-spring-electric-70",
+   "marca": "Dacia",
+   "modello": "Spring",
+   "versione": "Electric 70",
+   "alimentazione": "BEV",
+   "autonomia_wltp_km": null,
+   "autonomia_reale_km": 165,
+   "consumo_reale_kwh_100km": 14.5,
+   "batteria_utile_kwh": 23.9,
+   "fonte_reale": "evdb",
+   "fonte_wltp": null,
+   "alias": []
+  },
+  {
+   "id": "leapmotor-c10-rwd-69-9-kwh",
+   "marca": "Leapmotor",
+   "modello": "C10",
+   "versione": "RWD 69.9 kWh",
+   "alimentazione": "BEV",
+   "autonomia_wltp_km": null,
+   "autonomia_reale_km": 355,
+   "consumo_reale_kwh_100km": 19.7,
+   "batteria_utile_kwh": 69.9,
+   "fonte_reale": "evdb",
+   "fonte_wltp": null,
+   "alias": []
+  },
+  {
+   "id": "fiat-e-scudo-49-kwh",
+   "marca": "Fiat",
+   "modello": "E-Scudo",
+   "versione": "49 kWh",
+   "alimentazione": "BEV",
+   "autonomia_wltp_km": null,
+   "autonomia_reale_km": 160,
+   "consumo_reale_kwh_100km": 26.3,
+   "batteria_utile_kwh": 42.1,
+   "fonte_reale": "evdb",
+   "fonte_wltp": null,
+   "alias": [
+    "scudo elettrico"
+   ]
+  },
+  {
+   "id": "peugeot-e-expert-49-kwh",
+   "marca": "Peugeot",
+   "modello": "e-Expert",
+   "versione": "49 kWh",
+   "alimentazione": "BEV",
+   "autonomia_wltp_km": null,
+   "autonomia_reale_km": 160,
+   "consumo_reale_kwh_100km": 26.3,
+   "batteria_utile_kwh": 42.1,
+   "fonte_reale": "evdb",
+   "fonte_wltp": null,
+   "alias": [
+    "expert elettrico"
+   ]
+  },
+  {
+   "id": "opel-vivaro-electric-49-kwh",
+   "marca": "Opel",
+   "modello": "Vivaro Electric",
+   "versione": "49 kWh",
+   "alimentazione": "BEV",
+   "autonomia_wltp_km": null,
+   "autonomia_reale_km": 160,
+   "consumo_reale_kwh_100km": 26.3,
+   "batteria_utile_kwh": 42.1,
+   "fonte_reale": "evdb",
+   "fonte_wltp": null,
+   "alias": [
+    "vivaro e",
+    "vivaro elettrico"
+   ]
+  },
+  {
+   "id": "citroen-e-jumpy-49-kwh",
+   "marca": "Citroen",
+   "modello": "e-Jumpy",
+   "versione": "49 kWh",
+   "alimentazione": "BEV",
+   "autonomia_wltp_km": null,
+   "autonomia_reale_km": 160,
+   "consumo_reale_kwh_100km": 26.3,
+   "batteria_utile_kwh": 42.1,
+   "fonte_reale": "evdb",
+   "fonte_wltp": null,
+   "alias": [
+    "jumpy elettrico"
+   ]
+  },
+  {
+   "id": "lynk-co-08-1-5t-phev",
+   "marca": "Lynk & Co",
+   "modello": "08",
+   "versione": "1.5T PHEV",
+   "alimentazione": "PHEV",
+   "carburante": "benzina",
+   "autonomia_wltp_km": 200,
+   "autonomia_reale_km": 176,
+   "fonte_wltp": "adac2026",
+   "fonte_reale": "adac2026",
+   "dal": 2024,
+   "fino": null,
+   "alias": [],
+   "consumo_reale_kwh_100km": 22.1,
+   "nota": "ADAC Ecotest",
+   "nota_anni": "Anni della generazione indicativi (Y35): servono solo a scegliere tra due generazioni dello stesso modello quando l'elenco riporta l'anno."
+  },
+  {
+   "id": "volkswagen-golf-ehybrid-1-5-ehybrid-19-7-kwh",
+   "marca": "Volkswagen",
+   "modello": "Golf eHybrid",
+   "versione": "1.5 eHybrid (19,7 kWh)",
+   "alimentazione": "PHEV",
+   "carburante": "benzina",
+   "autonomia_wltp_km": 143,
+   "autonomia_reale_km": null,
+   "fonte_wltp": "adac2026",
+   "fonte_reale": null,
+   "dal": 2024,
+   "fino": null,
+   "alias": [
+    "golf gte",
+    "golf phev",
+    "golf plug-in"
+   ],
+   "nota_anni": "Anni della generazione indicativi (Y35): servono solo a scegliere tra due generazioni dello stesso modello quando l'elenco riporta l'anno."
+  },
+  {
+   "id": "volkswagen-golf-ehybrid-generazione-2020-2023",
+   "marca": "Volkswagen",
+   "modello": "Golf eHybrid",
+   "versione": "generazione 2020-2023",
+   "alimentazione": "PHEV",
+   "carburante": "benzina",
+   "autonomia_wltp_km": null,
+   "autonomia_reale_km": 51,
+   "fonte_wltp": null,
+   "fonte_reale": "fdm2025",
+   "dal": 2020,
+   "fino": 2023,
+   "alias": [
+    "golf gte",
+    "golf phev"
+   ],
+   "nota_anni": "Anni della generazione indicativi (Y35): servono solo a scegliere tra due generazioni dello stesso modello quando l'elenco riporta l'anno."
+  },
+  {
+   "id": "audi-a3-sportback-tfsi-e-1-5-tfsi-e-150-kw",
+   "marca": "Audi",
+   "modello": "A3 Sportback TFSI e",
+   "versione": "1.5 TFSI e (150 kW)",
+   "alimentazione": "PHEV",
+   "carburante": "benzina",
+   "autonomia_wltp_km": 141,
+   "autonomia_reale_km": null,
+   "fonte_wltp": "adac2026",
+   "fonte_reale": null,
+   "dal": 2024,
+   "fino": null,
+   "alias": [
+    "a3 e-hybrid",
+    "a3 phev",
+    "a3 sportback e-hybrid"
+   ],
+   "nota_anni": "Anni della generazione indicativi (Y35): servono solo a scegliere tra due generazioni dello stesso modello quando l'elenco riporta l'anno."
+  },
+  {
+   "id": "audi-a3-tfsi-e-40-tfsi-e-generazione-2020-2023",
+   "marca": "Audi",
+   "modello": "A3 TFSI e",
+   "versione": "40 TFSI e, generazione 2020-2023",
+   "alimentazione": "PHEV",
+   "carburante": "benzina",
+   "autonomia_wltp_km": null,
+   "autonomia_reale_km": 46,
+   "fonte_wltp": null,
+   "fonte_reale": "fdm2025",
+   "dal": 2020,
+   "fino": 2023,
+   "alias": [
+    "a3 40 tfsi e"
+   ],
+   "nota_anni": "Anni della generazione indicativi (Y35): servono solo a scegliere tra due generazioni dello stesso modello quando l'elenco riporta l'anno."
+  },
+  {
+   "id": "skoda-superb-1-5-tsi-phev-iv",
+   "marca": "Skoda",
+   "modello": "Superb",
+   "versione": "1.5 TSI PHEV (iV)",
+   "alimentazione": "PHEV",
+   "carburante": "benzina",
+   "autonomia_wltp_km": 137,
+   "autonomia_reale_km": null,
+   "fonte_wltp": "adac2026",
+   "fonte_reale": null,
+   "dal": 2024,
+   "fino": null,
+   "alias": [
+    "superb iv",
+    "superb phev",
+    "superb plug-in"
+   ],
+   "nota_anni": "Anni della generazione indicativi (Y35): servono solo a scegliere tra due generazioni dello stesso modello quando l'elenco riporta l'anno."
+  },
+  {
+   "id": "skoda-octavia-iv-generazione-2020-2024",
+   "marca": "Skoda",
+   "modello": "Octavia iV",
+   "versione": "generazione 2020-2024",
+   "alimentazione": "PHEV",
+   "carburante": "benzina",
+   "autonomia_wltp_km": null,
+   "autonomia_reale_km": 40,
+   "fonte_wltp": null,
+   "fonte_reale": "fdm2025",
+   "dal": 2020,
+   "fino": 2024,
+   "alias": [
+    "octavia phev",
+    "octavia plug-in"
+   ],
+   "nota_anni": "Anni della generazione indicativi (Y35): servono solo a scegliere tra due generazioni dello stesso modello quando l'elenco riporta l'anno."
+  },
+  {
+   "id": "volkswagen-passat-ehybrid-1-5-ehybrid-150-kw",
+   "marca": "Volkswagen",
+   "modello": "Passat eHybrid",
+   "versione": "1.5 eHybrid (150 kW)",
+   "alimentazione": "PHEV",
+   "carburante": "benzina",
+   "autonomia_wltp_km": 135,
+   "autonomia_reale_km": null,
+   "fonte_wltp": "adac2026",
+   "fonte_reale": null,
+   "dal": 2024,
+   "fino": null,
+   "alias": [
+    "passat phev",
+    "passat gte",
+    "passat variant ehybrid"
+   ],
+   "nota_anni": "Anni della generazione indicativi (Y35): servono solo a scegliere tra due generazioni dello stesso modello quando l'elenco riporta l'anno."
+  },
+  {
+   "id": "cupra-leon-e-hybrid-1-5-e-hybrid-200-kw",
+   "marca": "Cupra",
+   "modello": "Leon e-Hybrid",
+   "versione": "1.5 e-Hybrid (200 kW)",
+   "alimentazione": "PHEV",
+   "carburante": "benzina",
+   "autonomia_wltp_km": 133,
+   "autonomia_reale_km": null,
+   "fonte_wltp": "adac2026",
+   "fonte_reale": null,
+   "dal": 2024,
+   "fino": null,
+   "alias": [
+    "seat leon e-hybrid",
+    "leon phev"
+   ],
+   "nota_anni": "Anni della generazione indicativi (Y35): servono solo a scegliere tra due generazioni dello stesso modello quando l'elenco riporta l'anno."
+  },
+  {
+   "id": "mercedes-benz-c-300-e",
+   "marca": "Mercedes-Benz",
+   "modello": "C 300 e",
+   "versione": "",
+   "alimentazione": "PHEV",
+   "carburante": "benzina",
+   "autonomia_wltp_km": 116,
+   "autonomia_reale_km": null,
+   "fonte_wltp": "adac2026",
+   "fonte_reale": null,
+   "dal": 2022,
+   "fino": null,
+   "alias": [
+    "c300e",
+    "c 300e",
+    "classe c 300 e"
+   ],
+   "nota_anni": "Anni della generazione indicativi (Y35): servono solo a scegliere tra due generazioni dello stesso modello quando l'elenco riporta l'anno."
+  },
+  {
+   "id": "mercedes-benz-c-300-de-generazione-fino-al-2021",
+   "marca": "Mercedes-Benz",
+   "modello": "C 300 de",
+   "versione": "generazione fino al 2021",
+   "alimentazione": "PHEV",
+   "carburante": "diesel",
+   "autonomia_wltp_km": null,
+   "autonomia_reale_km": 31,
+   "fonte_wltp": null,
+   "fonte_reale": "fdm2025",
+   "dal": 2019,
+   "fino": 2021,
+   "alias": [
+    "c300de",
+    "classe c 300 de"
+   ],
+   "nota": "misura FDM in inverno",
+   "nota_anni": "Anni della generazione indicativi (Y35): servono solo a scegliere tra due generazioni dello stesso modello quando l'elenco riporta l'anno."
+  },
+  {
+   "id": "mercedes-benz-e-300-de-generazione-fino-al-2023",
+   "marca": "Mercedes-Benz",
+   "modello": "E 300 de",
+   "versione": "generazione fino al 2023",
+   "alimentazione": "PHEV",
+   "carburante": "diesel",
+   "autonomia_wltp_km": null,
+   "autonomia_reale_km": 26,
+   "fonte_wltp": null,
+   "fonte_reale": "fdm2025",
+   "dal": 2019,
+   "fino": 2023,
+   "alias": [
+    "e300de",
+    "classe e 300 de"
+   ],
+   "nota": "misura FDM in inverno",
+   "nota_anni": "Anni della generazione indicativi (Y35): servono solo a scegliere tra due generazioni dello stesso modello quando l'elenco riporta l'anno."
+  },
+  {
+   "id": "mercedes-benz-glc-300-e",
+   "marca": "Mercedes-Benz",
+   "modello": "GLC 300 e",
+   "versione": "",
+   "alimentazione": "PHEV",
+   "carburante": "benzina",
+   "autonomia_wltp_km": 130,
+   "autonomia_reale_km": 110,
+   "fonte_wltp": "highmotor2026",
+   "fonte_reale": "highmotor2026",
+   "dal": 2023,
+   "fino": null,
+   "alias": [
+    "glc300e",
+    "glc 300e",
+    "glc 400 e"
+   ],
+   "nota": "stima Highmotor",
+   "nota_anni": "Anni della generazione indicativi (Y35): servono solo a scegliere tra due generazioni dello stesso modello quando l'elenco riporta l'anno."
+  },
+  {
+   "id": "mercedes-benz-glc-coup-300-de",
+   "marca": "Mercedes-Benz",
+   "modello": "GLC Coupé 300 de",
+   "versione": "",
+   "alimentazione": "PHEV",
+   "carburante": "diesel",
+   "autonomia_wltp_km": null,
+   "autonomia_reale_km": 97,
+   "fonte_wltp": null,
+   "fonte_reale": "alvolante2026",
+   "dal": 2023,
+   "fino": null,
+   "alias": [
+    "glc 300 de",
+    "glc300de",
+    "glc coupe 300 de"
+   ],
+   "nota_anni": "Anni della generazione indicativi (Y35): servono solo a scegliere tra due generazioni dello stesso modello quando l'elenco riporta l'anno."
+  },
+  {
+   "id": "mercedes-benz-a-250-e",
+   "marca": "Mercedes-Benz",
+   "modello": "A 250 e",
+   "versione": "",
+   "alimentazione": "PHEV",
+   "carburante": "benzina",
+   "autonomia_wltp_km": null,
+   "autonomia_reale_km": 56,
+   "fonte_wltp": null,
+   "fonte_reale": "fdm2025",
+   "dal": 2019,
+   "fino": null,
+   "alias": [
+    "a250e",
+    "classe a 250 e"
+   ],
+   "nota_anni": "Anni della generazione indicativi (Y35): servono solo a scegliere tra due generazioni dello stesso modello quando l'elenco riporta l'anno."
+  },
+  {
+   "id": "mercedes-benz-gla-250-e",
+   "marca": "Mercedes-Benz",
+   "modello": "GLA 250 e",
+   "versione": "",
+   "alimentazione": "PHEV",
+   "carburante": "benzina",
+   "autonomia_wltp_km": null,
+   "autonomia_reale_km": 47,
+   "fonte_wltp": null,
+   "fonte_reale": "fdm2025",
+   "dal": 2020,
+   "fino": null,
+   "alias": [
+    "gla250e"
+   ],
+   "nota_anni": "Anni della generazione indicativi (Y35): servono solo a scegliere tra due generazioni dello stesso modello quando l'elenco riporta l'anno."
+  },
+  {
+   "id": "mercedes-benz-gle-350-de",
+   "marca": "Mercedes-Benz",
+   "modello": "GLE 350 de",
+   "versione": "",
+   "alimentazione": "PHEV",
+   "carburante": "diesel",
+   "autonomia_wltp_km": null,
+   "autonomia_reale_km": 84,
+   "fonte_wltp": null,
+   "fonte_reale": "fdm2025",
+   "dal": 2019,
+   "fino": null,
+   "alias": [
+    "gle350de"
+   ],
+   "nota_anni": "Anni della generazione indicativi (Y35): servono solo a scegliere tra due generazioni dello stesso modello quando l'elenco riporta l'anno."
+  },
+  {
+   "id": "bmw-530e-dal-2023",
+   "marca": "BMW",
+   "modello": "530e",
+   "versione": "dal 2023",
+   "alimentazione": "PHEV",
+   "carburante": "benzina",
+   "autonomia_wltp_km": 105,
+   "autonomia_reale_km": null,
+   "fonte_wltp": "adac2026",
+   "fonte_reale": null,
+   "dal": 2023,
+   "fino": null,
+   "alias": [
+    "serie 5 530e",
+    "530 e"
+   ],
+   "nota_anni": "Anni della generazione indicativi (Y35): servono solo a scegliere tra due generazioni dello stesso modello quando l'elenco riporta l'anno."
+  },
+  {
+   "id": "bmw-530e-generazione-fino-al-2023",
+   "marca": "BMW",
+   "modello": "530e",
+   "versione": "generazione fino al 2023",
+   "alimentazione": "PHEV",
+   "carburante": "benzina",
+   "autonomia_wltp_km": null,
+   "autonomia_reale_km": 37,
+   "fonte_wltp": null,
+   "fonte_reale": "fdm2025",
+   "dal": 2017,
+   "fino": 2023,
+   "alias": [
+    "530 e"
+   ],
+   "nota": "misura FDM in inverno",
+   "nota_anni": "Anni della generazione indicativi (Y35): servono solo a scegliere tra due generazioni dello stesso modello quando l'elenco riporta l'anno."
+  },
+  {
+   "id": "bmw-x1-xdrive30e",
+   "marca": "BMW",
+   "modello": "X1 xDrive30e",
+   "versione": "",
+   "alimentazione": "PHEV",
+   "carburante": "benzina",
+   "autonomia_wltp_km": 83,
+   "autonomia_reale_km": 70,
+   "fonte_wltp": "highmotor2026",
+   "fonte_reale": "highmotor2026",
+   "dal": 2022,
+   "fino": null,
+   "alias": [
+    "x1 30e",
+    "x1 25e",
+    "x1 xdrive25e",
+    "x1 phev"
+   ],
+   "nota": "stima Highmotor",
+   "nota_anni": "Anni della generazione indicativi (Y35): servono solo a scegliere tra due generazioni dello stesso modello quando l'elenco riporta l'anno."
+  },
+  {
+   "id": "bmw-330e",
+   "marca": "BMW",
+   "modello": "330e",
+   "versione": "",
+   "alimentazione": "PHEV",
+   "carburante": "benzina",
+   "autonomia_wltp_km": null,
+   "autonomia_reale_km": 39,
+   "fonte_wltp": null,
+   "fonte_reale": "fdm2025",
+   "dal": 2019,
+   "fino": null,
+   "alias": [
+    "serie 3 330e",
+    "330 e"
+   ],
+   "nota": "misura FDM in inverno",
+   "nota_anni": "Anni della generazione indicativi (Y35): servono solo a scegliere tra due generazioni dello stesso modello quando l'elenco riporta l'anno."
+  },
+  {
+   "id": "bmw-x3-xdrive30e-generazione-fino-al-2024",
+   "marca": "BMW",
+   "modello": "X3 xDrive30e",
+   "versione": "generazione fino al 2024",
+   "alimentazione": "PHEV",
+   "carburante": "benzina",
+   "autonomia_wltp_km": null,
+   "autonomia_reale_km": 39,
+   "fonte_wltp": null,
+   "fonte_reale": "fdm2025",
+   "dal": 2020,
+   "fino": 2024,
+   "alias": [
+    "x3 30e",
+    "x3 phev"
+   ],
+   "nota_anni": "Anni della generazione indicativi (Y35): servono solo a scegliere tra due generazioni dello stesso modello quando l'elenco riporta l'anno."
+  },
+  {
+   "id": "bmw-x5-xdrive45e",
+   "marca": "BMW",
+   "modello": "X5 xDrive45e",
+   "versione": "",
+   "alimentazione": "PHEV",
+   "carburante": "benzina",
+   "autonomia_wltp_km": null,
+   "autonomia_reale_km": 62,
+   "fonte_wltp": null,
+   "fonte_reale": "fdm2025",
+   "dal": 2019,
+   "fino": 2023,
+   "alias": [
+    "x5 45e"
+   ],
+   "nota": "misura FDM in inverno",
+   "nota_anni": "Anni della generazione indicativi (Y35): servono solo a scegliere tra due generazioni dello stesso modello quando l'elenco riporta l'anno."
+  },
+  {
+   "id": "bmw-x2-xdrive25e",
+   "marca": "BMW",
+   "modello": "X2 xDrive25e",
+   "versione": "",
+   "alimentazione": "PHEV",
+   "carburante": "benzina",
+   "autonomia_wltp_km": null,
+   "autonomia_reale_km": 38,
+   "fonte_wltp": null,
+   "fonte_reale": "fdm2025",
+   "dal": 2020,
+   "fino": 2023,
+   "alias": [
+    "x2 25e"
+   ],
+   "nota_anni": "Anni della generazione indicativi (Y35): servono solo a scegliere tra due generazioni dello stesso modello quando l'elenco riporta l'anno."
+  },
+  {
+   "id": "volvo-xc60-t8-recharge",
+   "marca": "Volvo",
+   "modello": "XC60 T8 Recharge",
+   "versione": "",
+   "alimentazione": "PHEV",
+   "carburante": "benzina",
+   "autonomia_wltp_km": 81,
+   "autonomia_reale_km": 65,
+   "fonte_wltp": "highmotor2026",
+   "fonte_reale": "highmotor2026",
+   "dal": 2022,
+   "fino": null,
+   "alias": [
+    "xc60 t8",
+    "xc60 recharge",
+    "xc60 phev",
+    "xc60 t6"
+   ],
+   "nota": "stima Highmotor",
+   "nota_anni": "Anni della generazione indicativi (Y35): servono solo a scegliere tra due generazioni dello stesso modello quando l'elenco riporta l'anno."
+  },
+  {
+   "id": "volvo-xc90-t8-awd-long-range",
+   "marca": "Volvo",
+   "modello": "XC90 T8",
+   "versione": "AWD Long Range",
+   "alimentazione": "PHEV",
+   "carburante": "benzina",
+   "autonomia_wltp_km": 162,
+   "autonomia_reale_km": null,
+   "fonte_wltp": "motor1_2025",
+   "fonte_reale": null,
+   "dal": 2025,
+   "fino": null,
+   "alias": [
+    "xc90 recharge",
+    "xc90 phev"
+   ],
+   "nota_anni": "Anni della generazione indicativi (Y35): servono solo a scegliere tra due generazioni dello stesso modello quando l'elenco riporta l'anno."
+  },
+  {
+   "id": "volvo-xc40-t5-recharge",
+   "marca": "Volvo",
+   "modello": "XC40 T5 Recharge",
+   "versione": "",
+   "alimentazione": "PHEV",
+   "carburante": "benzina",
+   "autonomia_wltp_km": null,
+   "autonomia_reale_km": 42,
+   "fonte_wltp": null,
+   "fonte_reale": "fdm2025",
+   "dal": 2020,
+   "fino": 2023,
+   "alias": [
+    "xc40 recharge",
+    "xc40 phev"
+   ],
+   "nota_anni": "Anni della generazione indicativi (Y35): servono solo a scegliere tra due generazioni dello stesso modello quando l'elenco riporta l'anno."
+  },
+  {
+   "id": "volvo-v60-t6-recharge",
+   "marca": "Volvo",
+   "modello": "V60 T6 Recharge",
+   "versione": "",
+   "alimentazione": "PHEV",
+   "carburante": "benzina",
+   "autonomia_wltp_km": null,
+   "autonomia_reale_km": 48,
+   "fonte_wltp": null,
+   "fonte_reale": "fdm2025",
+   "dal": 2020,
+   "fino": null,
+   "alias": [
+    "v60 recharge",
+    "v60 phev",
+    "v60 t6"
+   ],
+   "nota_anni": "Anni della generazione indicativi (Y35): servono solo a scegliere tra due generazioni dello stesso modello quando l'elenco riporta l'anno."
+  },
+  {
+   "id": "alfa-romeo-tonale-plug-in-hybrid-q4",
+   "marca": "Alfa Romeo",
+   "modello": "Tonale Plug-in Hybrid Q4",
+   "versione": "",
+   "alimentazione": "PHEV",
+   "carburante": "benzina",
+   "autonomia_wltp_km": 61,
+   "autonomia_reale_km": 50,
+   "fonte_wltp": "highmotor2026",
+   "fonte_reale": "highmotor2026",
+   "dal": 2022,
+   "fino": null,
+   "alias": [
+    "tonale phev",
+    "tonale plug-in"
+   ],
+   "nota": "stima Highmotor",
+   "nota_anni": "Anni della generazione indicativi (Y35): servono solo a scegliere tra due generazioni dello stesso modello quando l'elenco riporta l'anno."
+  },
+  {
+   "id": "lexus-nx-450h",
+   "marca": "Lexus",
+   "modello": "NX 450h+",
+   "versione": "",
+   "alimentazione": "PHEV",
+   "carburante": "benzina",
+   "autonomia_wltp_km": 68,
+   "autonomia_reale_km": 50,
+   "fonte_wltp": "highmotor2026",
+   "fonte_reale": "highmotor2026",
+   "dal": 2022,
+   "fino": null,
+   "alias": [
+    "nx 450h"
+   ],
+   "nota": "WLTP 63-74 km secondo l'allestimento; stima Highmotor",
+   "nota_anni": "Anni della generazione indicativi (Y35): servono solo a scegliere tra due generazioni dello stesso modello quando l'elenco riporta l'anno."
+  },
+  {
+   "id": "cupra-formentor-e-hybrid-1-5-e-hybrid-dal-2024",
+   "marca": "Cupra",
+   "modello": "Formentor e-Hybrid",
+   "versione": "1.5 e-Hybrid dal 2024",
+   "alimentazione": "PHEV",
+   "carburante": "benzina",
+   "autonomia_wltp_km": 126,
+   "autonomia_reale_km": 97,
+   "fonte_wltp": "highmotor2026",
+   "fonte_reale": "highmotor2026",
+   "dal": 2024,
+   "fino": null,
+   "alias": [
+    "formentor phev",
+    "formentor vz e-hybrid"
+   ],
+   "nota": "stima Highmotor 95-100 km",
+   "nota_anni": "Anni della generazione indicativi (Y35): servono solo a scegliere tra due generazioni dello stesso modello quando l'elenco riporta l'anno."
+  },
+  {
+   "id": "cupra-formentor-e-hybrid-generazione-2020-2023",
+   "marca": "Cupra",
+   "modello": "Formentor e-Hybrid",
+   "versione": "generazione 2020-2023",
+   "alimentazione": "PHEV",
+   "carburante": "benzina",
+   "autonomia_wltp_km": null,
+   "autonomia_reale_km": 41,
+   "fonte_wltp": null,
+   "fonte_reale": "fdm2025",
+   "dal": 2020,
+   "fino": 2023,
+   "alias": [
+    "formentor phev"
+   ],
+   "nota_anni": "Anni della generazione indicativi (Y35): servono solo a scegliere tra due generazioni dello stesso modello quando l'elenco riporta l'anno."
+  },
+  {
+   "id": "cupra-terramar-e-hybrid-1-5-e-hybrid",
+   "marca": "Cupra",
+   "modello": "Terramar e-Hybrid",
+   "versione": "1.5 e-Hybrid",
+   "alimentazione": "PHEV",
+   "carburante": "benzina",
+   "autonomia_wltp_km": null,
+   "autonomia_reale_km": 100,
+   "fonte_wltp": null,
+   "fonte_reale": "alvolante2026",
+   "dal": 2024,
+   "fino": null,
+   "alias": [
+    "terramar phev"
+   ],
+   "nota_anni": "Anni della generazione indicativi (Y35): servono solo a scegliere tra due generazioni dello stesso modello quando l'elenco riporta l'anno."
+  },
+  {
+   "id": "toyota-rav4-plug-in-hybrid-2-5-dal-2026",
+   "marca": "Toyota",
+   "modello": "RAV4 Plug-in Hybrid",
+   "versione": "2.5 dal 2026",
+   "alimentazione": "PHEV",
+   "carburante": "benzina",
+   "autonomia_wltp_km": 137,
+   "autonomia_reale_km": null,
+   "fonte_wltp": "motor1_2025",
+   "fonte_reale": null,
+   "dal": 2026,
+   "fino": null,
+   "alias": [
+    "rav4 phev",
+    "rav4 plug-in"
+   ],
+   "nota_anni": "Anni della generazione indicativi (Y35): servono solo a scegliere tra due generazioni dello stesso modello quando l'elenco riporta l'anno."
+  },
+  {
+   "id": "toyota-rav4-plug-in-hybrid-generazione-fino-al-2025",
+   "marca": "Toyota",
+   "modello": "RAV4 Plug-in Hybrid",
+   "versione": "generazione fino al 2025",
+   "alimentazione": "PHEV",
+   "carburante": "benzina",
+   "autonomia_wltp_km": null,
+   "autonomia_reale_km": 66,
+   "fonte_wltp": null,
+   "fonte_reale": "fdm2025",
+   "dal": 2020,
+   "fino": 2025,
+   "alias": [
+    "rav4 phev",
+    "rav4 plug-in"
+   ],
+   "nota_anni": "Anni della generazione indicativi (Y35): servono solo a scegliere tra due generazioni dello stesso modello quando l'elenco riporta l'anno."
+  },
+  {
+   "id": "toyota-prius-plug-in-2-0",
+   "marca": "Toyota",
+   "modello": "Prius Plug-in",
+   "versione": "2.0",
+   "alimentazione": "PHEV",
+   "carburante": "benzina",
+   "autonomia_wltp_km": null,
+   "autonomia_reale_km": 66,
+   "fonte_wltp": null,
+   "fonte_reale": "alvolante2026",
+   "dal": 2023,
+   "fino": null,
+   "alias": [
+    "prius phev"
+   ],
+   "nota_anni": "Anni della generazione indicativi (Y35): servono solo a scegliere tra due generazioni dello stesso modello quando l'elenco riporta l'anno."
+  },
+  {
+   "id": "audi-q3-e-hybrid",
+   "marca": "Audi",
+   "modello": "Q3 e-hybrid",
+   "versione": "",
+   "alimentazione": "PHEV",
+   "carburante": "benzina",
+   "autonomia_wltp_km": 118,
+   "autonomia_reale_km": null,
+   "fonte_wltp": "irishexaminer2025",
+   "fonte_reale": null,
+   "dal": 2025,
+   "fino": null,
+   "alias": [
+    "q3 phev",
+    "q3 tfsi e"
+   ],
+   "nota_anni": "Anni della generazione indicativi (Y35): servono solo a scegliere tra due generazioni dello stesso modello quando l'elenco riporta l'anno."
+  },
+  {
+   "id": "audi-q5-tfsi-e-55-tfsi-e-generazione-fino-al-2024",
+   "marca": "Audi",
+   "modello": "Q5 TFSI e",
+   "versione": "55 TFSI e, generazione fino al 2024",
+   "alimentazione": "PHEV",
+   "carburante": "benzina",
+   "autonomia_wltp_km": null,
+   "autonomia_reale_km": 35,
+   "fonte_wltp": null,
+   "fonte_reale": "fdm2025",
+   "dal": 2019,
+   "fino": 2024,
+   "alias": [
+    "q5 phev",
+    "q5 55 tfsi e"
+   ],
+   "nota": "misura FDM in inverno",
+   "nota_anni": "Anni della generazione indicativi (Y35): servono solo a scegliere tra due generazioni dello stesso modello quando l'elenco riporta l'anno."
+  },
+  {
+   "id": "byd-seal-6-dm-i",
+   "marca": "BYD",
+   "modello": "Seal 6 DM-i",
+   "versione": "",
+   "alimentazione": "PHEV",
+   "carburante": "benzina",
+   "autonomia_wltp_km": 140,
+   "autonomia_reale_km": null,
+   "fonte_wltp": "irishexaminer2025",
+   "fonte_reale": null,
+   "dal": 2025,
+   "fino": null,
+   "alias": [
+    "seal 6"
+   ],
+   "nota_anni": "Anni della generazione indicativi (Y35): servono solo a scegliere tra due generazioni dello stesso modello quando l'elenco riporta l'anno."
+  },
+  {
+   "id": "byd-seal-u-dm-i-awd",
+   "marca": "BYD",
+   "modello": "Seal U DM-i",
+   "versione": "AWD",
+   "alimentazione": "PHEV",
+   "carburante": "benzina",
+   "autonomia_wltp_km": null,
+   "autonomia_reale_km": 72,
+   "fonte_wltp": null,
+   "fonte_reale": "alvolante2026",
+   "dal": 2024,
+   "fino": null,
+   "alias": [
+    "seal u phev",
+    "seal u dmi"
+   ],
+   "nota_anni": "Anni della generazione indicativi (Y35): servono solo a scegliere tra due generazioni dello stesso modello quando l'elenco riporta l'anno."
+  },
+  {
+   "id": "mg-hs-phev-1-5-t-gdi",
+   "marca": "MG",
+   "modello": "HS PHEV",
+   "versione": "1.5 T-GDI",
+   "alimentazione": "PHEV",
+   "carburante": "benzina",
+   "autonomia_wltp_km": null,
+   "autonomia_reale_km": 99,
+   "fonte_wltp": null,
+   "fonte_reale": "alvolante2026",
+   "dal": 2025,
+   "fino": null,
+   "alias": [
+    "hs plug-in",
+    "hs phev"
+   ],
+   "nota_anni": "Anni della generazione indicativi (Y35): servono solo a scegliere tra due generazioni dello stesso modello quando l'elenco riporta l'anno."
+  },
+  {
+   "id": "mg-ehs",
+   "marca": "MG",
+   "modello": "EHS",
+   "versione": "",
+   "alimentazione": "PHEV",
+   "carburante": "benzina",
+   "autonomia_wltp_km": null,
+   "autonomia_reale_km": 57,
+   "fonte_wltp": null,
+   "fonte_reale": "fdm2025",
+   "dal": 2020,
+   "fino": 2024,
+   "alias": [
+    "ehs phev"
+   ],
+   "nota_anni": "Anni della generazione indicativi (Y35): servono solo a scegliere tra due generazioni dello stesso modello quando l'elenco riporta l'anno."
+  },
+  {
+   "id": "skoda-kodiaq-phev-1-5-tsi",
+   "marca": "Skoda",
+   "modello": "Kodiaq PHEV",
+   "versione": "1.5 TSI",
+   "alimentazione": "PHEV",
+   "carburante": "benzina",
+   "autonomia_wltp_km": null,
+   "autonomia_reale_km": 90,
+   "fonte_wltp": null,
+   "fonte_reale": "alvolante2026",
+   "dal": 2024,
+   "fino": null,
+   "alias": [
+    "kodiaq iv",
+    "kodiaq plug-in"
+   ],
+   "nota_anni": "Anni della generazione indicativi (Y35): servono solo a scegliere tra due generazioni dello stesso modello quando l'elenco riporta l'anno."
+  },
+  {
+   "id": "renault-rafale-e-tech-4x4",
+   "marca": "Renault",
+   "modello": "Rafale E-Tech 4x4",
+   "versione": "",
+   "alimentazione": "PHEV",
+   "carburante": "benzina",
+   "autonomia_wltp_km": null,
+   "autonomia_reale_km": 78,
+   "fonte_wltp": null,
+   "fonte_reale": "alvolante2026",
+   "dal": 2024,
+   "fino": null,
+   "alias": [
+    "rafale phev"
+   ],
+   "nota_anni": "Anni della generazione indicativi (Y35): servono solo a scegliere tra due generazioni dello stesso modello quando l'elenco riporta l'anno."
+  },
+  {
+   "id": "jaecoo-7-phev-1-5-t-gdi",
+   "marca": "Jaecoo",
+   "modello": "7 PHEV",
+   "versione": "1.5 T-GDI",
+   "alimentazione": "PHEV",
+   "carburante": "benzina",
+   "autonomia_wltp_km": null,
+   "autonomia_reale_km": 92,
+   "fonte_wltp": null,
+   "fonte_reale": "alvolante2026",
+   "dal": 2025,
+   "fino": null,
+   "alias": [
+    "jaecoo 7 shs"
+   ],
+   "nota_anni": "Anni della generazione indicativi (Y35): servono solo a scegliere tra due generazioni dello stesso modello quando l'elenco riporta l'anno."
+  },
+  {
+   "id": "honda-cr-v-e-phev-2-0",
+   "marca": "Honda",
+   "modello": "CR-V e:PHEV",
+   "versione": "2.0",
+   "alimentazione": "PHEV",
+   "carburante": "benzina",
+   "autonomia_wltp_km": null,
+   "autonomia_reale_km": 58,
+   "fonte_wltp": null,
+   "fonte_reale": "alvolante2026",
+   "dal": 2023,
+   "fino": null,
+   "alias": [
+    "cr-v phev"
+   ],
+   "nota_anni": "Anni della generazione indicativi (Y35): servono solo a scegliere tra due generazioni dello stesso modello quando l'elenco riporta l'anno."
+  },
+  {
+   "id": "volkswagen-tiguan-ehybrid-generazione-fino-al-2023",
+   "marca": "Volkswagen",
+   "modello": "Tiguan eHybrid",
+   "versione": "generazione fino al 2023",
+   "alimentazione": "PHEV",
+   "carburante": "benzina",
+   "autonomia_wltp_km": null,
+   "autonomia_reale_km": 45,
+   "fonte_wltp": null,
+   "fonte_reale": "fdm2025",
+   "dal": 2020,
+   "fino": 2023,
+   "alias": [
+    "tiguan phev"
+   ],
+   "nota_anni": "Anni della generazione indicativi (Y35): servono solo a scegliere tra due generazioni dello stesso modello quando l'elenco riporta l'anno."
+  },
+  {
+   "id": "jeep-compass-4xe",
+   "marca": "Jeep",
+   "modello": "Compass 4xe",
+   "versione": "generazione fino al 2025",
+   "alimentazione": "PHEV",
+   "carburante": "benzina",
+   "autonomia_wltp_km": null,
+   "autonomia_reale_km": 39,
+   "fonte_wltp": null,
+   "fonte_reale": "fdm2025",
+   "dal": 2020,
+   "fino": 2025,
+   "alias": [
+    "compass phev",
+    "compass plug-in"
+   ],
+   "nota_anni": "Anni della generazione indicativi (Y35): servono solo a scegliere tra due generazioni dello stesso modello quando l'elenco riporta l'anno."
+  },
+  {
+   "id": "peugeot-3008-plug-in-hybrid-generazione-fino-al-2023",
+   "marca": "Peugeot",
+   "modello": "3008 Plug-in Hybrid",
+   "versione": "generazione fino al 2023",
+   "alimentazione": "PHEV",
+   "carburante": "benzina",
+   "autonomia_wltp_km": null,
+   "autonomia_reale_km": 39,
+   "fonte_wltp": null,
+   "fonte_reale": "fdm2025",
+   "dal": 2020,
+   "fino": 2023,
+   "alias": [
+    "3008 phev",
+    "3008 hybrid",
+    "3008 hybrid4"
+   ],
+   "nota_anni": "Anni della generazione indicativi (Y35): servono solo a scegliere tra due generazioni dello stesso modello quando l'elenco riporta l'anno."
+  },
+  {
+   "id": "peugeot-508-sw-plug-in-hybrid",
+   "marca": "Peugeot",
+   "modello": "508 SW Plug-in Hybrid",
+   "versione": "",
+   "alimentazione": "PHEV",
+   "carburante": "benzina",
+   "autonomia_wltp_km": null,
+   "autonomia_reale_km": 40,
+   "fonte_wltp": null,
+   "fonte_reale": "fdm2025",
+   "dal": 2019,
+   "fino": null,
+   "alias": [
+    "508 phev",
+    "508 hybrid"
+   ],
+   "nota_anni": "Anni della generazione indicativi (Y35): servono solo a scegliere tra due generazioni dello stesso modello quando l'elenco riporta l'anno."
+  },
+  {
+   "id": "citroen-c5-aircross-plug-in-hybrid",
+   "marca": "Citroen",
+   "modello": "C5 Aircross Plug-in Hybrid",
+   "versione": "",
+   "alimentazione": "PHEV",
+   "carburante": "benzina",
+   "autonomia_wltp_km": null,
+   "autonomia_reale_km": 32,
+   "fonte_wltp": null,
+   "fonte_reale": "fdm2025",
+   "dal": 2020,
+   "fino": null,
+   "alias": [
+    "c5 aircross phev",
+    "c5 aircross hybrid"
+   ],
+   "nota_anni": "Anni della generazione indicativi (Y35): servono solo a scegliere tra due generazioni dello stesso modello quando l'elenco riporta l'anno."
+  },
+  {
+   "id": "ford-kuga-plug-in-hybrid",
+   "marca": "Ford",
+   "modello": "Kuga Plug-in Hybrid",
+   "versione": "",
+   "alimentazione": "PHEV",
+   "carburante": "benzina",
+   "autonomia_wltp_km": null,
+   "autonomia_reale_km": 53,
+   "fonte_wltp": null,
+   "fonte_reale": "fdm2025",
+   "dal": 2020,
+   "fino": null,
+   "alias": [
+    "kuga phev"
+   ],
+   "nota_anni": "Anni della generazione indicativi (Y35): servono solo a scegliere tra due generazioni dello stesso modello quando l'elenco riporta l'anno."
+  },
+  {
+   "id": "hyundai-tucson-plug-in-hybrid-1-6-t-gdi",
+   "marca": "Hyundai",
+   "modello": "Tucson Plug-in Hybrid",
+   "versione": "1.6 T-GDI",
+   "alimentazione": "PHEV",
+   "carburante": "benzina",
+   "autonomia_wltp_km": null,
+   "autonomia_reale_km": 57,
+   "fonte_wltp": null,
+   "fonte_reale": "fdm2025",
+   "dal": 2021,
+   "fino": null,
+   "alias": [
+    "tucson phev"
+   ],
+   "nota_anni": "Anni della generazione indicativi (Y35): servono solo a scegliere tra due generazioni dello stesso modello quando l'elenco riporta l'anno."
+  },
+  {
+   "id": "kia-niro-plug-in-hybrid",
+   "marca": "Kia",
+   "modello": "Niro Plug-in Hybrid",
+   "versione": "",
+   "alimentazione": "PHEV",
+   "carburante": "benzina",
+   "autonomia_wltp_km": null,
+   "autonomia_reale_km": 38,
+   "fonte_wltp": null,
+   "fonte_reale": "fdm2025",
+   "dal": 2019,
+   "fino": null,
+   "alias": [
+    "niro phev"
+   ],
+   "nota_anni": "Anni della generazione indicativi (Y35): servono solo a scegliere tra due generazioni dello stesso modello quando l'elenco riporta l'anno."
+  },
+  {
+   "id": "seat-tarraco-e-hybrid",
+   "marca": "Seat",
+   "modello": "Tarraco e-Hybrid",
+   "versione": "",
+   "alimentazione": "PHEV",
+   "carburante": "benzina",
+   "autonomia_wltp_km": null,
+   "autonomia_reale_km": 38,
+   "fonte_wltp": null,
+   "fonte_reale": "fdm2025",
+   "dal": 2021,
+   "fino": null,
+   "alias": [
+    "tarraco phev"
+   ],
+   "nota_anni": "Anni della generazione indicativi (Y35): servono solo a scegliere tra due generazioni dello stesso modello quando l'elenco riporta l'anno."
+  },
+  {
+   "id": "audi-a6-tfsi-e-50-tfsi-e-quattro",
+   "marca": "Audi",
+   "modello": "A6 TFSI e",
+   "versione": "50 TFSI e quattro",
+   "alimentazione": "PHEV",
+   "carburante": "benzina",
+   "autonomia_wltp_km": null,
+   "autonomia_reale_km": 55,
+   "fonte_wltp": null,
+   "fonte_reale": "fdm2025",
+   "dal": 2019,
+   "fino": null,
+   "alias": [
+    "a6 phev",
+    "a6 50 tfsi e"
+   ],
+   "nota_anni": "Anni della generazione indicativi (Y35): servono solo a scegliere tra due generazioni dello stesso modello quando l'elenco riporta l'anno."
+  },
+  {
+   "id": "volkswagen-tiguan-ehybrid-dal-2024",
+   "marca": "Volkswagen",
+   "modello": "Tiguan eHybrid",
+   "versione": "dal 2024",
+   "alimentazione": "PHEV",
+   "carburante": "benzina",
+   "autonomia_wltp_km": 120,
+   "autonomia_reale_km": null,
+   "fonte_wltp": "vw2024",
+   "fonte_reale": null,
+   "dal": 2024,
+   "fino": null,
+   "alias": [
+    "tiguan phev",
+    "tiguan plug-in"
+   ],
+   "nota_anni": "Anni della generazione indicativi (Y35): servono solo a scegliere tra due generazioni dello stesso modello quando l'elenco riporta l'anno."
+  },
+  {
+   "id": "peugeot-3008-plug-in-hybrid-195-dal-2024",
+   "marca": "Peugeot",
+   "modello": "3008 Plug-in Hybrid",
+   "versione": "195 dal 2024",
+   "alimentazione": "PHEV",
+   "carburante": "benzina",
+   "autonomia_wltp_km": 87,
+   "autonomia_reale_km": null,
+   "fonte_wltp": "stellantis2024",
+   "fonte_reale": null,
+   "dal": 2024,
+   "fino": null,
+   "alias": [
+    "3008 phev",
+    "3008 hybrid"
+   ],
+   "nota_anni": "Anni della generazione indicativi (Y35): servono solo a scegliere tra due generazioni dello stesso modello quando l'elenco riporta l'anno."
+  },
+  {
+   "id": "bmw-x3-30e-xdrive-dal-2024",
+   "marca": "BMW",
+   "modello": "X3 30e xDrive",
+   "versione": "dal 2024",
+   "alimentazione": "PHEV",
+   "carburante": "benzina",
+   "autonomia_wltp_km": 81,
+   "autonomia_reale_km": null,
+   "fonte_wltp": "ecomento2024",
+   "fonte_reale": null,
+   "dal": 2024,
+   "fino": null,
+   "alias": [
+    "x3 30e",
+    "x3 phev",
+    "x3 xdrive30e"
+   ],
+   "nota_anni": "Anni della generazione indicativi (Y35): servono solo a scegliere tra due generazioni dello stesso modello quando l'elenco riporta l'anno."
+  },
+  {
+   "id": "jeep-compass-phev-dal-2026",
+   "marca": "Jeep",
+   "modello": "Compass PHEV",
+   "versione": "e-Hybrid Plug-In dal 2026",
+   "alimentazione": "PHEV",
+   "carburante": "benzina",
+   "autonomia_wltp_km": 94,
+   "autonomia_reale_km": null,
+   "fonte_wltp": "autoit2026",
+   "fonte_reale": null,
+   "dal": 2026,
+   "fino": null,
+   "alias": [
+    "compass 4xe",
+    "compass plug-in",
+    "compass e-hybrid plug-in"
+   ],
+   "nota_anni": "Anni della generazione indicativi (Y35): servono solo a scegliere tra due generazioni dello stesso modello quando l'elenco riporta l'anno."
+  }
+ ],
+ "perdite_ricarica_ac": {
+  "valore": 0.07,
+  "fonte": "ADAC, test perdite di ricarica su 5 auto elettriche (agosto 2026): con wallbox AC 11 kW perdite tra 5,1% e 7%; usato il valore piu' alto. https://thenextweb.com/news/adac-ev-home-charging-losses-wallbox-socket (19/08/2026)",
+  "uso": "Il consumo EV Database e' misurato alla batteria: l'energia al contatore e' consumo / (1 - 0,07)."
+ }
+}

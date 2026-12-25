@@ -507,6 +507,7 @@ def sedi_dal_profilo(profile: dict) -> list[dict]:
         merged = {k: v for k, v in profile.items() if k != "sedi"}
         merged.update({k: v for k, v in s.items() if v is not None})
         merged["nome"] = s.get("nome") or f"Sede {i + 1}"
+        merged["_unica_sede"] = len(sedi) == 1
         # n_veicoli/mix della sede non vanno ereditati dal totale di flotta
         for k in ("n_veicoli", "n_phev", "n_bev", "n_bev_esistenti", "n_phev_esistenti",
                   "punti_ac_esistenti", "punti_dc_esistenti", "n_posti_auto",
@@ -605,6 +606,9 @@ def _notte_in_sede(sede: dict, profilo: str) -> tuple[bool, bool]:
 
 def payload_sede(sede: dict, economia: dict, catalogo: Optional[list] = None) -> dict:
     """Payload del motore per una sede, con gli stessi parametri del percorso completo."""
+    # Elenco flotta caricato dal cliente: consumi e autonomie dei modelli reali al posto delle medie
+    from josa_core.modelli_auto import applica_flotta_sede
+    sede, flotta_modelli = applica_flotta_sede(sede, giorni_anno=economia.get("giorni_lavorativi_anno"))
     n_phev, n_bev, mix_dichiarato = _mix(sede, sede)
     if n_phev + n_bev <= 0:
         raise ValueError(f"{sede.get('nome', 'Sede')}: numero di veicoli mancante")
@@ -655,6 +659,7 @@ def payload_sede(sede: dict, economia: dict, catalogo: Optional[list] = None) ->
     if n_bev:
         consumo, batteria = _consumo_bev_da_categoria(sede.get("categoria_veicolo") if not n_phev else "")
         consumo = _num(sede.get("consumo_kwh_km_bev")) or consumo
+        batteria = _num(sede.get("batteria_kwh_bev")) or batteria
         gruppi.append(dict(
             gruppo="BEV", n_veicoli=n_bev, consumo_kwh_km=consumo, batteria_kwh=batteria,
             contemporanei_max=n_bev, potenza_max_ricarica_ac_kw=BEV_STD["potenza_ac_kw"],
@@ -711,6 +716,8 @@ def payload_sede(sede: dict, economia: dict, catalogo: Optional[list] = None) ->
         # Infrastruttura elettrica (dorsale, quadri, scavi): distanza o costo da preventivo, se noti
         "lunghezza_dorsale_m": _num(sede.get("lunghezza_dorsale_m")),
         "costo_infrastruttura_eur": _num(sede.get("costo_infrastruttura_eur")),
+        # Modelli reali dall'elenco flotta (None = medie standard)
+        "flotta_modelli": flotta_modelli,
     }
 
 

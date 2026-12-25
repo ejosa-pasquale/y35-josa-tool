@@ -1428,6 +1428,25 @@
       </button>
     </div>
 
+    <!-- Elenco flotta: modelli reali delle auto -->
+    <div style="margin-top:10px;">
+      <button type="button" class="ghost-btn" id="flottaApriBtn" onclick="flottaApri()" style="font-size:13px;">
+        📋 Hai l'elenco delle auto? Caricalo
+      </button>
+      <div id="flottaPanel" style="display:none;margin-top:10px;background:var(--bg-1);border:1px solid var(--border-soft);border-radius:12px;padding:14px;">
+        <div style="font-size:13px;color:var(--text-dim);margin-bottom:8px;">
+          Excel o CSV con una colonna <b>Modello</b> (facoltative: Quantità, Alimentazione, Km/anno, Sede, Anno),
+          oppure incolla l'elenco, una riga per modello (es. "3 Tesla Model Y"). Le targhe non servono e non vengono salvate.
+          <a href="#" onclick="flottaScaricaModello();return false;">Scarica il modello</a>
+        </div>
+        <input type="file" id="flottaFile" accept=".xlsx,.csv,.txt,text/csv,text/plain,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" style="margin-bottom:8px;width:100%;">
+        <textarea id="flottaTesto" rows="4" placeholder="oppure incolla qui: 5 VW Golf eHybrid&#10;3 BMW 330e&#10;2 Tesla Model Y" style="width:100%;border-radius:10px;padding:10px;font-size:14px;"></textarea>
+        <button type="button" id="flottaUsaBtn" onclick="flottaCarica()" style="margin-top:8px;width:100%;background:var(--accent-a);color:#fff;border:none;padding:12px;border-radius:10px;font-weight:600;cursor:pointer;">
+          Usa i modelli reali
+        </button>
+      </div>
+    </div>
+
     <!-- Link al wizard manuale -->
     <div style="text-align:center;margin-top:24px;padding-top:16px;border-top:1px solid var(--border-soft);">
       <span style="font-size:12px;color:var(--text-faint);">Preferisci inserire i dati manualmente?</span>
@@ -6331,6 +6350,88 @@ function chatSetExample(btn) {
   document.getElementById('chatExamples').style.display = 'none';
 }
 
+// ── Elenco flotta: ogni auto con autonomia e consumi del suo modello ──
+function flottaApri() {
+  const p = document.getElementById('flottaPanel');
+  p.style.display = p.style.display === 'none' ? 'block' : 'none';
+}
+
+function flottaScaricaModello() {
+  const csv = 'Modello;Quantità;Alimentazione;Km/anno;Sede\nVolkswagen Golf eHybrid;5;PHEV;25000;Milano\nBMW 330e;3;PHEV;30000;Milano\nTesla Model Y;2;BEV;20000;Bologna\n';
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob(['\ufeff' + csv], {type: 'text/csv;charset=utf-8'}));
+  a.download = 'elenco-flotta-Y35.csv';
+  a.click();
+}
+
+function _flottaBase64(file) {
+  return new Promise((ok, ko) => {
+    const r = new FileReader();
+    r.onload = () => ok(String(r.result).split(',').pop());
+    r.onerror = () => ko(new Error('File non leggibile'));
+    r.readAsDataURL(file);
+  });
+}
+
+async function flottaCarica() {
+  const btn = document.getElementById('flottaUsaBtn');
+  const file = document.getElementById('flottaFile').files[0];
+  const testo = document.getElementById('flottaTesto').value.trim();
+  if (!file && !testo) { chatAppendMsg('Carica un file o incolla l\'elenco delle auto.', 'assistant'); return; }
+  btn.disabled = true; btn.textContent = '⏳ Riconosco i modelli...';
+  try {
+    const body = file ? { file: await _flottaBase64(file), nome_file: file.name } : { testo };
+    const km = parseFloat(chatProfile.km_giornalieri);
+    if (km > 0) body.km_giorno = km;
+    const r = await apiFetch('/api/v1/flotta/elenco', {
+      method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)
+    });
+    const d = await r.json();
+    if (!r.ok || d.detail) throw new Error(d.detail || 'Elenco non letto');
+    chatProfile.flotta_modelli = d.righe_input;
+    window.__flottaModelli = d;
+    document.getElementById('flottaPanel').style.display = 'none';
+    document.getElementById('flottaApriBtn').textContent = '📋 Elenco caricato: ' + d.auto_totali + ' auto (cambia)';
+    _flottaMostra(d);
+    // La chat riceve il conteggio per sede, cosi' le domande successive partono da qui
+    const t = d.totale;
+    const sedi = d.sedi.filter(s => s.nome);
+    let msg = `Ho caricato l'elenco della flotta: ${t.n_phev} ibride plug-in e ${t.n_bev} elettriche`;
+    if (t.n_termiche) msg += ` (più ${t.n_termiche} termiche che restano tali)`;
+    if (sedi.length > 1) msg += '. Per sede: ' + sedi.map(s => `${s.nome} ${s.n_phev} PHEV e ${s.n_bev} BEV`).join('; ');
+    else if (sedi.length === 1) msg += ` nella sede di ${sedi[0].nome}`;
+    if (t.campi_sede && t.campi_sede.km_giornalieri && !(km > 0)) msg += `, in media ${t.campi_sede.km_giornalieri} km al giorno`;
+    document.getElementById('chatInput').value = msg + '.';
+    await chatSend();
+  } catch (e) {
+    chatAppendMsg('Non sono riuscito a leggere l\'elenco: ' + e.message, 'assistant');
+  }
+  btn.disabled = false; btn.textContent = 'Usa i modelli reali';
+}
+
+function _flottaMostra(d) {
+  const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const num = v => v == null ? '–' : Number(v).toLocaleString('it-IT', {maximumFractionDigits: 1});
+  const righe = d.righe.map(r => {
+    const aut = r.alimentazione === 'PHEV'
+      ? `${num(r.autonomia_reale_km)} km reali${r.autonomia_wltp_km ? ` (WLTP ${num(r.autonomia_wltp_km)})` : ''}`
+      : r.alimentazione === 'BEV' ? `${num(r.consumo_kwh_km * 100)} kWh/100 km` : '';
+    const quota = r.quota_elettrica_pct != null && r.alimentazione === 'PHEV' ? ` · ${num(r.quota_elettrica_pct)}% in elettrico` : '';
+    const nota = r.nota ? `<br><span style="color:var(--text-faint);font-size:11px;">${esc(r.nota)}</span>` : '';
+    return `<tr><td style="padding:3px 6px 3px 0;">${r.n}×</td><td style="padding:3px 6px;">${esc(r.modello || r.testo)}` +
+           `${r.modello && r.modello.toLowerCase() !== String(r.testo).toLowerCase() ? `<br><span style="color:var(--text-faint);font-size:11px;">da "${esc(r.testo)}"</span>` : ''}${nota}</td>` +
+           `<td style="padding:3px 0 3px 6px;">${esc(r.alimentazione || '–')}${r.carburante ? ' ' + esc(r.carburante) : ''}<br>${aut}${quota}</td></tr>`;
+  }).join('');
+  const wrap = document.getElementById('chatMessages');
+  const div = document.createElement('div');
+  div.className = 'chat-msg assistant';
+  div.innerHTML = `<div class="chat-bubble assistant" style="max-width:100%;"><b>Modelli riconosciuti: ${d.auto_riconosciute} auto su ${d.auto_totali}</b>` +
+    `<div style="overflow-x:auto;"><table style="font-size:12px;border-collapse:collapse;margin-top:6px;">${righe}</table></div>` +
+    `<div style="font-size:11px;color:var(--text-faint);margin-top:6px;">PHEV: ${esc(d.regola_phev)} Autonomia reale misurata o, se c'è solo il dato WLTP, WLTP × 0,80. Fonti nel catalogo Y35 del ${esc(d.catalogo_versione)}.</div></div>`;
+  wrap.appendChild(div);
+  wrap.scrollTop = wrap.scrollHeight;
+}
+
 async function chatSend() {
   const input = document.getElementById('chatInput');
   const msg = input?.value?.trim();
@@ -6956,9 +7057,26 @@ function _chatSummaryHtml(d) {
       `(${g.stress_wallbox_non_usata.punti_ac_necessari} in totale).` : '') +
     `<br><span style="font-size:11px;color:var(--text-dim);">Verifica su settimane simulate con ${m.tolleranza_tra_veicoli_min ?? 60} min di tolleranza tra un veicolo e il successivo; ` +
     `una configurazione non verificata indica di solito un limite di potenza o di finestra, che altre colonnine non risolvono.</span>` +
+    _flottaRisultatiHtml(sedi) +
     (tco ? `<br><b>TCO per modello</b><ul style="margin:4px 0 0 16px;">${tco}</ul>` : '') +
     (ipotesi ? `<details style="margin-top:6px;"><summary style="cursor:pointer;font-size:11px;">Ipotesi usate (${(d.ipotesi||[]).length})</summary><ul style="margin:4px 0 0 16px;font-size:11px;">${ipotesi}</ul></details>` : '');
   return html;
+}
+
+// Riga dei risultati: consumi e autonomie dai modelli reali dell'elenco flotta
+function _flottaRisultatiHtml(sedi) {
+  const conFlotta = (sedi || []).filter(s => s.flotta_modelli);
+  if (!conFlotta.length) return '';
+  const n = v => Number(v).toLocaleString('it-IT', {maximumFractionDigits: 1});
+  return '<br><b>Modelli reali della flotta</b>: ' + conFlotta.map(s => {
+    const f = s.flotta_modelli, m = f.medie || {};
+    const parti = [];
+    if (m.autonomia_elettrica_km_phev != null) parti.push(`PHEV ${n(m.autonomia_elettrica_km_phev)} km al giorno in elettrico in media` +
+      (m.quota_elettrica_phev_pct != null ? ` (${n(m.quota_elettrica_phev_pct)}% dei km)` : '') +
+      (m.consumo_carburante_phev_l100km != null ? `, oltre a ${n(m.consumo_carburante_phev_l100km)} l/100 km` : ''));
+    if (m.consumo_kwh_km_bev != null) parti.push(`BEV ${n(m.consumo_kwh_km_bev * 100)} kWh/100 km reali`);
+    return `${conFlotta.length > 1 ? _chatEsc(s.nome) + ': ' : ''}${f.auto_riconosciute} auto su ${f.auto_totali} riconosciute; ${parti.join('; ')}`;
+  }).join(' · ') + '.';
 }
 
 function chatTipicoSede(i, btn) {

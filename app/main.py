@@ -1147,6 +1147,56 @@ async def chat_message(req: dict, _=Depends(auth.richiede_accesso_valido), __=De
         raise _errore_interno("chat", e)
 
 
+MAX_ELENCO_FLOTTA_BYTES = 2_000_000
+
+
+@app.post("/api/v1/flotta/elenco", tags=["chat"])
+def flotta_elenco(req: dict, _=Depends(auth.richiede_accesso_valido)):
+    """Elenco flotta del cliente (Excel .xlsx, CSV o testo incollato) -> modello reale di ogni auto.
+
+    Campi: 'file' (base64) con 'nome_file', oppure 'testo'; facoltativi 'km_giorno' e 'scenario'
+    (prudente/base/ottimo). Restituisce le righe abbinate al catalogo, le medie per sede e
+    'righe_input' da rimandare in profile.flotta_modelli per l'analisi. Nulla viene salvato."""
+    import base64, binascii
+    from josa_core.modelli_auto import leggi_elenco, valuta_flotta
+    try:
+        if req.get("file"):
+            try:
+                dati = base64.b64decode(str(req["file"]).split(",")[-1], validate=False)
+            except (binascii.Error, ValueError):
+                raise ValueError("File non leggibile.")
+            if len(dati) > MAX_ELENCO_FLOTTA_BYTES:
+                raise HTTPException(status_code=413, detail="File troppo grande (massimo 2 MB).")
+            righe = leggi_elenco(dati, str(req.get("nome_file") or ""))
+        elif isinstance(req.get("testo"), str) and req["testo"].strip():
+            if len(req["testo"]) > MAX_ELENCO_FLOTTA_BYTES:
+                raise HTTPException(status_code=413, detail="Elenco troppo lungo.")
+            righe = leggi_elenco(req["testo"])
+        else:
+            raise ValueError("Carica un file Excel o CSV, oppure incolla l'elenco delle auto.")
+        if not righe:
+            raise ValueError("Nell'elenco non trovo nessuna auto.")
+        if len(righe) > 5000:
+            raise ValueError("Elenco troppo lungo: massimo 5.000 righe.")
+        km = req.get("km_giorno")
+        val = valuta_flotta(righe, float(km) if isinstance(km, (int, float)) and km > 0 else None,
+                            scenario=str(req.get("scenario") or "base"))
+        return {**val, "righe_input": righe}
+    except HTTPException:
+        raise
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e))
+    except Exception as e:
+        raise _errore_interno("elenco flotta", e, status=422)
+
+
+@app.get("/api/v1/flotta/catalogo", tags=["chat"])
+def flotta_catalogo():
+    """Catalogo dei modelli Y35 con fonti (autonomia WLTP e autonomia reale separate)."""
+    from josa_core.modelli_auto import catalogo
+    return catalogo()
+
+
 @app.post("/api/v1/chat/analyze", tags=["chat"])
 async def chat_analyze(req: dict, _=Depends(auth.richiede_accesso_valido)):
     """Converte il profilo conversazionale in payload per il motore e lancia l'analisi
