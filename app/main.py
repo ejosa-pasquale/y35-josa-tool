@@ -815,14 +815,14 @@ def business_report(req: dict, _=Depends(auth.richiede_accesso_valido)):
             fuel=fuel_br, carbon=carbon_br)
         res_base = eng.run_simulate(sim_req)
 
-        # Stress: aumenta i giri del 20% se supportato
+        # Stress: consumi +20% e arrivi 15 minuti in ritardo. Prima i parametri finivano
+        # nella policy (campi inesistenti, ignorati) e lo stress era uguale alla base.
         try:
-            policy_stress = schemas.EnginePolicy(**{**req.get("policy", {}),
-                "extra_trips_pct": 20, "delay_minutes": 15})
             res_stress = eng.run_simulate(schemas.SimulateRequest(
                 gruppi=gruppi, catalogo_hardware=catalogo,
-                configurazione=schemas.HardwareConfig(quantita=config), policy=policy_stress,
-                fuel=fuel_br, carbon=carbon_br))
+                configurazione=schemas.HardwareConfig(quantita=config), policy=policy,
+                fuel=fuel_br, carbon=carbon_br,
+                stress_test=True, stress_extra_consumo_pct=20.0, stress_ritardo_min=15.0))
         except Exception:
             res_stress = res_base
 

@@ -569,11 +569,22 @@ def _lista(x) -> list:
     return [float(v) for v in x] if isinstance(x, (list, tuple)) else []
 
 
+def _ipotesi_co2(economia: dict):
+    """Consumo dell'auto sostituita e giorni d'uso per la CO2: gli stessi dell'economia."""
+    l100 = float(economia.get("consumo_carburante_l100km") or 6.0)
+    fuel = schemas.FuelCostsIn(diesel_km_l=round(100.0 / l100, 2),
+                               diesel_eur_l=float(economia["prezzo_carburante_eur_l"]))
+    carbon_in = schemas.CarbonAssumptionsIn(giorni_operativi_anno=int(economia["giorni_lavorativi_anno"]))
+    return fuel, carbon_in
+
+
 def run_chat_analysis(profile: dict, catalogo: Optional[list] = None) -> dict:
     payload = profile_to_analysis_payload(profile, catalogo)
     economia, ipotesi = payload["economia"], list(payload["ipotesi"])
     tolleranza = economia["tolleranza_tra_veicoli_min"]
     tasso = economia["tasso_sconto_pct"] / 100.0
+
+    fuel_co2, carbon_co2 = _ipotesi_co2(economia)
 
     sedi_out = []
     for p in payload["sedi"]:
@@ -595,6 +606,16 @@ def run_chat_analysis(profile: dict, catalogo: Optional[list] = None) -> dict:
         stress_wb = _stress_wallbox_non_usata(gruppi, cat, policy, energia, cfg, tolleranza,
                                               p["budget_max_eur"], p["pct_casa"],
                                               economia["quota_wallbox_non_usata_pct"])
+        # CO2 con le stesse ipotesi dell'economia dello studio (consumo dell'auto sostituita,
+        # giorni lavorativi), non con i default del motore (10 km/l, 365 giorni)
+        for kpi_x, tl_x in [(sim["kpi"], sim.get("timeline_p_kw"))] + [
+                (x.get("kpi") or {}, x.get("timeline_p_kw")) for x in opt.get("soluzioni", [])]:
+            if kpi_x:
+                if kpi_x.get("co2_lorda_scarico") is not None:   # gasolio allo scarico, stesse ipotesi
+                    kpi_x["co2_lorda_scarico"] = float(kpi_x["co2_lorda_scarico"]) * (
+                        schemas.FuelCostsIn().diesel_km_l / fuel_co2.diesel_km_l) * (
+                        carbon_co2.giorni_operativi_anno / 365.0)
+                engine._attach_carbon(kpi_x, gruppi, fuel_co2, carbon_co2, tl_x, policy.p_rete_kw)
         raccomandata = _soluzione(sim, cfg)
         altre = [s for s in opt.get("soluzioni", []) if s["config"] != cfg][:4]
 
@@ -655,7 +676,9 @@ def run_chat_analysis(profile: dict, catalogo: Optional[list] = None) -> dict:
             "budget_indicato": p["budget_indicato"],
             "soluzioni": [raccomandata] + altre,
             "payload_usato": {"gruppi": p["gruppi"], "catalogo_hardware": p["catalogo_hardware"],
-                              "policy": p["policy"], "budget_max_eur": p["budget_max_eur"]},
+                              "policy": p["policy"], "budget_max_eur": p["budget_max_eur"],
+                              "fuel": fuel_co2.model_dump(),
+                              "carbon": {"giorni_operativi_anno": carbon_co2.giorni_operativi_anno}},
         })
         if p["adeguamento_rete_ipotesi"]:
             ipotesi.append(f"{p['nome']}: adeguamento rete {p['adeguamento_rete_eur']:,.0f} € (ipotesi standard Y35, linea elettrica non stimata)".replace(",", "."))
@@ -742,5 +765,8 @@ def run_chat_analysis(profile: dict, catalogo: Optional[list] = None) -> dict:
             "quota_ricarica_pubblica_pct": economia["quota_ricarica_pubblica_pct"],
             "convenzione_flussi": "fine anno (come i report Y35)",
             "presenza_pct": economia["presenza_pct"],
+            # ipotesi della CO2 (uguali all'economia dello studio)
+            "co2_km_l_auto_sostituita": fuel_co2.diesel_km_l,
+            "co2_giorni_anno": carbon_co2.giorni_operativi_anno,
         },
     }

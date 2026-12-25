@@ -141,10 +141,14 @@ def _eur(x: float) -> str:
 
 
 def _costi(prelievo, immissione, scarica, acq, ven, comp, degrado, n_slot):
-    imp = prelievo[:n_slot]; exp = immissione[:n_slot]
-    energia = float((imp * acq[:n_slot]).sum() * SL)
-    vendita = float((exp * ven[:n_slot]).sum() * SL)
-    deg = float(scarica[:n_slot].sum() * SL * degrado)
+    # Energia su tutto l'orizzonte: la ricarica dell'ultimo giorno che prosegue dopo la
+    # mezzanotte (o che la ricarica intelligente sposta di notte) appartiene al periodo.
+    # La sede oltre il periodo e' gia' azzerata da chi chiama. Picco e quota potenza
+    # restano sui giorni del periodo.
+    imp = prelievo[:n_slot]
+    energia = float((prelievo * acq).sum() * SL)
+    vendita = float((immissione * ven).sum() * SL)
+    deg = float(scarica.sum() * SL * degrado)
     picco = float(imp.max()) if len(imp) else 0.0
     mesi = n_slot / N_G / 30.0
     potenza = picco * comp.quota_potenza_eur_kw_mese * mesi
@@ -329,21 +333,23 @@ def run_orchestrazione(req: "schemas.OrchestrazioneRequest") -> dict:
     # --- costi ---
     ris = {}
     limite_rif = contratto if sede_presente else float(req.policy.p_shaving_kw)
-    solo_sede = _costi(np.maximum(0, sede), np.zeros(L), np.zeros(L), acq, ven, comp, 0.0, n_slot) if sede_presente else None
+    sede_periodo = sede.copy()
+    sede_periodo[n_slot:] = 0.0   # oltre il periodo conta solo la coda di ricarica della flotta
+    solo_sede = _costi(np.maximum(0, sede_periodo), np.zeros(L), np.zeros(L), acq, ven, comp, 0.0, n_slot) if sede_presente else None
     nomi = ["oggi", "v1g"] + (["v2g"] if scen_v2g else [])
     etichette = {"oggi": "Come oggi", "v1g": "Ricarica intelligente (V1G)", "v2g": "V1G + V2G"}
     for nome in nomi:
-        netto = sede + flotta[nome] - scarica[nome]
+        netto = sede_periodo + flotta[nome] - scarica[nome]
         prel = np.maximum(0.0, netto)
         imm = np.maximum(0.0, -netto)
         c = _costi(prel, imm, scarica[nome], acq, ven, comp, req.degrado_eur_kwh, n_slot)
         costo_flotta = c["totale_eur"] - (solo_sede["totale_eur"] if solo_sede else 0.0)
         kwh_fasce = {f: 0.0 for f in fasce_orarie.FASCE}
-        for t in range(n_slot):
+        for t in range(L):
             kwh_fasce[fasce[t]] += float(flotta[nome][t]) * SL
-        e_car = float(flotta[nome][:n_slot].sum() * SL)
-        e_sca = float(scarica[nome][:n_slot].sum() * SL)
-        e_netta = float(flotta["oggi"][:n_slot].sum() * SL)  # energia consegnata alle auto, uguale per tutti
+        e_car = float(flotta[nome].sum() * SL)
+        e_sca = float(scarica[nome].sum() * SL)
+        e_netta = float(flotta["oggi"].sum() * SL)  # energia consegnata alle auto, uguale per tutti
         ris[nome] = {
             "nome": etichette[nome],
             "costo_totale_eur": round(c["totale_eur"], 2),
