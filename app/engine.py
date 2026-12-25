@@ -21,6 +21,7 @@ from josa_core.ems import VehicleAsset, ChargerAsset, DispatchHorizon, SiteForec
 from josa_core.ems.rolling_mpc import VehicleSchedule, run_rolling_mpc
 from josa_core.smart_bridge import run_smart_allocation_for_config
 from josa_core import carbon
+from josa_core import simulation as simulation_mod
 
 from . import schemas
 from datetime import date as _date
@@ -929,6 +930,7 @@ def _tco_from_kpi(k: dict, fleet_km_day_total: float, req_fuel, req_energia, veh
         staff_ext_annuo_eur=float(k.get("staff_ext", 0.0)),
         vehicle_costs=vc, financial=fin,
         e_home_kwh_g=float(k.get("e_home_private", 0.0)),
+        carburante_phev_annuo_eur=float(k.get("costo_carburante_phev_anno", 0.0)),
         # senza tariffa domestica la casa paga il prezzo privato unico, non quello per fasce della sede
         prezzo_energia_domestica_eur_kwh=(req_energia.prezzo_domestico_eur_kwh
                                           if req_energia.prezzo_domestico_eur_kwh is not None
@@ -1315,7 +1317,27 @@ def _sustainability_from(kpi: dict, res: dict, gruppi, fuel_in, timeline_p_kw, p
     )
 
 
+def _carburante_phev(kpi: dict, gruppi, fuel_in) -> None:
+    """Le PHEV fanno prima i km in batteria, poi vanno a benzina: quella benzina e' un costo
+    della flotta elettrificata. Prima il risparmio la ignorava (tutti i km come evitati)."""
+    if "costo_carburante_phev_anno" in kpi:
+        return
+    groups = carbon.activities_from_groups(gruppi, fuel_in.diesel_km_l)
+    prezzo = float(getattr(fuel_in, "benzina_eur_l", None) or fuel_in.diesel_eur_l)
+    litri_g = sum(g.km_termici_phev * g.l100km_benzina_phev / 100.0 for g in groups)
+    costo = litri_g * prezzo * simulation_mod.GIORNI_ANNO
+    kpi["costo_carburante_phev_anno"] = costo
+    kpi["litri_phev_anno"] = litri_g * simulation_mod.GIORNI_ANNO
+    if costo > 0:
+        kpi["risp"] = float(kpi.get("risp", 0.0)) - costo
+        if "risp_teorico" in kpi:
+            kpi["risp_teorico"] = float(kpi["risp_teorico"]) - costo
+        if "costo_ev_anno" in kpi:
+            kpi["costo_ev_anno"] = float(kpi["costo_ev_anno"]) + costo
+
+
 def _attach_carbon(kpi: dict, gruppi, fuel_in, carbon_in, timeline_p_kw=None, p_rete_kw=None) -> dict:
+    _carburante_phev(kpi, gruppi, fuel_in)
     """Sostituisce il KPI 'co2' (prima: solo gasolio evitato allo scarico) con la
     riduzione netta del modulo Carbon Accounting. Il vecchio valore resta in
     'co2_lorda_scarico' per confronto. Aggiunge 'sustainability' (score 0-100,

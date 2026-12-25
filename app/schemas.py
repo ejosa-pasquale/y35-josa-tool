@@ -209,9 +209,17 @@ class EnginePolicy(BaseModel):
         return self
 
 
+def _ip(voce, riserva):
+    from josa_core import ipotesi
+    return float(ipotesi.valore(voce, riserva))
+
+
 class FuelCostsIn(BaseModel):
-    diesel_km_l: float = Field(default=10.0, gt=0)
-    diesel_eur_l: float = Field(default=1.7, gt=0)
+    # default dalla tabella ipotesi: auto diesel di oggi 6,9 l/100 km reali (OBFCM), gasolio MIMIT
+    diesel_km_l: float = Field(default_factory=lambda: round(100.0 / _ip("auto_diesel_l100km", 6.9), 2), gt=0)
+    diesel_eur_l: float = Field(default_factory=lambda: _ip("prezzo_gasolio_eur_l", 2.124), gt=0)
+    # benzina delle PHEV a batteria scarica (MIMIT)
+    benzina_eur_l: float = Field(default_factory=lambda: _ip("prezzo_benzina_eur_l", 1.865), gt=0)
     staff_eur_h: float = Field(default=20.0, ge=0)
 
 
@@ -279,7 +287,8 @@ class CarbonAssumptionsIn(BaseModel):
     baseline_metodo: Literal["veicolo_attuale", "sostituto_combustione", "piu_conservativa"] = "piu_conservativa"
     elettricita_gas: Optional[Literal["co2", "co2e"]] = Field(default=None, description="None = co2e se la voce di libreria e' compilata, altrimenti co2")
     doppio_conteggio_domestica: Literal["escludi", "segnala"] = Field(default="escludi", description="Ricarica domestica non dell'azienda: escludi i km relativi oppure segnala il rischio")
-    giorni_operativi_anno: int = Field(default=365, ge=1, le=366)
+    giorni_operativi_anno: int = Field(default_factory=lambda: int(_ip("giorni_lavorativi_anno", 220)), ge=1, le=366,
+                                       description="Giorni con cui i km giornalieri diventano km dell'anno")
     orizzonte_anni: int = Field(default=10, ge=1, le=30)
     anno_inizio: int = Field(default=2026, ge=2000, le=2100)
     prezzo_carbonio_modalita: Literal["nessuno", "ombra", "ets2", "libero"] = "nessuno"

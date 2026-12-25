@@ -19,7 +19,7 @@ import math
 from typing import Optional
 
 from app import schemas, engine
-from josa_core import ipotesi
+from josa_core import ipotesi as ipotesi_y35
 from josa_core.chat_engine import profile_to_analysis_payload
 from josa_core.tco_powertrain import (ModelloVeicolo, business_case_infrastruttura,
                                       prezzo_energia_da_readiness, tco_mensile_modello)
@@ -591,7 +591,7 @@ def _lista(x) -> list:
 def _scenari_km(aut_base: Optional[float]) -> dict:
     """km in elettrico delle PHEV negli scenari prudente/base/ottimo (tabella ipotesi). Se il
     cliente ha indicato un'autonomia diversa dallo standard, gli scenari la scalano."""
-    sc = dict(ipotesi.valore("phev_autonomia_scenari_km", {"prudente": 80, "base": 105, "ottimo": 120}))
+    sc = dict(ipotesi_y35.valore("phev_autonomia_scenari_km", {"prudente": 80, "base": 105, "ottimo": 120}))
     if aut_base and sc.get("base") and abs(float(aut_base) - float(sc["base"])) > 0.05:
         k = float(aut_base) / float(sc["base"])
         sc = {n: round(float(v) * k, 1) for n, v in sc.items()}
@@ -711,7 +711,7 @@ def _tabella_ipotesi(profile: dict) -> list:
                 usate[voce] = float(v)
         except (TypeError, ValueError):
             pass
-    return ipotesi.tabella(usate)
+    return ipotesi_y35.tabella(usate)
 
 
 def _ipotesi_co2(economia: dict):
@@ -761,7 +761,7 @@ def run_chat_analysis(profile: dict, catalogo: Optional[list] = None) -> dict:
                 if kpi_x.get("co2_lorda_scarico") is not None:   # gasolio allo scarico, stesse ipotesi
                     kpi_x["co2_lorda_scarico"] = float(kpi_x["co2_lorda_scarico"]) * (
                         schemas.FuelCostsIn().diesel_km_l / fuel_co2.diesel_km_l) * (
-                        carbon_co2.giorni_operativi_anno / 365.0)
+                        carbon_co2.giorni_operativi_anno / float(ipotesi_y35.giorni_anno()))
                 engine._attach_carbon(kpi_x, gruppi_co2, fuel_co2, carbon_co2, tl_x, policy.p_rete_kw)
         raccomandata = _soluzione(sim, cfg)
         altre = [s for s in opt.get("soluzioni", []) if s["config"] != cfg][:4]

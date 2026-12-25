@@ -814,7 +814,9 @@ def business_report(req: dict, _=Depends(auth.richiede_accesso_valido)):
         # Simula configurazione selezionata (base + stress)
         # Fuel e ipotesi carbon coerenti con il report: la riduzione CO2 (KPI 'co2')
         # usa lo stesso consumo diesel di baseline del TCO del report.
-        fuel_br = schemas.FuelCostsIn(diesel_km_l=float(tco_params.get("km_l", 11.0)))
+        _fd = schemas.FuelCostsIn()   # default dalla tabella ipotesi (consumo reale OBFCM, prezzo MIMIT)
+        fuel_br = schemas.FuelCostsIn(diesel_km_l=float(tco_params.get("km_l") or _fd.diesel_km_l),
+                                      diesel_eur_l=float(tco_params.get("e_l") or _fd.diesel_eur_l))
         carbon_br = schemas.CarbonAssumptionsIn(**(req.get("carbon") or {}))
         sim_req = schemas.SimulateRequest(
             gruppi=gruppi, catalogo_hardware=catalogo,
@@ -877,8 +879,8 @@ def business_report(req: dict, _=Depends(auth.richiede_accesso_valido)):
             p_shaving=float(policy.p_shaving_kw),
             c_pri_medio=float(tco_params.get("c_pri_medio", 0.25)),
             c_pub=float(tco_params.get("c_pub", 0.65)),
-            km_l=float(tco_params.get("km_l", 11.0)),
-            e_l=float(tco_params.get("e_l", 1.85)),
+            km_l=fuel_br.diesel_km_l,
+            e_l=fuel_br.diesel_eur_l,
             c_mnt_die=float(tco_params.get("c_mnt_die", 0.08)),
             c_mnt_ev=float(tco_params.get("c_mnt_ev", 0.03)),
             c_acq_die=float(tco_params.get("c_acq_die", 25000.0)),
