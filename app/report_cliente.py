@@ -236,6 +236,19 @@ def co2_metodologia(sedi: list, econ: dict, carburante: str) -> Optional[dict]:
     gruppi, kwh = [], 0.0
     for s in sedi:
         e = s.get("economia") or {}
+        if e.get("km_convertiti_anno"):
+            # economia con i km dell'anno espliciti: un gruppo per sede, km a carburante delle PHEV dichiarati
+            km_tot = float(e["km_convertiti_anno"])
+            l_oggi = float(e.get("litri_oggi_anno") or km_tot * consumo / 100)
+            km_term = float(e.get("km_phev_a_carburante_anno") or 0)
+            l_phev = float(e.get("litri_phev_anno") or km_term * consumo / 100)
+            if km_tot > 0 and l_oggi > 0:
+                gruppi.append(GroupActivity(gruppo=s["nome"], n_veicoli=int(s.get("n_bev") or 0) + int(s.get("n_phev") or 0),
+                                            km=km_tot, km_termici_phev=km_term,
+                                            l100km_benzina_phev=(100 * l_phev / km_term) if km_term else consumo,
+                                            baseline_km_l=km_tot / l_oggi))
+                kwh += float(e.get("kwh_anno") or 0)
+            continue
         litri = float(e.get("litri_evitati_anno") or 0)
         qe = float(e.get("quota_elettrica_phev_pct") or 70) / 100.0
         n_b, n_p = int(s.get("n_bev") or 0), int(s.get("n_phev") or 0)
