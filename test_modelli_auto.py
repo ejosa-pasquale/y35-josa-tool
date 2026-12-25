@@ -1,0 +1,142 @@
+"""Modelli reali delle auto: catalogo con fonti, lettura dell'elenco flotta, regola PHEV."""
+
+import io
+
+import pytest
+
+from josa_core.modelli_auto import applica_flotta_sede, catalogo, leggi_elenco, trova_modello, valuta_flotta
+
+
+def test_catalogo_ogni_dato_ha_la_sua_fonte():
+    cat = catalogo()
+    fonti = cat["fonti"]
+    assert all(f.get("url") and f.get("consultato") for f in fonti.values())
+    for m in cat["modelli"]:
+        assert m["alimentazione"] in ("BEV", "PHEV")
+        if m["alimentazione"] == "BEV":
+            assert m["autonomia_reale_km"] and m["consumo_reale_kwh_100km"] and m["fonte_reale"] in fonti
+        else:
+            # WLTP e reale sono campi distinti: almeno uno, ognuno con la sua fonte
+            assert m["autonomia_wltp_km"] or m["autonomia_reale_km"], m["id"]
+            if m["autonomia_wltp_km"]:
+                assert m["fonte_wltp"] in fonti
+            if m["autonomia_reale_km"]:
+                assert m["fonte_reale"] in fonti
+                if m["autonomia_wltp_km"]:
+                    assert m["autonomia_reale_km"] <= m["autonomia_wltp_km"]
+            assert m["carburante"] in ("benzina", "diesel")
+
+
+@pytest.mark.parametrize("testo,atteso", [
+    ("VW Golf GTE", "volkswagen-golf-ehybrid-1-5-ehybrid-19-7-kwh"),
+    ("Mercedes C300de", "mercedes-benz-c-300-de-generazione-fino-al-2021"),
+    ("BMW Serie 3 330e", "bmw-330e"),
+    ("Tesla Model Y Long Range AWD", "tesla-model-y-premium-awd-long-range"),
+    ("Peugeot e-208", "peugeot-e-208-54-kwh"),
+    ("Škoda Superb iV", "skoda-superb-1-5-tsi-phev-iv"),
+])
+def test_abbinamento(testo, atteso):
+    m, _ = trova_modello(testo)
+    assert m and m["id"] == atteso
+
+
+def test_anno_sceglie_la_generazione():
+    nuova, _ = trova_modello("Golf eHybrid")
+    vecchia, _ = trova_modello("Golf eHybrid", anno=2021)
+    assert nuova["autonomia_wltp_km"] == 143 and vecchia["autonomia_reale_km"] == 51
+
+
+def test_testo_incollato():
+    righe = leggi_elenco("3x Tesla Model Y\nBMW 330e 2\n5 VW Golf eHybrid\nFiat Panda 1.2 benzina")
+    assert [r["n"] for r in righe] == [3, 2, 5, 1]
+    v = valuta_flotta(righe, km_giorno_default=80)
+    assert v["totale"]["n_bev"] == 3 and v["totale"]["n_phev"] == 7 and v["totale"]["n_termiche"] == 1
+
+
+def test_csv_con_sedi_e_km():
+    csv = "Targa;Modello;Quantità;Alimentazione;Km/anno;Sede\nAA000AA;VW Golf eHybrid;2;PHEV;22.000;Milano\n" \
+          "BB111BB;Tesla Model 3;1;BEV;44000;Bologna\n"
+    righe = leggi_elenco(csv.encode("utf-8"), "flotta.csv")
+    assert all("targa" not in r for r in righe)
+    assert righe[0]["km_anno"] == 22000 and righe[0]["sede"] == "Milano"
+    v = valuta_flotta(righe, giorni_anno=220)
+    sedi = {s["nome"]: s for s in v["sedi"]}
+    assert sedi["Milano"]["n_phev"] == 2 and sedi["Bologna"]["n_bev"] == 1
+    assert sedi["Bologna"]["campi_sede"]["km_giornalieri"] == 200.0
+
+
+def test_excel():
+    from openpyxl import Workbook
+    wb = Workbook()
+    ws = wb.active
+    ws.append(["Elenco auto aziendali"])
+    ws.append(["Marca", "Modello", "N"])
+    ws.append(["BMW", "X1 xDrive30e", 4])
+    ws.append(["Kia", "EV3", 2])
+    buf = io.BytesIO()
+    wb.save(buf)
+    righe = leggi_elenco(buf.getvalue(), "flotta.xlsx")
+    v = valuta_flotta(righe, km_giorno_default=50)
+    assert v["auto_riconosciute"] == 6
+    x1 = v["righe"][0]
+    assert x1["autonomia_reale_km"] == 70 and x1["autonomia_wltp_km"] == 83
+
+
+def test_regola_phev_prima_batteria_poi_carburante():
+    # 140 km al giorno, modello sconosciuto: 105 km reali in elettrico, 35 km a benzina a 7,4 l/100 km
+    v = valuta_flotta(leggi_elenco("1 Ibrida plug-in sconosciuta PHEV"), km_giorno_default=140)
+    r = v["righe"][0]
+    assert r["origine"] == "standard"
+    assert r["km_elettrici_giorno"] == 105 and r["km_carburante_giorno"] == 35
+    assert r["litri_giorno"] == pytest.approx(35 * 7.4 / 100, abs=0.01)
+    # PHEV diesel: consumo medio diesel, non benzina
+    d = valuta_flotta(leggi_elenco("Mercedes GLC 300 de"), km_giorno_default=140)["righe"][0]
+    assert d["carburante"] == "diesel" and d["consumo_l100km"] < 7.4
+
+
+def test_wltp_non_e_autonomia_reale():
+    r = valuta_flotta(leggi_elenco("Skoda Superb iV"), km_giorno_default=200)["righe"][0]
+    assert r["autonomia_wltp_km"] == 137 and r["autonomia_reale_km"] == round(137 * 0.80)
+    assert r["origine"].startswith("WLTP x")
+
+
+def test_scenari_prudente_base_ottimo():
+    righe = leggi_elenco("1 PHEV qualsiasi plug-in")
+    km = {s: valuta_flotta(righe, km_giorno_default=200, scenario=s)["righe"][0]["km_elettrici_giorno"]
+          for s in ("prudente", "base", "ottimo")}
+    assert km == {"prudente": 80.0, "base": 105.0, "ottimo": 120.0}
+
+
+def test_autonomia_equivalente_della_sede():
+    # 1 auto da 39 km e 1 da 114 km a 80 km/giorno: 39 + 80 km elettrici -> media 59,5 km
+    sede, val = applica_flotta_sede({"nome": "Sede", "km_giornalieri": 80,
+                                     "flotta_modelli": leggi_elenco("BMW 330e\nVW Golf eHybrid")})
+    assert sede["autonomia_elettrica_km_phev"] == 59.5
+    assert sede["n_phev"] == 2 and val["auto_riconosciute"] == 2
+
+
+def test_senza_elenco_il_payload_non_cambia():
+    from josa_core.chat_engine import parametri_economici, payload_sede
+    eco, _ = parametri_economici({})
+    sede = {"nome": "S", "n_phev": 10, "n_bev": 5, "km_giornalieri": 60, "p_rete_kw": 80, "profilo": "Office"}
+    p = payload_sede(dict(sede), eco)
+    assert p["flotta_modelli"] is None
+    phev = next(g for g in p["gruppi"] if g["gruppo"] == "PHEV")
+    assert phev["batteria_kwh"] == round(12.0 / 0.7, 3) and phev["autonomia_elettrica_km"] == round(12.0 / 0.17, 1)
+
+
+def test_endpoint():
+    from fastapi.testclient import TestClient
+    from app import auth
+    from app.main import app
+    app.dependency_overrides[auth.richiede_accesso_valido] = lambda: None
+    try:
+        c = TestClient(app)
+        r = c.post("/api/v1/flotta/elenco", json={"testo": "2 Tesla Model 3\n3 BMW 530e"})
+        assert r.status_code == 200, r.text
+        d = r.json()
+        assert d["totale"]["n_bev"] == 2 and d["totale"]["n_phev"] == 3 and len(d["righe_input"]) == 2
+        assert c.post("/api/v1/flotta/elenco", json={}).status_code == 422
+        assert c.get("/api/v1/flotta/catalogo").json()["modelli"]
+    finally:
+        app.dependency_overrides.clear()
