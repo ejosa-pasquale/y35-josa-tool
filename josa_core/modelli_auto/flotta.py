@@ -176,6 +176,9 @@ _COLONNE = {
     "autonomia_reale_km": ("autonomia reale", "autonomia reale km", "autonomia elettrica reale"),
     "gia_in_flotta": ("gia in flotta", "gia in flotta oggi", "gia elettrica", "esistente"),
     "spesa": ("spesa carburante", "spesa carburante oggi", "spesa carburante anno"),
+    "litri_mese": ("carburante al mese litri", "litri al mese", "litri mese", "carburante al mese"),
+    "spesa_mese": ("spesa carburante al mese", "spesa al mese", "spesa mese"),
+    "carburante_oggi": ("carburante oggi", "carburante di oggi", "alimentazione oggi"),
 }
 
 
@@ -184,10 +187,13 @@ def _colonna(intest: str) -> Optional[str]:
     for chiave, sin in _COLONNE.items():
         if h in sin:
             return chiave
+    # intestazione piu' lunga (es. "Spesa carburante al mese (€)"): vince il sinonimo piu' lungo
+    migliore, lung = None, 0
     for chiave, sin in _COLONNE.items():
-        if any(h.startswith(s) for s in sin if len(s) > 3):
-            return chiave
-    return None
+        for x in sin:
+            if len(x) > 3 and h.startswith(x) and len(x) > lung:
+                migliore, lung = chiave, len(x)
+    return migliore
 
 
 def _num(v) -> Optional[float]:
@@ -242,6 +248,9 @@ def _riga(testo: str, r: dict, n_riga: int) -> dict:
         "autonomia_reale_km": _num(r.get("autonomia_reale_km")),
         "gia_in_flotta": _norm(r.get("gia_in_flotta")) in ("si", "s", "yes", "x", "1", "true"),
         "spesa": _num(r.get("spesa")),
+        "litri_mese": _num(r.get("litri_mese")), "spesa_mese": _num(r.get("spesa_mese")),
+        "carburante_oggi": ("benzina" if "benzin" in _norm(r.get("carburante_oggi")) else
+                            "gasolio" if r.get("carburante_oggi") not in (None, "") else None),
     }
 
 

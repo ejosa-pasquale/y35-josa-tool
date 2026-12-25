@@ -187,3 +187,15 @@ def test_endpoint_modello_excel():
         assert d["pronto"] and len(d["profilo"]["sedi"]) == 2
     finally:
         app.dependency_overrides.clear()
+
+
+def test_modello_excel_km_dal_carburante():
+    from josa_core.modelli_auto.modello_excel import genera_modello, leggi_modello
+    r = leggi_modello(genera_modello(esempio=True))
+    righe = {x["testo"]: x for x in r["flotta"]["righe"]}
+    # Bologna: 1.350 litri di gasolio al mese per 9 auto -> 16.200 / 6,9 * 100 / 9 km/anno ciascuna
+    assert righe["Peugeot e-208"]["km_giorno"] == round(16200 / 6.9 * 100 / 9 / 220, 1)
+    # Tesla: 200 litri di benzina al mese -> 2.400 / 7,9 * 100 km/anno
+    assert righe["Tesla Model Y"]["km_giorno"] == round(round(2400 / 7.9 * 100) / 220, 1)
+    bo = r["profilo"]["sedi"][1]
+    assert bo["finestra_fine"] == "19:00" and bo["spesa_carburante_eur_anno"] > 0
