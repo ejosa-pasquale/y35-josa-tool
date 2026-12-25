@@ -200,7 +200,7 @@ def rientro_txt(m5, esteso=None) -> str:
     if m5 is not None:
         return f"{m5} mesi"
     if esteso is not None:
-        return f"{num(esteso / 12, 1)} anni"
+        return f"{esteso} mesi ({num(esteso / 12, 1)} anni)"
     return f"oltre {ORIZZONTE_RIENTRO_ANNI} anni"
 
 
@@ -1079,10 +1079,11 @@ def costruisci_report(analisi: dict, cliente: dict, grafici=None) -> Doc:
     for k, lab, fmt in [("presenza_pct", "Presenza in sede nei giorni lavorativi", lambda v: pct(v)),
                         ("giorni_lavorativi_anno", "Giorni lavorativi all'anno", lambda v: num(v)),
                         ("quota_ricarica_pubblica_pct", "Quota di ricarica pubblica", lambda v: pct(v)),
-                        ("quota_elettrica_phev_pct", "PHEV: quota di km in elettrico", lambda v: pct(v)),
+                        ("quota_elettrica_phev_pct", "PHEV: quota di km in elettrico", lambda v: pct(v)) if not any(
+                            (s.get("economia") or {}).get("km_elettrici_anno") for s in sedi) else (None, None, None),
                         ("quota_sede_con_wallbox_pct", "Energia in sede di chi ha la wallbox", lambda v: pct(v)),
                         ("costo_wallbox_casa_eur", "Costo della wallbox domestica", lambda v: eur(v))]:
-        if econ.get(k) is not None:
+        if k and econ.get(k) is not None:
             righe.append([lab, fmt(econ[k]), "dato del cliente" if profilo.get(k) is not None else "ipotesi standard Y35"])
     if righe:
         d.tab("Parametri di uso e ricarica", ["Voce", "Valore", "Origine"], righe, allinea="lrl", larghezze=[3.6, 1.8, 3.6])
@@ -1092,7 +1093,14 @@ def costruisci_report(analisi: dict, cliente: dict, grafici=None) -> Doc:
         righe = []
         for x in tab_ip:
             v = x.get("valore")
-            if isinstance(v, (int, float)):
+            if isinstance(v, dict):
+                v = " / ".join(f"{num(z) if isinstance(z, (int, float)) else z}" for z in v.values()) + \
+                    f" ({' / '.join(str(k) for k in v)})"
+            elif isinstance(v, (list, tuple)):
+                v = " / ".join(num(z) if isinstance(z, (int, float)) else str(z) for z in v)
+            elif isinstance(v, bool):
+                v = "sì" if v else "no"
+            elif isinstance(v, (int, float)):
                 v = num(v) if float(v).is_integer() else f"{float(v):.3f}".rstrip("0").replace(".", ",")
             righe.append([_it(x.get("descrizione") or x.get("voce") or ""), f"{v} {x.get('unita') or ''}".strip(),
                           _it(x.get("fonte") or "–"), _data_it(x.get("data")),
@@ -1136,7 +1144,11 @@ def costruisci_report(analisi: dict, cliente: dict, grafici=None) -> Doc:
     if luogo:
         d.sez("Quanto costa un'auto al giorno, secondo dove si ricarica")
         for t in luogo["tipi"]:
-            if t["tipo"] == "PHEV":
+            if t["tipo"] == "PHEV" and t["km_term"] < 0.5:
+                d.p(f"Esempio di una giornata. Un'auto ibrida plug-in della flotta percorre in media {num(t['km'])} km al giorno: "
+                    f"con una ricarica completa li fa tutti a batteria ({num(t['kwh'], 1)} kWh), senza usare carburante. "
+                    "Il costo dipende solo da dove si ricarica.")
+            elif t["tipo"] == "PHEV":
                 d.p(f"Esempio di una giornata. Un'auto ibrida plug-in della flotta percorre in media {num(t['km'])} km al giorno: "
                     f"i primi {num(t['km_el'])} km a batteria ({num(t['kwh'], 1)} kWh) e i restanti {num(t['km_term'])} km a carburante "
                     f"({num(t['litri_resto'], 1)} litri a {num(luogo['l100'], 1)} l/100 km, {eur2(t['carb_resto'])}). "
@@ -1490,7 +1502,7 @@ def costruisci_report(analisi: dict, cliente: dict, grafici=None) -> Doc:
         d.tab("Emissioni annue a regime: flotta a combustione e piano", ["Voce", "Quantità annua", "tCO₂/anno"], [
             [f"Flotta a combustione ({carb}) sugli stessi km", f"{num(co2['km'])} km", num(co2["baseline_t"], 1)],
             ["Piano: energia elettrica di ricarica", f"{num(co2['kwh'])} kWh", num(co2["elettrico_t"], 1)],
-            ["Piano: benzina residua dei PHEV", "", num(co2["phev_benzina_t"], 1)],
+        ] + ([["Piano: benzina residua dei PHEV", "", num(co2["phev_benzina_t"], 1)]] if co2["phev_benzina_t"] > 0.05 else []) + [
             ["Riduzione lorda", "", num(co2["lorda_t"], 1)],
             [f"Sconto per incertezza (−{num(co2['sconto_pct'], 1)}%)", "", "− " + num(co2["lorda_t"] - t_netta, 1)],
             ["Riduzione netta dichiarabile", "", num(t_netta, 1)],
@@ -1540,6 +1552,7 @@ def costruisci_report(analisi: dict, cliente: dict, grafici=None) -> Doc:
     if all(k in scen for k in ("prudente", "base", "ottimo")):
         d.sez("Scenari prudente, base e ottimo")
         righe = []
+        c_base = float(scen["base"].get("co2_netta_t_anno") or 0)
         for k, lab in (("prudente", "Prudente"), ("base", "Base (piano)"), ("ottimo", "Ottimo")):
             x = scen[k]
             r_s = float(x.get("risparmio_a_regime_eur") or 0)
@@ -1547,7 +1560,9 @@ def costruisci_report(analisi: dict, cliente: dict, grafici=None) -> Doc:
             pb_s = x.get("payback_mesi")
             righe.append([lab, f"{num(x.get('autonomia_phev_km'))} km" if x.get("autonomia_phev_km") is not None else "–",
                           eur(r_s), rientro if k == "base" else rientro_txt(pb_s, pb_s if pb_s is not None else v.get("payback_esteso_mesi")),
-                          eur(x.get("van_eur")), num(x.get("co2_netta_t_anno"), 1) if x.get("co2_netta_t_anno") is not None else "–"])
+                          eur(x.get("van_eur")),
+                          num(co2["netta_t"] * float(x.get("co2_netta_t_anno") or 0) / c_base, 1) if co2 and c_base > 0
+                          else (num(x.get("co2_netta_t_anno"), 1) if x.get("co2_netta_t_anno") is not None else "–")])
         d.tab("Risultato se le ibride plug-in fanno più o meno km in elettrico (stesse colonnine e stesso CAPEX)",
               ["Scenario", "Km in elettrico al giorno (PHEV)", "Risparmio a regime", "Rientro", "VAN a 5 anni", "tCO₂ evitate/anno"],
               righe, allinea="lrrrrr", larghezze=[2, 1.9, 1.6, 1.3, 1.5, 1.4])
