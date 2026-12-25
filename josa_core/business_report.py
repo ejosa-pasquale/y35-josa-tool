@@ -4,6 +4,7 @@ Calcola tutti i KPI operativi, finanziari e ESG per la configurazione selezionat
 e le alternative, restituendo i dati pronti per il frontend.
 """
 from __future__ import annotations
+from josa_core.ipotesi import giorni_anno as _giorni_anno
 from dataclasses import dataclass, field, asdict
 from typing import Optional
 import math
@@ -73,11 +74,11 @@ def compute_business_report(
     rb_e_ext_stress = float(s.get("e_ext", rb_e_ext))
 
     # --- KPI finanziari (replica esatta Streamlit) ---
-    rb_tot_km_annui = float(fleet_km_day_total) * 365.0
+    rb_tot_km_annui = float(fleet_km_day_total) * _giorni_anno()
     rb_tot_kwh_annui = rb_tot_km_annui * float(fleet_cons_avg)
 
     # Energia
-    rb_energy_mix_y = (rb_e_int * c_pri_medio + rb_e_ext * c_pub) * 365.0
+    rb_energy_mix_y = (rb_e_int * c_pri_medio + rb_e_ext * c_pub) * _giorni_anno()
     rb_diesel_fuel_y = (rb_tot_km_annui / km_l) * e_l
     rb_veh_mnt_diesel_y = c_mnt_die * fleet_nv * rb_tot_km_annui / fleet_nv if fleet_nv > 0 else 0
     rb_veh_mnt_diesel_y = (rb_tot_km_annui / fleet_nv * c_mnt_die * fleet_nv) if fleet_nv > 0 else 0
@@ -93,7 +94,8 @@ def compute_business_report(
     rb_staff_ext_y = float(k.get("staff_ext", 0.0))
 
     rb_ops_diesel_y = rb_diesel_fuel_y + rb_veh_mnt_diesel_y
-    rb_ops_ev_y = rb_energy_mix_y + rb_staff_ext_y + rb_infra_om_y + rb_veh_mnt_ev_y
+    # benzina delle PHEV oltre la batteria (dal motore)
+    rb_ops_ev_y = rb_energy_mix_y + float(k.get("costo_carburante_phev_anno", 0.0)) + rb_staff_ext_y + rb_infra_om_y + rb_veh_mnt_ev_y
     rb_ops_saving_y = rb_ops_diesel_y - rb_ops_ev_y
     rb_simple_payback_y = (float(k.get("c_cap", 0.0)) / rb_ops_saving_y) if rb_ops_saving_y > 0 else None
 

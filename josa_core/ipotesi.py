@@ -51,3 +51,8 @@ def tabella(usate: dict | None = None) -> list[dict]:
             riga.update(valore=usate[voce], origine="cliente", fonte="Dato indicato dal cliente", data="", url="")
         out.append(riga)
     return out
+
+
+def giorni_anno() -> int:
+    """Giorni con cui i km giornalieri diventano km dell'anno (giorni lavorativi)."""
+    return int(valore("giorni_lavorativi_anno", 220))
