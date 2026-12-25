@@ -701,12 +701,20 @@ def analisi_da_percorso_guidato(req: dict) -> dict:
 
 # ── costruzione del report ────────────────────────────────────────────────
 
+def _data_it(v) -> str:
+    try:
+        x = _dt.date.fromisoformat(str(v)[:10])
+        return f"{x.day:02d}/{x.month:02d}/{x.year}"
+    except (TypeError, ValueError):
+        return str(v) if v else "–"
+
+
 def _pct_segno(v: float, dec: int = 1) -> str:
     return ("+" if v > 0 else "−" if v < 0 else "") + num(abs(v), dec) + "%"
 
 
 def _verdetto(van, van10, rientro: str, par: dict, capex: float, risparmio: float, co2: Optional[dict],
-              n_veicoli: int) -> list:
+              n_veicoli: int, scen: Optional[dict] = None) -> list:
     """Le tre risposte che il cliente cerca nella prima pagina: conviene, quanto margine c'e', quanta CO2."""
     righe = []
     if van is not None and van >= 0:
@@ -732,6 +740,11 @@ def _verdetto(van, van10, rientro: str, par: dict, capex: float, risparmio: floa
         else:
             righe.append(["Cosa lo rende conveniente?", "Il VAN a 5 anni va in pari con " + " oppure ".join(leve) +
                           ", una variabile alla volta (Cap. {cap:econ})."])
+    pr = (scen or {}).get("prudente")
+    if pr and pr.get("van_eur") is not None:
+        righe.append(["E nel caso prudente?", f"Se le ibride fanno solo {num(pr.get('autonomia_phev_km'))} km al giorno in "
+                      f"elettrico il risparmio scende a {eur(pr.get('risparmio_a_regime_eur'))} l'anno e il VAN a 5 anni è "
+                      f"{eur(pr.get('van_eur'))} (Cap. {{cap:robust}})."])
     if co2:
         righe.append(["Quanta CO₂ si evita?", f"{num(co2['netta_t'], 1)} tCO₂ l'anno a regime (−{num(co2['riduzione_pct'])}%), "
                                               "valore prudente al netto dell'incertezza (Cap. {cap:esg})."])
@@ -928,8 +941,8 @@ def costruisci_report(analisi: dict, cliente: dict, grafici=None) -> Doc:
                   f"Il piano richiede {inv_txt} e genera un risparmio di {eur(risparmio)} l'anno a regime: "
                   f"rientro in {rientro} e VAN a 5 anni di {eur(van)} (sconto {num(tasso * 100)}%).")
     d.chiave(chiave)
-    d.tab("Il verdetto in tre numeri", ["Domanda", "Risposta"], _verdetto(
-        van, van10, rientro, par, capex, risparmio, co2, n_veicoli), allinea="ll", larghezze=[2.6, 6.6])
+    d.tab("Il verdetto in sintesi", ["Domanda", "Risposta"], _verdetto(
+        van, van10, rientro, par, capex, risparmio, co2, n_veicoli, g.get("scenari")), allinea="ll", larghezze=[2.6, 6.6])
     d.tab("Il filo logico del report", ["Domanda", "Risposta di sintesi", "Dove"], [
         ["1. Da dove partiamo?", f"{n_veicoli} veicoli" + (f" su {len(sedi)} sedi" if multi else "") +
          f", {n_phev} PHEV e {n_bev} BEV nel piano", "Cap. {cap:flotta}–{cap:ipotesi}"],
@@ -1060,6 +1073,21 @@ def costruisci_report(analisi: dict, cliente: dict, grafici=None) -> Doc:
             righe.append([lab, fmt(econ[k]), "dato del cliente" if profilo.get(k) is not None else "ipotesi standard Y35"])
     if righe:
         d.tab("Parametri di uso e ricarica", ["Voce", "Valore", "Origine"], righe, allinea="lrl", larghezze=[3.6, 1.8, 3.6])
+    tab_ip = [x for x in (analisi.get("ipotesi_tabella") or []) if isinstance(x, dict)]
+    if tab_ip:
+        d.sez("Tabella delle ipotesi: valore, fonte e data")
+        righe = []
+        for x in tab_ip:
+            v = x.get("valore")
+            if isinstance(v, (int, float)):
+                v = num(v) if float(v).is_integer() else f"{float(v):.3f}".rstrip("0").replace(".", ",")
+            righe.append([_it(x.get("descrizione") or x.get("voce") or ""), f"{v} {x.get('unita') or ''}".strip(),
+                          _it(x.get("fonte") or "–"), _data_it(x.get("data")),
+                          "dato del cliente" if x.get("origine") == "cliente" else "standard Y35"])
+        d.tab("Ipotesi usate nel calcolo, con fonte e data", ["Voce", "Valore", "Fonte", "Data", "Origine"], righe,
+              allinea="lrlll", larghezze=[3.2, 1.6, 3.0, 1.2, 1.4])
+        d.p("Un'unica tabella alimenta dimensionamento, business case, CO₂ e report: ogni valore si sostituisce con il "
+            "dato del cliente quando è disponibile, e il calcolo si aggiorna con gli stessi criteri.")
     d.sez("Ipotesi standard Y35 usate al posto dei dati mancanti")
     d.elenco([_it(x) for x in ipotesi])
     d.p("Ogni ipotesi va sostituita con il dato reale in fase esecutiva: Y35 aggiorna il calcolo con gli stessi criteri.")
@@ -1495,6 +1523,24 @@ def costruisci_report(analisi: dict, cliente: dict, grafici=None) -> Doc:
         d.img(grafici.sensibilita([r[0] for r in righe], [_variante_bc(bc, capex, rete, risparmio, tasso, kc, kr)["van_eur"]
                                                           for _, kc, kr in varianti]),
               "VAN a 5 anni nelle prove di sensibilità", larghezza=0.8)
+    scen = g.get("scenari") or {}
+    if all(k in scen for k in ("prudente", "base", "ottimo")):
+        d.sez("Scenari prudente, base e ottimo")
+        righe = []
+        for k, lab in (("prudente", "Prudente"), ("base", "Base (piano)"), ("ottimo", "Ottimo")):
+            x = scen[k]
+            r_s = float(x.get("risparmio_a_regime_eur") or 0)
+            v = _variante_bc(bc, capex, rete, risparmio, tasso, k_risp=r_s / risparmio) if risparmio else {}
+            pb_s = x.get("payback_mesi")
+            righe.append([lab, f"{num(x.get('autonomia_phev_km'))} km" if x.get("autonomia_phev_km") is not None else "–",
+                          eur(r_s), rientro if k == "base" else rientro_txt(pb_s, pb_s if pb_s is not None else v.get("payback_esteso_mesi")),
+                          eur(x.get("van_eur")), num(x.get("co2_netta_t_anno"), 1) if x.get("co2_netta_t_anno") is not None else "–"])
+        d.tab("Risultato se le ibride plug-in fanno più o meno km in elettrico (stesse colonnine e stesso CAPEX)",
+              ["Scenario", "Km in elettrico al giorno (PHEV)", "Risparmio a regime", "Rientro", "VAN a 5 anni", "tCO₂ evitate/anno"],
+              righe, allinea="lrrrrr", larghezze=[2, 1.9, 1.6, 1.3, 1.5, 1.4])
+        d.p("Le colonnine e il CAPEX sono dimensionati sullo scenario base e restano uguali; cambiano il risparmio e la CO₂, "
+            "perché cambiano i km che le ibride fanno a batteria. I risultati valgono se le ibride vengono ricaricate ogni "
+            "giorno: è la prima cosa da misurare con i dati delle colonnine nei primi mesi.")
     d.sez("Prove tecniche")
     righe = []
     for s in sedi:

@@ -69,7 +69,7 @@ assert sens["righe"][0][4] == eur(g["business_case"]["van_eur"]), (sens["righe"]
 from app.report_cliente import _variante_bc, co2_metodologia, pareggio
 bc = g["business_case"]
 ver = next(b for b in doc.blocchi if b["t"] == "tab" and "Il verdetto" in b["didascalia"])
-assert [r[0] for r in ver["righe"]][0] == "Conviene?" and len(ver["righe"]) == 3, ver["righe"]
+assert [r[0] for r in ver["righe"]][0] == "Conviene?" and len(ver["righe"]) >= 3, ver["righe"]
 assert eur(bc["van_eur"]) in ver["righe"][0][1]
 tasso = analisi["metodo"].get("tasso_sconto_pct", 10) / 100
 par = pareggio(bc, g["capex_eur"], g["adeguamento_rete_eur"] or 0, g["risparmio_a_regime_eur"], tasso)
