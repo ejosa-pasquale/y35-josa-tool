@@ -367,6 +367,13 @@ def confronto_costi_prezzi():
     return confronto_costi.prezzi_riferimento()
 
 
+@app.get("/api/v1/ipotesi", tags=["meta"])
+def ipotesi_y35():
+    """Tabella unica delle ipotesi standard Y35 (consumi, prezzi, km, giorni, costi) con fonte e data."""
+    from josa_core import ipotesi
+    return {"voci": ipotesi.tabella()}
+
+
 @app.post("/api/v1/confronto-costi/calcola", tags=["confronto-costi"])
 def confronto_costi_calcola(req: schemas.ConfrontoCostiRequest, _=Depends(auth.richiede_accesso_valido)):
     """Costo energetico per 100 km diesel ed elettrico, prezzo di pareggio, risparmio per veicolo e

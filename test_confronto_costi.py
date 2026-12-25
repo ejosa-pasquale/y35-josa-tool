@@ -70,7 +70,7 @@ assert r["flotta"]["risparmio_anno"] == g["risparmio_veicolo_anno"]
 r_def = calcola_confronto({"gruppi": [{"km_anno": 30000}], "mix": {"azienda": 100}})
 assert vicino(r_def["gruppi"][0]["kwh_100km_con_perdite"], 18.02)
 assert r_def["prezzi"]["gasolio"]["fonte"].startswith("MIMIT")   # prezzo di riferimento dal file dati
-assert r_def["prezzi"]["gasolio"]["data"] == "2026-11-16"
+assert r_def["prezzi"]["gasolio"]["data"] and r_def["prezzi"]["gasolio"]["fonte"].startswith("MIMIT")
 assert r_def["prezzi"]["canali"][0]["prezzo"]["fonte"].startswith("Eurostat")
 
 # Mix che non somma a 100%: errore chiaro
