@@ -174,6 +174,8 @@ _COLONNE = {
     "sede": ("sede", "stabilimento", "filiale", "site", "sito", "deposito", "unita locale"),
     "anno": ("anno", "anno immatricolazione", "immatricolazione", "anno modello", "year"),
     "autonomia_reale_km": ("autonomia reale", "autonomia reale km", "autonomia elettrica reale"),
+    "gia_in_flotta": ("gia in flotta", "gia in flotta oggi", "gia elettrica", "esistente"),
+    "spesa": ("spesa carburante", "spesa carburante oggi", "spesa carburante anno"),
 }
 
 
@@ -238,6 +240,8 @@ def _riga(testo: str, r: dict, n_riga: int) -> dict:
         "sede": str(r["sede"]).strip() if r.get("sede") not in (None, "") else None,
         "anno": int(anno) if anno else None,
         "autonomia_reale_km": _num(r.get("autonomia_reale_km")),
+        "gia_in_flotta": _norm(r.get("gia_in_flotta")) in ("si", "s", "yes", "x", "1", "true"),
+        "spesa": _num(r.get("spesa")),
     }
 
 
