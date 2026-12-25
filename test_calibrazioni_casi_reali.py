@@ -12,7 +12,8 @@
 from app.chat_analysis import (_flussi_mensili, _payback_da_mensili, _piano_temporale, run_chat_analysis)
 
 # --- 1. Caso A (GVS): linea al posto dei 50.000 € standard ---
-caso_a = dict(n_veicoli=44, n_phev=41, n_bev=3, km_giornalieri=108, profilo="Office", finestra_inizio="08:00",
+# PHEV dei casi reali: le auto del cliente (12 kWh utili: circa 70 km a 0,17 kWh/km, 60 km a 0,20), non lo standard Y35 di 105 km
+caso_a = dict(autonomia_elettrica_km_phev=70.6, n_veicoli=44, n_phev=41, n_bev=3, km_giornalieri=108, profilo="Office", finestra_inizio="08:00",
               finestra_fine="18:00", pct_casa=0, p_rete_kw=100, prezzo_energia_aziendale_eur_kwh=0.32,
               prezzo_energia_pubblica_eur_kwh=0.66, prezzo_carburante_eur_l=1.80, presenza_pct=90)
 out = run_chat_analysis(caso_a)
@@ -65,8 +66,8 @@ print(f"[calendario] scadenze a fine anno: rientro {bc['payback_mesi']} mesi con
 com = dict(profilo="Office", finestra_inizio="08:00", finestra_fine="17:30", notte_in_sede=False,
            prezzo_energia_aziendale_eur_kwh=0.25, prezzo_carburante_eur_l=1.557, consumo_carburante_l100km=7.4,
            consumo_kwh_km_bev=0.20, consumo_kwh_km_phev=0.20, presenza_pct=80, pct_casa=0,
-           sedi=[dict(nome="Palazzolo", n_phev=14, n_bev=5, km_giornalieri_phev=74, km_giornalieri_bev=122, km_giornalieri=86, p_rete_kw=50, lunghezza_dorsale_m=100),
-                 dict(nome="Arzignano", n_phev=1, n_bev=4, km_giornalieri_phev=97, km_giornalieri_bev=120, km_giornalieri=116, p_rete_kw=30, lunghezza_dorsale_m=50),
+           sedi=[dict(nome="Palazzolo", autonomia_elettrica_km_phev=60, n_phev=14, n_bev=5, km_giornalieri_phev=74, km_giornalieri_bev=122, km_giornalieri=86, p_rete_kw=50, lunghezza_dorsale_m=100),
+                 dict(nome="Arzignano", autonomia_elettrica_km_phev=60, n_phev=1, n_bev=4, km_giornalieri_phev=97, km_giornalieri_bev=120, km_giornalieri=116, p_rete_kw=30, lunghezza_dorsale_m=50),
                  dict(nome="Castelfranco", n_phev=0, n_bev=3, km_giornalieri_bev=116, km_giornalieri=116, p_rete_kw=20, lunghezza_dorsale_m=50)])
 ac = lambda o: [s["configurazione_raccomandata"].get("Colonnina AC trifase", 0) for s in o["sedi"]]
 prudente, gestita = run_chat_analysis(com), run_chat_analysis(dict(com, rotazione_gestita=True))

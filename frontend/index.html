@@ -1654,7 +1654,7 @@
           <input type="number" id="dip_pct_casa" value="0" min="0" max="100"
             oninput="updateWallboxCasaPreview()">
           <div style="font-size:11px;color:var(--text-faint);margin-top:3px;" id="wallboxCasaNote">
-            Le wallbox domestiche (€1.300 cad.) vengono incluse nel budget totale e mostrate nel Gantt.
+            Le wallbox domestiche (€1.500 cad.) vengono incluse nel budget totale e mostrate nel Gantt.
           </div>
         </div>
       </div>
@@ -5071,7 +5071,7 @@ function renderResult(ctx) {
     const pct = parseFloat(g.pct_veicoli_con_casa) || 0;
     return a + Math.round((g.n_veicoli||0) * pct / 100);
   }, 0);
-  const costoWallboxCasa = nWallboxCasa * 1300;
+  const costoWallboxCasa = nWallboxCasa * WALLBOX_CASA_COSTO;
   const cfgDescConCasa = nWallboxCasa > 0
     ? cfgDesc + ` + ${nWallboxCasa}× Wallbox 7.4kW casa`
     : cfgDesc;
@@ -6245,7 +6245,20 @@ function _drawGanttStazione(sessions) {
 
 
 // ============== WALLBOX CASA ==============
-const WALLBOX_CASA_COSTO = 1300; // €/unità (acquisto + installazione 7.4kW)
+// €/unità (acquisto + installazione 7.4kW): dalla tabella delle ipotesi Y35 (/api/v1/ipotesi)
+let WALLBOX_CASA_COSTO = 1500;
+(async () => {
+  try {
+    const r = await fetch(apiBase() + '/api/v1/ipotesi');
+    if (!r.ok) return;
+    const d = await r.json();
+    window.__ipotesiY35 = d;
+    const v = (d.voci || []).find(x => x.voce === 'costo_wallbox_casa_eur');
+    if (v && v.valore > 0) WALLBOX_CASA_COSTO = v.valore;
+    const n = document.getElementById('wallboxCasaNote');
+    if (n) n.textContent = n.textContent.replace(/€[\d.]+ cad\./, '€' + WALLBOX_CASA_COSTO.toLocaleString('it-IT', {useGrouping: 'always'}) + ' cad.');
+  } catch (e) { /* resta il valore di riserva */ }
+})();
 
 function updateWallboxCasaPreview() {
   const nDip = parseInt(document.getElementById('dip_numero')?.value) || 0;
