@@ -540,6 +540,74 @@ def _business_case_gruppo(sedi_out: list, profile: dict, capex_tot: float, risp_
     return _business_case(capex_tot, rete, risp_tot, tasso, rete_inclusa=incl)
 
 
+VITA_UTILE_ANNI = 10          # vita utile di riferimento delle colonnine per il VAN di lungo periodo
+ORIZZONTE_RIENTRO_ANNI = 15   # oltre i 5 anni del piano il rientro si cerca fino a qui
+
+
+def _lungo_periodo(bc: dict, capex: float, rete: float, risparmio: float, tasso: float) -> dict:
+    """VAN a 10 anni e rientro cercato fino a 15 anni, con la stessa rampa e lo stesso calendario
+    dell'investimento del business case (come il report cliente)."""
+    capex_anni = list(bc.get("capex_per_anno_eur") or [capex])
+    if bc.get("adeguamento_rete_incluso"):
+        capex_anni = [capex_anni[0] + rete] + capex_anni[1:]
+    rampa = tuple(bc.get("rampa_adozione") or (0.3, 0.9, 1.0))
+    r10 = business_case_infrastruttura(capex_anni, risparmio, anni=VITA_UTILE_ANNI, rampa_adozione=rampa,
+                                       tasso_sconto=tasso, capex_a_t0=False)
+    r15 = business_case_infrastruttura(capex_anni, risparmio, anni=ORIZZONTE_RIENTRO_ANNI, rampa_adozione=rampa,
+                                       tasso_sconto=tasso, capex_a_t0=False)
+    pb = bc.get("payback_mesi")
+    return {"van_10_anni_eur": r10.van_eur,
+            "payback_esteso_mesi": pb if pb is not None else r15.payback_mesi}
+
+
+def _sedi_su_calendario_di_flotta(sedi_out: list, profile: dict, tasso: float) -> Optional[str]:
+    """Calendario delle conversioni indicato solo per tutta la flotta (conversioni_per_anno o
+    scadenze_nlt_mesi generali) e non per sede: il totale di gruppo segue quel calendario, quindi
+    anche ogni sede lo segue, cosi' i risultati delle sedi sommano al totale.
+    Regola: ogni sede converte la stessa quota dei suoi veicoli negli stessi mesi della flotta e
+    paga il suo CAPEX con le stesse quote annue del gruppo. Restituisce la regola usata (testo) o None."""
+    if len(sedi_out) < 2 or any(s["business_case"]["da_calendario_nlt"] for s in sedi_out):
+        return None
+    flotta = dict(scadenze_nlt_mesi=_lista(profile.get("scadenze_nlt_mesi")),
+                  conversioni_per_anno=_lista(profile.get("conversioni_per_anno")))
+    mesi = _mesi_conversione(flotta)
+    if not mesi:
+        return None
+    n_es = sum(s["n_plugin_gia_in_flotta"] for s in sedi_out)
+    n_tot = sum(s["n_phev"] + s["n_bev"] for s in sedi_out)
+    rampa, quote = _piano_temporale(mesi, n_es, n_tot, 1.0e6)
+    quote = [q / 1.0e6 for q in quote]
+
+    def piano(capex):
+        anni = [round(capex * q) for q in quote]
+        anni[-1] = round(capex - sum(anni[:-1]))
+        return (rampa, anni, mesi, len(mesi))
+
+    for s in sedi_out:
+        bc0 = s["business_case"]
+        incl, rete = bc0["adeguamento_rete_incluso"], s["adeguamento_rete_eur"]
+        pi = piano(s["capex_eur"])
+        s["business_case"] = _business_case(s["capex_eur"], rete, s["economia"]["risparmio_a_regime_eur"],
+                                            tasso, pi, incl)
+        s["business_case"]["calendario_di_flotta"] = True
+        for sc in s["scenari"].values():
+            b = _business_case(s["capex_eur"], rete, sc["risparmio_a_regime_eur"], tasso, pi, incl)
+            sc["payback_mesi"], sc["van_eur"] = b.get("payback_mesi"), b.get("van_eur")
+    return ("calendario delle conversioni indicato per tutta la flotta: ogni sede converte la stessa quota "
+            "dei suoi veicoli negli stessi mesi e paga il suo investimento con le stesse quote annue del gruppo")
+
+
+def _riepilogo_sede(s: dict) -> dict:
+    """Numeri chiave della sede, da soli (non cumulati con le altre sedi)."""
+    bc = s["business_case"]
+    return {"capex_eur": round(s["capex_eur"]), "risparmio_a_regime_eur": s["economia"]["risparmio_a_regime_eur"],
+            "payback_mesi": bc.get("payback_mesi"), "payback_esteso_mesi": bc.get("payback_esteso_mesi"),
+            "van_eur": bc.get("van_eur"), "van_10_anni_eur": bc.get("van_10_anni_eur"),
+            "co2_netta_t_anno": s["scenari"]["base"]["co2_netta_t_anno"],
+            "litri_evitati_anno": s["economia"].get("litri_evitati_anno"),
+            "kwh_anno": s["economia"].get("kwh_anno")}
+
+
 def _stress_gruppo(sedi_out: list) -> Optional[dict]:
     st = [(s, s["stress_wallbox_non_usata"]) for s in sedi_out if s.get("stress_wallbox_non_usata")]
     if not st:
@@ -900,6 +968,19 @@ def run_chat_analysis(profile: dict, catalogo: Optional[list] = None) -> dict:
     for s_ in sedi_out:          # il business case di ogni scenario serve solo al totale di gruppo
         for sc_ in s_["scenari"].values():
             sc_.pop("_business_case", None)
+    # Risultati per sede, non cumulati: ogni sede ha il suo rientro, VAN a 5 e 10 anni e CO2
+    regola = _sedi_su_calendario_di_flotta(sedi_out, profile, tasso)
+    if regola:
+        ipotesi.append(f"Risultati per sede: {regola}")
+    for s_ in sedi_out:
+        s_["business_case"].update(_lungo_periodo(s_["business_case"], s_["capex_eur"], s_["adeguamento_rete_eur"],
+                                                  s_["economia"]["risparmio_a_regime_eur"], tasso))
+        s_["co2_netta_t_anno"] = s_["scenari"]["base"]["co2_netta_t_anno"]
+        s_["riepilogo"] = _riepilogo_sede(s_)
+    gruppo["business_case"].update(_lungo_periodo(gruppo["business_case"], capex_tot, gruppo["adeguamento_rete_eur"],
+                                                  risp_tot, tasso))
+    gruppo["co2_netta_t_anno"] = round(sum(s_["co2_netta_t_anno"] for s_ in sedi_out), 2)
+    gruppo["per_sede"] = [dict(_riepilogo_sede(s_), nome=s_["nome"]) for s_ in sedi_out]
 
     tco = []
     modelli = [m for m in (profile.get("modelli") or []) if isinstance(m, dict) and m.get("nome")]

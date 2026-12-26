@@ -279,6 +279,67 @@ def co2_metodologia(sedi: list, econ: dict, carburante: str) -> Optional[dict]:
             "km": r.get("km_periodo"), "kwh": kwh}
 
 
+def risultati_per_sede(sedi: list, tasso: float, econ: dict, carburante: str) -> list:
+    """Numeri di ogni sede da sola (non cumulati): stessa rampa, stesso calendario e stesse regole
+    del totale di gruppo, applicate al CAPEX e al risparmio della sede."""
+    out = []
+    for s in sedi:
+        bc = s.get("business_case") or {}
+        capex, risp = float(s.get("capex_eur") or 0), float((s.get("economia") or {}).get("risparmio_a_regime_eur") or 0)
+        rete = float(s.get("adeguamento_rete_eur") or 0)
+        v5 = _variante_bc(bc, capex, rete, risp, tasso)
+        v10 = _variante_bc(bc, capex, rete, risp, tasso, anni=VITA_UTILE_ANNI)
+        pb = bc.get("payback_mesi")
+        try:
+            co2 = co2_metodologia([s], econ, carburante)
+        except Exception:  # pragma: no cover
+            co2 = None
+        lorda = (co2 or {}).get("lorda_t")
+        out.append({"nome": s["nome"], "veicoli": int(s.get("n_phev") or 0) + int(s.get("n_bev") or 0),
+                    "capex": capex, "risparmio": risp, "payback": pb,
+                    "rientro": rientro_txt(pb, pb if pb is not None else v5["payback_esteso_mesi"]),
+                    "van5": bc.get("van_eur") if bc.get("van_eur") is not None else v5["van_eur"],
+                    "van10": v10["van_eur"], "co2_lorda": lorda})
+    # CO2 netta della sede = sua riduzione lorda x il rapporto netta/lorda del gruppo: lo sconto per
+    # incertezza resta quello del piano e le sedi sommano al totale
+    try:
+        g = co2_metodologia(sedi, econ, carburante)
+    except Exception:  # pragma: no cover
+        g = None
+    k = g["netta_t"] / g["lorda_t"] if g and g.get("lorda_t") else None
+    tot_l = sum(r["co2_lorda"] or 0 for r in out)
+    for r in out:
+        r["co2"] = (g["netta_t"] * (r["co2_lorda"] or 0) / tot_l) if k is not None and tot_l else None
+    return out
+
+
+def _tab_per_sede(d, per_sede: list, capex, risparmio, rientro, van, van10, co2, tasso, didascalia: str):
+    righe = [[r["nome"], r["veicoli"], eur(r["capex"]), eur(r["risparmio"]), r["rientro"], eur(r["van5"]), eur(r["van10"]),
+              num(r["co2"], 1) if r["co2"] is not None else "—"] for r in per_sede]
+    righe.append(["Totale gruppo", sum(r["veicoli"] for r in per_sede), eur(capex), eur(risparmio), rientro, eur(van),
+                  eur(van10), num((co2 or {}).get("netta_t"), 1) if co2 else "—"])
+    d.tab(didascalia, ["Sede", "Veicoli", "CAPEX", "Risparmio/anno", "Rientro", f"VAN 5 anni ({num(tasso * 100)}%)",
+                       f"VAN {VITA_UTILE_ANNI} anni", "CO2 netta (t/anno)"],
+          righe, totale=True, larghezze=[2, 0.9, 1.3, 1.3, 1.5, 1.4, 1.4, 1.2])
+
+
+def _testo_per_sede(per_sede: list) -> str:
+    """Una frase che legge le sedi una per una: quali si ripagano in 5 anni, in 10, o no."""
+    a5 = [r["nome"] for r in per_sede if (r["van5"] or 0) >= 0]
+    a10 = [r["nome"] for r in per_sede if (r["van5"] or 0) < 0 <= (r["van10"] or 0)]
+    no = [r["nome"] for r in per_sede if (r["van10"] or 0) < 0]
+    parti = []
+    if a5:
+        parti.append(f"VAN positivo già a 5 anni: {_elenco(a5)}")
+    if a10:
+        parti.append(f"VAN positivo a {VITA_UTILE_ANNI} anni ma non a 5: {_elenco(a10)}")
+    if no:
+        parti.append(f"VAN negativo anche a {VITA_UTILE_ANNI} anni: {_elenco(no)}")
+    return ("Ogni sede è calcolata da sola, con il suo investimento e il suo risparmio, con le stesse regole del "
+            "totale: " + "; ".join(parti) + ". Il totale di gruppo è la somma delle sedi (il rientro di gruppo "
+            "non è una somma: è quello del piano complessivo).")
+
+
 def _alimentazione_attuale(profilo: dict) -> str:
     a = str(profilo.get("alimentazione_attuale") or "").lower()
     return "benzina" if "benz" in a else "gasolio"
@@ -956,6 +1017,10 @@ def costruisci_report(analisi: dict, cliente: dict, grafici=None) -> Doc:
     d.chiave(chiave)
     d.tab("Il verdetto in sintesi", ["Domanda", "Risposta"], _verdetto(
         van, van10, rientro, par, capex, risparmio, co2, n_veicoli, g.get("scenari")), allinea="ll", larghezze=[2.6, 6.6])
+    per_sede = risultati_per_sede(sedi, tasso, econ, carb) if multi else []
+    if multi:
+        _tab_per_sede(d, per_sede, capex, risparmio, rientro, van, van10, co2, tasso, "Risultati per sede")
+        d.p(_testo_per_sede(per_sede))
     d.tab("Il filo logico del report", ["Domanda", "Risposta di sintesi", "Dove"], [
         ["1. Da dove partiamo?", f"{n_veicoli} veicoli" + (f" su {len(sedi)} sedi" if multi else "") +
          f", {n_phev} PHEV e {n_bev} BEV nel piano", "Cap. {cap:flotta}–{cap:ipotesi}"],
@@ -1374,6 +1439,13 @@ def costruisci_report(analisi: dict, cliente: dict, grafici=None) -> Doc:
     d.tab("Risparmio a regime per sede", ["Sede", "kWh/anno", "Litri evitati", "Carburante evitato", "Risparmio energia",
                                           "Manutenzione", "Risparmio totale"], righe, totale=multi,
           larghezze=[2, 1.2, 1.2, 1.5, 1.5, 1.3, 1.5])
+    if multi:
+        d.sez("Rientro e VAN per sede")
+        _tab_per_sede(d, per_sede, capex, risparmio, rientro, van, van10, co2, tasso,
+                      "Rientro, VAN e CO2 di ogni sede da sola")
+        d.p(_testo_per_sede(per_sede) + (" Il calendario delle conversioni è indicato per tutta la flotta: ogni sede "
+            "converte la stessa quota dei suoi veicoli negli stessi mesi e paga il suo investimento con le stesse "
+            "quote annue del gruppo." if any((s.get("business_case") or {}).get("calendario_di_flotta") for s in sedi) else ""))
     d.sez("Flusso di cassa e rientro")
     flussi = bc.get("cashflow_annuo_eur") or []
     cumul = bc.get("cashflow_cumulativo_eur") or []

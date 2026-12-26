@@ -7044,33 +7044,57 @@ function _chatEsc(x) {
 function _chatSummaryHtml(d) {
   const sedi = d.sedi || [];
   if (!sedi.length) return '';
-  const eur = v => '€' + Math.round(v || 0).toLocaleString('it-IT');
+  const eur = v => '€' + String(Math.round(v || 0)).replace(/\B(?=(\d{3})+(?!\d))/g, '.');  // punto delle migliaia anche sotto 10.000
   const cfg = c => Object.entries(c || {}).filter(([,q]) => q > 0)
     .map(([t,q]) => `${q}× ${_chatEsc(t.replace('Colonnina AC trifase','AC'))}`).join(' + ');
   const pb = b => b && b.payback_mesi != null ? `${b.payback_mesi} mesi` : 'oltre 5 anni';
+  // rientro anche oltre i 5 anni del piano (fino a 15), come nel report
+  const pbL = b => b && b.payback_mesi != null ? `${b.payback_mesi} mesi`
+    : (b && b.payback_esteso_mesi != null ? `${(b.payback_esteso_mesi / 12).toLocaleString('it-IT', {maximumFractionDigits: 1})} anni` : 'oltre 15 anni');
+  const vanC = v => v == null ? '–' : `<span style="color:${v < 0 ? '#c0392b' : 'inherit'};">${v < 0 ? '−' : ''}${eur(Math.abs(v))}</span>`;
+  const t1 = v => v == null ? '–' : Number(v).toLocaleString('it-IT', {maximumFractionDigits: 1});
   const righe = sedi.map((s, i) => {
     const v = s.verifica_settimanale || {};
     const ok = v.superata ? '✓' : `⚠️ non superata (${_chatEsc((v.scenari_non_superati || []).join(', '))})`;
     const es = s.punti_esistenti || {};
     const nuovi = (es.ac || es.dc) ? `<br><span style="color:var(--text-dim);">già installati ${es.ac || 0} AC${es.dc ? ' + ' + es.dc + ' DC' : ''} · nuovi ${cfg(s.punti_nuovi) || 'nessuno'}</span>` : '';
     return `<tr><td>${_chatEsc(s.nome)}</td><td>${s.n_phev} PHEV + ${s.n_bev} BEV</td><td>${cfg(s.configurazione_raccomandata)}${nuovi}</td>
-      <td>${Math.round(s.energia_sede_kwh_giorno)} kWh</td><td>${ok}</td><td>${eur(s.capex_eur)}</td><td>${pb(s.business_case)}</td>
+      <td>${Math.round(s.energia_sede_kwh_giorno)} kWh</td><td>${ok}</td>
       <td style="white-space:nowrap;">${sedi.length > 1 ? `<button class="ghost-btn" style="font-size:11px;padding:3px 8px;" onclick="chatShowSite(${i})">Dettaglio</button> ` : ''}<button class="ghost-btn" style="font-size:11px;padding:3px 8px;" title="Tipico elettrico e unifilare della sede (PDF)" onclick="chatTipicoSede(${i}, this)">⚡ Tipico</button></td></tr>`;
   }).join('');
   const g = d.gruppo || {}, bc = g.business_case || {}, m = d.metodo || {};
   const totale = sedi.length > 1 ? `<tr style="font-weight:700;"><td>Totale gruppo</td><td>${g.n_veicoli} veicoli</td>
       <td>${g.punti_ac} AC + ${g.punti_dc} DC</td><td>${Math.round(g.energia_sede_kwh_giorno)} kWh</td>
-      <td>${g.tutte_verificate ? '✓' : '⚠️'}</td><td>${eur(g.capex_eur)}</td><td>${pb(bc)}</td><td></td></tr>` : '';
+      <td>${g.tutte_verificate ? '✓' : '⚠️'}</td><td></td></tr>` : '';
+  // Risultati economici sede per sede (non cumulati), con il totale del gruppo in fondo
+  const td = 'style="padding:3px 4px;text-align:right;white-space:nowrap;"';
+  const rigaEco = (nome, capex, risp, b, co2, tot) => `<tr${tot ? ' style="font-weight:700;border-top:1px solid var(--border,#ddd);"' : ''}>` +
+    `<td style="padding:3px 4px;">${nome}</td><td ${td}>${eur(capex)}</td><td ${td}>${eur(risp)}</td><td ${td}>${pbL(b)}</td>` +
+    `<td ${td}>${vanC((b || {}).van_eur)}</td><td ${td}>${vanC((b || {}).van_10_anni_eur)}</td><td ${td}>${t1(co2)}</td></tr>`;
+  const eco = `<table style="width:100%;font-size:11px;border-collapse:collapse;margin:8px 0;"><tr style="color:var(--text-dim);">` +
+    `<th style="text-align:left;padding:3px 4px;">Sede</th><th ${td}>CAPEX</th><th ${td}>Risparmio /anno</th><th ${td}>Rientro</th>` +
+    `<th ${td}>VAN 5 anni</th><th ${td}>VAN 10 anni</th><th ${td}>CO₂ t/anno</th></tr>` +
+    sedi.map(s => rigaEco(_chatEsc(s.nome), s.capex_eur, (s.economia || {}).risparmio_a_regime_eur, s.business_case, s.co2_netta_t_anno)).join('') +
+    (sedi.length > 1 ? rigaEco('Totale gruppo', g.capex_eur, g.risparmio_a_regime_eur, bc, g.co2_netta_t_anno, true) : '') + `</table>`;
+  // su telefono una scheda per sede al posto delle colonne
+  const schedaEco = (nome, capex, risp, b, co2, tot) => `<div style="padding:6px 0;border-top:1px solid var(--border,#ddd);font-size:12px;">` +
+    `<b>${nome}</b><br>CAPEX ${eur(capex)} · risparmio ${eur(risp)}/anno · rientro ${pbL(b)}<br>` +
+    `VAN 5 anni ${vanC((b || {}).van_eur)} · VAN 10 anni ${vanC((b || {}).van_10_anni_eur)} · CO₂ ${t1(co2)} t/anno</div>`;
+  const ecoMobile = sedi.map(s => schedaEco(_chatEsc(s.nome), s.capex_eur, (s.economia || {}).risparmio_a_regime_eur, s.business_case, s.co2_netta_t_anno)).join('') +
+    (sedi.length > 1 ? schedaEco('Totale gruppo', g.capex_eur, g.risparmio_a_regime_eur, bc, g.co2_netta_t_anno, true) : '');
   const tco = (d.tco_modelli || []).map(t => `<li>${_chatEsc(t.modello)}: ICE ${t.ice_mese_eur != null ? eur(t.ice_mese_eur) : '–'} · PHEV ${t.phev_mese_eur != null ? eur(t.phev_mese_eur) : '–'} · BEV ${t.bev_mese_eur != null ? eur(t.bev_mese_eur) : '–'} al mese — ${_chatEsc(t.raccomandazione)}</li>`).join('');
   const ipotesi = (d.ipotesi || []).map(x => `<li>${_chatEsc(x)}</li>`).join('');
   const html = `<b>Analisi calibrata (metodologia Y35)</b>` +
-    `<table style="width:100%;font-size:11px;border-collapse:collapse;margin:8px 0;"><tr style="text-align:left;color:var(--text-dim);">` +
-    `<th>Sede</th><th>Veicoli</th><th>Configurazione</th><th>Energia in sede</th><th>Verifica settimanale</th><th>CAPEX</th><th>Payback</th><th></th></tr>` +
-    righe + totale + `</table>` +
-    `CAPEX ${eur(g.capex_eur)} (colonnine ${eur(g.capex_hardware_eur)}` +
+    `<div style="overflow-x:auto;"><table style="width:100%;font-size:11px;border-collapse:collapse;margin:8px 0;"><tr style="text-align:left;color:var(--text-dim);">` +
+    `<th>Sede</th><th>Veicoli</th><th>Configurazione</th><th>Energia in sede</th><th>Verifica settimanale</th><th></th></tr>` +
+    righe + totale + `</table></div>` +
+    `<b>${sedi.length > 1 ? 'Conviene? Sede per sede' : 'Conviene?'}</b>` +
+    (sedi.length > 1 ? `<div style="font-size:11px;color:var(--text-dim);">Ogni sede è calcolata da sola, con il suo investimento e il suo risparmio; l'ultima riga è il totale del gruppo.</div>` : '') +
+    `<div style="overflow-x:auto;">${(window.innerWidth || 1000) < 640 ? ecoMobile : eco}</div>` +
+    (sedi.length > 1 ? `<b>Totale gruppo</b>: ` : '') + `CAPEX ${eur(g.capex_eur)} (colonnine ${eur(g.capex_hardware_eur)}` +
     (g.infrastruttura_eur ? ` + linea elettrica ${eur(g.infrastruttura_eur)}, cioè dorsale, quadri, cavi, lavoro e scavi, ±25%: ${eur(g.infrastruttura_min_eur)}–${eur(g.infrastruttura_max_eur)}` : '') +
     (g.n_wallbox_casa ? (g.capex_wallbox_casa_eur ? ` + ${g.n_wallbox_casa} wallbox domestiche ${eur(g.capex_wallbox_casa_eur)}` : `; ${g.n_wallbox_casa} wallbox domestiche a carico dei dipendenti`) : '') + `) · ` +
-    `risparmio a regime ${eur(g.risparmio_a_regime_eur)}/anno · payback ${pb(bc)} · VAN ${m.tasso_sconto_pct ?? 10}% a 5 anni ${eur(bc.van_eur)}` +
+    `risparmio a regime ${eur(g.risparmio_a_regime_eur)}/anno · payback ${pb(bc)} · VAN ${m.tasso_sconto_pct ?? 10}% a 5 anni ${vanC(bc.van_eur)}` + (bc.van_10_anni_eur != null ? ` e a 10 anni ${vanC(bc.van_10_anni_eur)}` : '') +
     (bc.da_calendario_nlt ? ' (risparmio e investimento seguono le scadenze dei contratti' + (bc.payback_metodo === 'mensile' ? ', rientro contato mese per mese' : '') + ')' : '') + `.` +
     (bc.da_calendario_nlt && (bc.cashflow_annuo_eur || []).length ? `<br><span style="font-size:11px;">Anno per anno: ` +
       bc.cashflow_annuo_eur.map((f, i) => `anno ${i + 1}${(bc.veicoli_convertiti_per_anno || [])[i] != null ? ` ${bc.veicoli_convertiti_per_anno[i]} veicoli,` : ''} investimento ${eur((bc.capex_per_anno_eur || [])[i] || 0)}, netto ${eur(f)}, cumulato ${eur((bc.cashflow_cumulativo_eur || [])[i])}`).join(' · ') + `</span>` : '') +
