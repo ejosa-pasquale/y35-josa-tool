@@ -634,6 +634,20 @@ def _infrastruttura(cfg: dict, nuovi: dict, p: dict) -> dict:
     if not any(v for v in nuovi.values()):
         return {"totale_eur": 0.0, "quota_fissa_eur": 0.0, "quota_variabile_eur": 0.0, "min_eur": 0.0, "max_eur": 0.0,
                 "voci": [], "categorie": {}, "da_preventivo": False, "ipotesi": None, "metodo": "Nessun punto nuovo."}
+    n_punti = int(sum(int(v) for v in cfg.values()))
+    soglia = int(ipotesi_y35.valore("soglia_punti_linea_forfait", 5))
+    if n_punti < soglia and not p.get("lunghezza_dorsale_m"):
+        eur_punto = float(ipotesi_y35.valore("linea_forfait_eur_punto", 1500))
+        n_nuovi = int(sum(int(v) for v in nuovi.values()))
+        v = round(eur_punto * n_nuovi, 2)
+        return {"totale_eur": v, "quota_fissa_eur": 0.0, "quota_variabile_eur": v, "min_eur": v, "max_eur": v,
+                "voci": [], "categorie": {}, "da_preventivo": False, "forfait_sede_piccola": True,
+                "eur_per_punto": eur_punto, "punti_nuovi": n_nuovi,
+                "metodo": f"Sede con {n_punti} punti in totale (meno di {soglia}): linea elettrica come quota "
+                          f"budgettaria di {eur_punto:,.0f} € per punto nuovo.".replace(",", "."),
+                "ipotesi": f"sede con meno di {soglia} colonnine ({n_punti}): il costo della linea è una quota budgettaria di "
+                           f"{eur_punto:,.0f} € a colonnina, {v:,.0f} €, da confermare con il sopralluogo ".replace(",", ".") +
+                           "(un preventivo o la distanza dal quadro indicati dal cliente prevalgono)"}
     try:
         out = costo_infrastruttura_da_config(cfg, p["catalogo_hardware"], p["policy"], p.get("lunghezza_dorsale_m"),
                                              punti=nuovi)
@@ -858,7 +872,8 @@ def run_chat_analysis(profile: dict, catalogo: Optional[list] = None) -> dict:
         # stessa opera che la linea elettrica calcola voce per voce: quando la linea e' stimata (o non
         # servono punti nuovi) non si somma. Resta solo l'adeguamento della fornitura col distributore,
         # se l'utente lo indica.
-        if p["adeguamento_rete_ipotesi"] and (infra["totale_eur"] > 0 or not any(v for v in nuovi.values())):
+        if p["adeguamento_rete_ipotesi"] and (infra["totale_eur"] > 0 or not any(v for v in nuovi.values())
+):
             p = dict(p, adeguamento_rete_eur=0.0, adeguamento_rete_ipotesi=False, adeguamento_nella_linea=True)
         # CAPEX = punti di sede + infrastruttura elettrica + wallbox domestiche; l'adeguamento della rete e' a parte
         capex = capex_hw + infra["totale_eur"] + capex_wallbox

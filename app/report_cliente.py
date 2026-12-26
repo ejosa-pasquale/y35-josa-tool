@@ -1422,6 +1422,12 @@ def costruisci_report(analisi: dict, cliente: dict, grafici=None) -> Doc:
             "interna in più. Se la distanza dalla cabina o dal contatore non è indicata, la dorsale è di 30 m e i punti sono "
             "in fila lungo il parcheggio, uno ogni 2,5 m, con il quadro di campo in testa: il sopralluogo e la planimetria "
             "sostituiscono queste lunghezze.")
+    piccole = [s for s in sedi if (s.get("infrastruttura") or {}).get("forfait_sede_piccola")]
+    if piccole:
+        eur_p = piccole[0]["infrastruttura"].get("eur_per_punto")
+        d.p(f"Per le sedi con meno di 5 colonnine ({_elenco([s['nome'] for s in piccole])}) il costo della linea è una "
+            f"quota budgettaria di {eur(eur_p)} a colonnina, da confermare con il sopralluogo. Se il cliente indica un "
+            "preventivo della linea o la distanza dal quadro, vale quella.")
     d.p("I costi unitari sono quelli del catalogo Y35 e vanno confermati con preventivi dopo il sopralluogo. "
         + ("L'adeguamento della fornitura è " + ("incluso" if rete_incl else "esposto come voce separata e non incluso") +
            " nel rientro e nel VAN principali." if rete > 0 else

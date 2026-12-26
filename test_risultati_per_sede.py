@@ -47,3 +47,20 @@ for s in out["sedi"]:
 assert abs(sum(s["business_case"]["van_eur"] for s in out["sedi"]) - g["business_case"]["van_eur"]) <= 3
 assert any(x.startswith("Risultati per sede:") for x in out["ipotesi"])
 print("risultati per sede OK")
+
+# Sedi con meno di 5 colonnine e distanza dal quadro non indicata: linea = quota budgettaria
+# di 1.500 € a colonnina nuova (tabella ipotesi); con la distanza indicata vale il computo
+import copy
+piccole = copy.deepcopy(MUNO)
+for s in piccole["sedi"][1:]:
+    s.pop("lunghezza_dorsale_m")
+out = run_chat_analysis(piccole)
+linee = {s["nome"]: s["infrastruttura"] for s in out["sedi"]}
+assert linee["Arzignano"]["forfait_sede_piccola"] and linee["Arzignano"]["totale_eur"] == 6000
+assert linee["Castelfranco"]["totale_eur"] == 4500
+assert not linee["Palazzolo"].get("forfait_sede_piccola") and linee["Palazzolo"]["totale_eur"] > 40000
+assert any("quota budgettaria" in x for x in out["ipotesi"])
+assert all(s["adeguamento_rete_eur"] == 0 for s in out["sedi"])
+_doc = costruisci_report(out, dict(ragione_sociale="Caso D"))
+assert any(b["t"] == "p" and "quota budgettaria" in b["testo"] for b in _doc.blocchi)
+print("quota budgettaria sedi piccole OK")
