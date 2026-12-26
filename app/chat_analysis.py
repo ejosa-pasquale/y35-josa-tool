@@ -350,6 +350,8 @@ def _risparmio_annuo(p: dict, economia: dict) -> dict:
     # carburante delle PHEV a batteria scarica: benzina, o gasolio per le PHEV diesel
     p_benz = p_carb if p.get("alimentazione_phev") == "diesel" else float(economia.get("prezzo_benzina_eur_l") or p_carb)
     spesa = p.get("spesa_carburante_eur_anno")
+    if spesa and economia.get("carburante_iva_scorporata"):
+        spesa = float(spesa) / 1.22        # spesa del cliente IVA inclusa: confronto senza IVA (vedi ipotesi)
     km_conv = km_bev_tot + n_phev * km_phev
     # Oggi: tutti i km dei veicoli da convertire con l'auto attuale (spesa reale, se indicata)
     if spesa and km_conv > 0:

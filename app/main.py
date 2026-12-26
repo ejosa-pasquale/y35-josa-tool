@@ -371,8 +371,12 @@ def confronto_costi_prezzi():
 @app.get("/api/v1/ipotesi", tags=["meta"])
 def ipotesi_y35():
     """Tabella unica delle ipotesi standard Y35 (consumi, prezzi, km, giorni, costi) con fonte e data."""
-    from josa_core import ipotesi
-    return {"voci": ipotesi.tabella()}
+    from josa_core import ipotesi, prezzo_standard
+    try:
+        agg = dict(prezzo_standard.stato(), avviso=prezzo_standard.avviso())
+    except (OSError, ValueError, KeyError) as e:
+        agg = {"avviso": f"Prezzo standard dell'energia non calcolabile: {e}"}
+    return {"voci": ipotesi.tabella(), "prezzo_energia_aggiornamento": agg}
 
 
 @app.post("/api/v1/confronto-costi/calcola", tags=["confronto-costi"])

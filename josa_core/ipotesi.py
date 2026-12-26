@@ -10,6 +10,7 @@ delle ipotesi dello studio.
 from __future__ import annotations
 
 import json
+from datetime import date
 from functools import lru_cache
 from pathlib import Path
 
@@ -19,9 +20,19 @@ _PREZZI = {"prezzo_gasolio_eur_l": ("gasolio", "Gasolio, prezzo medio self servi
            "prezzo_benzina_eur_l": ("benzina", "Benzina, prezzo medio self service, senza IVA")}
 
 
-@lru_cache(maxsize=1)
 def _voci() -> dict:
+    # i prezzi dell'energia legati al PUN cambiano ogni 3 mesi: la tabella si ricalcola per data
+    return _voci_del_giorno(date.today().isoformat())
+
+
+@lru_cache(maxsize=2)
+def _voci_del_giorno(giorno: str) -> dict:
     voci = dict(json.loads((QUI / "ipotesi_y35.json").read_text(encoding="utf-8"))["voci"])
+    try:   # energia in azienda e a casa: PUN medio 12 mesi, aggiornato ogni 3 mesi
+        from josa_core import prezzo_standard
+        voci.update(prezzo_standard.voci(date.fromisoformat(giorno)))
+    except (OSError, ValueError, KeyError):
+        pass   # file PUN illeggibile: restano i valori scritti in ipotesi_y35.json
     try:
         rif = json.loads((QUI / "confronto_costi" / "prezzi_riferimento.json").read_text(encoding="utf-8"))
         prezzi = rif["prezzi"]

@@ -51,6 +51,7 @@ OPTIONAL_FIELDS = [
     "km_giornalieri_bev", "km_giornalieri_phev",  # km per gruppo (se diversi tra BEV e PHEV)
     "n_bev_esistenti", "n_phev_esistenti",        # plug-in gia' in flotta: nel dimensionamento, non nel risparmio
     "spesa_carburante_eur_anno",                  # spesa reale dei veicoli da convertire (base del risparmio)
+    "carburante_iva_inclusa",                     # False = prezzo e spesa carburante del cliente gia' senza IVA
     "conversioni_per_anno", "scadenze_nlt_mesi",  # calendario delle conversioni (rampa del risparmio)
     "quota_ricarica_pubblica_pct", "costo_wallbox_casa_eur", "quota_sede_con_wallbox_pct",
     "consumo_kwh_km_bev", "consumo_kwh_km_phev",  # consumi in elettrico, se noti
@@ -175,6 +176,7 @@ REGOLE:
   "n_bev_esistenti": null,
   "n_phev_esistenti": null,
   "spesa_carburante_eur_anno": null,
+  "carburante_iva_inclusa": null,
   "conversioni_per_anno": null,
   "quota_ricarica_pubblica_pct": null,
   "costo_wallbox_casa_eur": null,
@@ -265,6 +267,9 @@ DATI DI DETTAGLIO (facoltativi, salvali se l'utente li ha, non insistere):
 - km diversi tra BEV e PHEV: "km_giornalieri_bev", "km_giornalieri_phev" (per sede).
 - plug-in già in flotta oggi: "n_bev_esistenti", "n_phev_esistenti" (contano per le colonnine, non per il risparmio).
 - spesa carburante annua dei veicoli da convertire: "spesa_carburante_eur_anno" (per sede).
+- IVA del carburante: se l'utente dice che prezzo o spesa del carburante sono SENZA IVA (es. "1,55 + IVA",
+  "imponibile") imposta "carburante_iva_inclusa": false; se dice IVA inclusa true; se non lo dice null
+  (si considera IVA inclusa, come il prezzo alla pompa, e lo studio lo dichiara).
 - calendario delle conversioni (scadenze dei noleggi): "conversioni_per_anno" (es. [12, 14, 6, 7]) oppure
   "scadenze_nlt_mesi" (un mese per veicolo). Il risparmio e l'investimento seguono le scadenze.
 - quota di ricarica pubblica "quota_ricarica_pubblica_pct", costo della wallbox domestica "costo_wallbox_casa_eur".
@@ -525,10 +530,22 @@ def sedi_dal_profilo(profile: dict) -> list[dict]:
     return out
 
 
+IVA_CARBURANTE_PCT = 22.0   # aliquota ordinaria (DPR 633/1972, art. 16)
+
+
+def _spesa_indicata(profile: dict) -> bool:
+    if _num(profile.get("spesa_carburante_eur_anno")):
+        return True
+    return any(_num((s or {}).get("spesa_carburante_eur_anno")) for s in (profile.get("sedi") or []) if isinstance(s, dict))
+
+
 def parametri_economici(profile: dict) -> tuple[dict, list[str]]:
     """Prezzi e ipotesi economiche: valore dell'utente o standard Y35, con la lista
     delle ipotesi usate (mai valori nascosti)."""
     ipotesi = []
+    # prezzi dell'energia legati al PUN: valgono quelli del trimestre in corso
+    for k in ("prezzo_energia_aziendale_eur_kwh", "prezzo_energia_domestica_eur_kwh"):
+        STANDARD_Y35[k] = float(_ip.valore(k, STANDARD_Y35[k]))
     etichette = {
         "prezzo_energia_aziendale_eur_kwh": ("energia in azienda", "€/kWh"),
         "prezzo_energia_domestica_eur_kwh": ("energia a casa", "€/kWh"),
@@ -549,6 +566,36 @@ def parametri_economici(profile: dict) -> tuple[dict, list[str]]:
             ipotesi.append(f"{nome}: {v:g} {um} (ipotesi standard Y35" + (", senza IVA)" if k.startswith("prezzo") else ")"))
         out[k] = v
     out["giorni_lavorativi_anno"] = STANDARD_Y35["giorni_lavorativi_anno"]
+    # Carburante del cliente: lo studio confronta tutto SENZA IVA (come i prezzi standard).
+    # Prezzi e spesa dati dal cliente si considerano IVA inclusa (prezzo alla pompa, fuel card)
+    # salvo indicazione contraria; l'IVA si toglie una volta sola e lo studio lo scrive.
+    iva_ind = profile.get("carburante_iva_inclusa")
+    scorpora = iva_ind is not False
+    out["carburante_iva_scorporata"] = False
+    out["carburante_iva_indicata"] = iva_ind in (True, False)
+    f_iva = 1.0 + IVA_CARBURANTE_PCT / 100.0
+    tolti = []
+    for k, nome in (("prezzo_carburante_eur_l", "gasolio"), ("prezzo_benzina_eur_l", "benzina")):
+        v = _num(profile.get(k))
+        if v is None:
+            continue
+        out[k + "_cliente"] = v
+        if scorpora:
+            out[k] = round(v / f_iva, 4)
+            tolti.append(f"{nome} {v:g} €/l -> {out[k]:.3f} €/l")
+    if scorpora and _spesa_indicata(profile):
+        out["carburante_iva_scorporata"] = True
+        tolti.append("spesa carburante annua divisa per 1,22")
+    if tolti:
+        out["carburante_iva_scorporata"] = True
+        ipotesi.append("IVA sul carburante del cliente: lo studio confronta tutti i costi senza IVA. "
+                       + ("Il cliente ha indicato prezzi IVA inclusa" if iva_ind is True else
+                          "Il cliente non ha detto se i prezzi del carburante comprendono l'IVA: li consideriamo IVA inclusa, "
+                          "come alla pompa e sulla fuel card")
+                       + f", quindi togliamo l'IVA al {IVA_CARBURANTE_PCT:g}%: " + "; ".join(tolti)
+                       + ". Se erano gia' senza IVA il risparmio va ricalcolato senza questa correzione.")
+    elif iva_ind is False and (_num(profile.get("prezzo_carburante_eur_l")) is not None or _spesa_indicata(profile)):
+        ipotesi.append("IVA sul carburante del cliente: prezzi e spesa indicati gia' senza IVA, usati cosi' come sono.")
     # Flessibilita' energetica: prezzi per fascia oraria in sede. Una fascia non indicata
     # usa il prezzo in azienda; nessuna indicata = stesso costo in tutte le fasce.
     fasce = {f: _num(profile.get(f"prezzo_energia_{f.lower()}_eur_kwh")) for f in ("F1", "F2", "F3")}

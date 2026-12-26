@@ -858,29 +858,51 @@ def _righe_pareggio(par: dict, capex: float, risparmio: float, econ: dict, sedi:
     return righe
 
 
-def _prova_prezzo_novembre(par: dict, risparmio: float, econ: dict, profilo: dict, sedi: list, kwh_anno: float) -> str:
-    """Prova di sensibilita' sul prezzo standard dell'energia in azienda: con i prezzi all'ingrosso
-    di novembre 2026 il piano regge ancora? Solo quando il prezzo in sede e' lo standard Y35."""
-    from josa_core import ipotesi
-    if profilo.get("prezzo_energia_aziendale_eur_kwh") is not None or not kwh_anno:
-        return ""
-    p_prova = ipotesi.valore("prezzo_energia_aziendale_prova_eur_kwh")
-    p_std = float(econ.get("prezzo_energia_aziendale_eur_kwh") or 0)
-    kr = par.get("k_risp")
-    if not p_prova or not p_std or kr is None:
-        return ""
-    # solo l'energia caricata in sede: tolte la quota a casa (readiness) e la quota pubblica
+def _kwh_in_sede(econ: dict, sedi: list) -> float:
+    """kWh l'anno caricati in sede: tolte la quota a casa (readiness) e la quota pubblica."""
     q_pub = float(econ.get("quota_ricarica_pubblica_pct") or 0) / 100.0
-    kwh_sede = sum(float((s.get("economia") or {}).get("kwh_anno") or 0) * (1.0 - q_pub)
-                   * (1.0 - max(0.0, min(100.0, float(s.get("pct_casa") or 0))) / 100.0) for s in sedi)
-    if kwh_sede <= 0:
-        return ""
-    calo = (float(p_prova) - p_std) * kwh_sede            # risparmio in meno all'anno
-    margine = risparmio * (1 - kr)                        # quanto puo' scendere il risparmio prima di VAN 0
-    esito = ("il VAN a 5 anni resta positivo" if calo <= margine else "il VAN a 5 anni diventa negativo")
-    return (f"Prova sul prezzo dell'energia: il piano usa lo standard Y35 di {num(p_std, 2)} €/kWh senza IVA in azienda "
-            f"(prezzo all'ingrosso medio degli ultimi 12 mesi). Ai prezzi di novembre 2026 sarebbe {num(p_prova, 3)} €/kWh: "
-            f"il risparmio scende di circa {eur(calo)} l'anno e {esito}. Con la bolletta del cliente vale il suo prezzo.")
+    return sum(float((s.get("economia") or {}).get("kwh_anno") or 0) * (1.0 - q_pub)
+               * (1.0 - max(0.0, min(100.0, float(s.get("pct_casa") or 0))) / 100.0) for s in sedi)
+
+
+def _righe_prezzo_energia(bc: dict, capex: float, rete: float, risparmio: float, tasso: float, rientro: str,
+                          econ: dict, profilo: dict, sedi: list) -> tuple[list, str]:
+    """Sensibilita' sul prezzo dell'energia in azienda: rientro e VAN a 5 anni con il prezzo variato
+    (stesso piano, cambia solo il costo dei kWh caricati in sede). Quando il prezzo e' lo standard
+    Y35 aggiunge la prova al PUN dell'ultimo mese pubblicato per tutti i 5 anni."""
+    from josa_core import ipotesi
+    p0 = float(econ.get("prezzo_energia_aziendale_eur_kwh") or 0)
+    kwh = _kwh_in_sede(econ, sedi)
+    if p0 <= 0 or kwh <= 0 or not risparmio:
+        return [], ""
+    prove = [("Prezzo −20%", p0 * 0.8), ("Prezzo −10%", p0 * 0.9), ("Prezzo del piano", p0),
+             ("Prezzo +10%", p0 * 1.1), ("Prezzo +20%", p0 * 1.2), ("Prezzo +40%", p0 * 1.4)]
+    standard = profilo.get("prezzo_energia_aziendale_eur_kwh") is None
+    nota = ("Il piano usa il prezzo indicato dal cliente." if not standard else
+            "Il piano usa lo standard Y35 senza IVA: prezzo all'ingrosso (PUN) medio degli ultimi 12 mesi più "
+            "trasporto, oneri e accisa, aggiornato ogni 3 mesi. Con la bolletta del cliente vale il suo prezzo.")
+    if standard:
+        t = next((r for r in ipotesi.tabella() if r["voce"] == "prezzo_energia_aziendale_prova_eur_kwh"), None)
+        if t and t["valore"]:
+            mese = t["descrizione"].split("PUN di ")[-1].split(" per tutto")[0]
+            prove.append((f"PUN di {mese} per 5 anni", float(t["valore"])))
+    righe = []
+    v0 = _variante_bc(bc, capex, rete, risparmio, tasso)
+    pb0 = bc.get("payback_esteso_mesi") or bc.get("payback_mesi")
+    for lab, p in prove:
+        r_p = risparmio - (p - p0) * kwh
+        v = _variante_bc(bc, capex, rete, risparmio, tasso, k_risp=r_p / risparmio)
+        if lab == "Prezzo del piano":
+            rient = rientro
+        elif pb0 and v0["payback_esteso_mesi"] and v["payback_esteso_mesi"]:
+            # rientro del piano (anche mese per mese, da calendario) spostato della differenza
+            # calcolata con lo stesso metodo: la tabella resta coerente con il caso base
+            m = pb0 + v["payback_esteso_mesi"] - v0["payback_esteso_mesi"]
+            rient = rientro_txt(m if m <= 60 else None, m)
+        else:
+            rient = rientro_txt(v["payback_mesi"], v["payback_esteso_mesi"])
+        righe.append([lab, f"{num(p, 3)} €/kWh", eur(r_p), rient, eur(v["van_eur"])])
+    return righe, nota
 
 
 def costo_per_luogo(sedi: list, extra_sedi: dict, econ: dict) -> Optional[dict]:
@@ -1162,10 +1184,22 @@ def costruisci_report(analisi: dict, cliente: dict, grafici=None) -> Doc:
                         ("prezzo_carburante_eur_l", "Carburante", lambda v: f"{num(v, 2)} €/l"),
                         ("consumo_carburante_l100km", "Consumo attuale", lambda v: f"{num(v, 1)} l/100 km")]:
         if econ.get(k) is not None:
-            righe.append([lab, fmt(econ[k]), "dato del cliente" if profilo.get(k) is not None else
-                          ("ipotesi standard Y35, senza IVA" if k.startswith("prezzo") else "ipotesi standard Y35")])
+            if profilo.get(k) is None:
+                origine = "ipotesi standard Y35, senza IVA" if k.startswith("prezzo") else "ipotesi standard Y35"
+            elif econ.get(k + "_cliente") is not None and abs(float(econ[k + "_cliente"]) - float(econ[k])) > 1e-9:
+                origine = f"dato del cliente {num(econ[k + '_cliente'], 3)} €/l IVA inclusa, qui senza IVA"
+            else:
+                origine = "dato del cliente"
+            righe.append([lab, fmt(econ[k]), origine])
     if righe:
         d.tab("Prezzi usati nel calcolo", ["Voce", "Valore", "Origine"], righe, allinea="lrl", larghezze=[3, 2.4, 3.6])
+        nota_iva = "Nota sull'IVA: tutti i prezzi e i risparmi dello studio sono senza IVA, per confrontare carburante ed elettricità alla pari."
+        if econ.get("carburante_iva_scorporata"):
+            nota_iva += (" Il prezzo o la spesa del carburante indicati dal cliente sono stati considerati IVA inclusa"
+                         + (" (come indicato dal cliente)" if econ.get("carburante_iva_indicata") else
+                            " (il dato non lo specificava: è il caso del prezzo alla pompa e della fuel card)")
+                         + " e divisi per 1,22. Se erano già senza IVA, il risparmio va ricalcolato senza questa correzione.")
+        d.p(nota_iva)
     d.sez("Uso dei veicoli e ricarica")
     righe = []
     for k, lab, fmt in [("presenza_pct", "Presenza in sede nei giorni lavorativi", lambda v: pct(v)),
@@ -1176,8 +1210,13 @@ def costruisci_report(analisi: dict, cliente: dict, grafici=None) -> Doc:
                         ("quota_sede_con_wallbox_pct", "Energia in sede di chi ha la wallbox", lambda v: pct(v)),
                         ("costo_wallbox_casa_eur", "Costo della wallbox domestica", lambda v: eur(v))]:
         if k and econ.get(k) is not None:
-            righe.append([lab, fmt(econ[k]), "dato del cliente" if profilo.get(k) is not None else
-                          ("ipotesi standard Y35, senza IVA" if k.startswith("prezzo") else "ipotesi standard Y35")])
+            if profilo.get(k) is None:
+                origine = "ipotesi standard Y35, senza IVA" if k.startswith("prezzo") else "ipotesi standard Y35"
+            elif econ.get(k + "_cliente") is not None and abs(float(econ[k + "_cliente"]) - float(econ[k])) > 1e-9:
+                origine = f"dato del cliente {num(econ[k + '_cliente'], 3)} €/l IVA inclusa, qui senza IVA"
+            else:
+                origine = "dato del cliente"
+            righe.append([lab, fmt(econ[k]), origine])
     if righe:
         d.tab("Parametri di uso e ricarica", ["Voce", "Valore", "Origine"], righe, allinea="lrl", larghezze=[3.6, 1.8, 3.6])
     tab_ip = [x for x in (analisi.get("ipotesi_tabella") or []) if isinstance(x, dict)]
@@ -1535,9 +1574,6 @@ def costruisci_report(analisi: dict, cliente: dict, grafici=None) -> Doc:
         d.tab("Valori a cui il VAN a 5 anni è pari a zero (una variabile alla volta, le altre come nel piano)",
               ["Variabile", "Nel piano", "Pareggio", "Margine"], _righe_pareggio(par, capex, risparmio, econ, sedi, kwh_anno, litri),
               allinea="lrrr", larghezze=[3.6, 1.9, 1.9, 1.8])
-        prova = _prova_prezzo_novembre(par, risparmio, econ, profilo, sedi, kwh_anno)
-        if prova:
-            d.p(prova)
         d.p("Il margine dice di quanto può peggiorare ciascuna variabile prima che il piano smetta di ripagarsi in 5 anni "
             "(se il VAN è negativo, di quanto deve migliorare). È il dato da confrontare con i preventivi dopo il "
             "sopralluogo e con l'andamento dei prezzi di energia e carburante.")
@@ -1684,6 +1720,12 @@ def costruisci_report(analisi: dict, cliente: dict, grafici=None) -> Doc:
         d.img(grafici.sensibilita([r[0] for r in righe], [_variante_bc(bc, capex, rete, risparmio, tasso, kc, kr)["van_eur"]
                                                           for _, kc, kr in varianti]),
               "VAN a 5 anni nelle prove di sensibilità", larghezza=0.8)
+    righe, nota = _righe_prezzo_energia(bc, capex, rete, risparmio, tasso, rientro, econ, profilo, sedi)
+    if righe:
+        d.sez("Sensibilità al prezzo dell'energia in azienda")
+        d.tab("Rientro e VAN a 5 anni al variare del prezzo dell'energia caricata in sede (senza IVA)",
+              ["Prova", "Prezzo", "Risparmio a regime", "Rientro", "VAN a 5 anni"], righe, larghezze=[3.2, 1.5, 1.7, 1.4, 1.5])
+        d.p(nota + " Cambia solo il costo dei kWh caricati in sede; casa e ricarica pubblica restano come nel piano.")
     scen = g.get("scenari") or {}
     if all(k in scen for k in ("prudente", "base", "ottimo")):
         d.sez("Scenari prudente, base e ottimo")
