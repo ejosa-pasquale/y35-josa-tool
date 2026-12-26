@@ -1414,15 +1414,19 @@ def costruisci_report(analisi: dict, cliente: dict, grafici=None) -> Doc:
                  for s in linee]
         d.tab("Costo della linea elettrica per sede (colonnine escluse; valori centrali, intervallo ±25%)",
               ["Sede", "Dorsale", *cats, "Ingegneria e sicurezza", "Totale"], righe)
-        d.p("La linea comprende dorsale dal quadro esistente, quadro generale e quadro di campo, linee e protezioni di punto, "
-            "lavoro elettrico, scavi, tubi, pozzetti, basamenti e segnaletica, ingegneria e oneri della sicurezza (3,95%). "
+        d.p("La linea comprende dorsale dal quadro esistente, quadro generale e quadro di campo (nelle sedi con meno di "
+            "5 colonnine un solo quadretto), linee di punto, cavo dati, lavoro elettrico, scavi, tubi e pozzetti, "
+            "ingegneria e oneri della sicurezza (3,95%). "
             "Prezzi da offerte EV Field Service 2023 attualizzati al 2026 (ISTAT costo di costruzione ×1,065, rame ×1,30) e "
-            "listino di fornitura 2026; opere civili a € 42,6 l'ora. Restano esclusi l'apparato DC, l'adeguamento della "
-            "fornitura con il distributore e gli imprevisti di scavo. La linea comprende anche l'impianto interno che i "
-            "report standard stimano a forfait (quadro, distribuzione ai punti, DLM): non si somma un adeguamento della rete "
-            "interna in più. Se la distanza dalla cabina o dal contatore non è indicata, la dorsale è di 30 m e i punti sono "
-            "in fila lungo il parcheggio, uno ogni 2,5 m, con il quadro di campo in testa: il sopralluogo e la planimetria "
-            "sostituiscono queste lunghezze.")
+            "listino di fornitura 2026; lavoro a € 42,6 l'ora. La linea comprende anche l'impianto interno che i report "
+            "standard stimano a forfait (quadro, distribuzione ai punti, DLM): non si somma un adeguamento della rete "
+            "interna in più.")
+        d.p("Non sono nella linea: le colonnine con la loro installazione (protezioni, basamento, collegamento e collaudo "
+            "di ogni punto, nel costo del punto); segnaletica orizzontale e paracolpi; un nuovo armadio di consegna Enel e "
+            "nuovi dispersori (si usano contatore e impianto di terra esistenti); l'apparato DC; l'adeguamento della "
+            "fornitura con il distributore; gli imprevisti di scavo. Se la distanza dalla cabina o dal contatore non è "
+            "indicata, la dorsale è di 30 m e i punti sono in fila lungo il parcheggio, uno ogni 2,5 m: il sopralluogo e "
+            "la planimetria sostituiscono queste lunghezze.")
     piccole = [s for s in sedi if (s.get("infrastruttura") or {}).get("forfait_sede_piccola")]
     graduali = [s for s in sedi if (s.get("infrastruttura") or {}).get("metodo_linea") == "graduale"]
     if piccole or graduali:

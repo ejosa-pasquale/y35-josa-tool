@@ -38,7 +38,7 @@ paga = run_chat_analysis(base)["gruppo"]
 dip = run_chat_analysis(dict(base, wallbox_a_carico_azienda=False))
 assert paga["n_wallbox_casa"] == 10 and paga["capex_wallbox_casa_eur"] == 15000
 assert dip["gruppo"]["n_wallbox_casa"] == 10 and dip["gruppo"]["capex_wallbox_casa_eur"] == 0
-assert dip["gruppo"]["capex_eur"] == paga["capex_eur"] - 15000
+assert abs(dip["gruppo"]["capex_eur"] - (paga["capex_eur"] - 15000)) < 0.01
 assert any("a carico dei dipendenti" in x for x in dip["ipotesi"])
 print("[wallbox] a carico dei dipendenti: fuori dal CAPEX, stesse wallbox nel dimensionamento")
 

@@ -147,13 +147,19 @@ def costo_infrastruttura(n_ac: int, n_dc: int, potenza_dorsale_kw: float,
                          sezione_mm2: Optional[float] = None, in_a: Optional[int] = None,
                          potenza_ac_kw: float = 11.0, prezzi: Optional[dict] = None,
                          tipo_scavo: Optional[str] = None, quadro_capiente: Optional[bool] = None,
-                         sede_piccola: bool = False) -> dict[str, Any]:
+                         sede_piccola: bool = False, nuovo_contatore: bool = False,
+                         terra_nuova: bool = False, voci_installazione: bool = False) -> dict[str, Any]:
     """Computo della linea di una sede (colonnine escluse).
 
     n_ac / n_dc: punti da alimentare; potenza_dorsale_kw: potenza per cui si predispone la dorsale
     (limite del DLM + DC); lunghezza_dorsale_m: distanza quadro esistente/cabina -> quadro di campo
     (standard 30 m); dlm: misuratore e interfaccia DLM (default: se la potenza nominale dei punti AC
-    supera la potenza di dorsale). sezione_mm2 / in_a: per imporre la dorsale di un progetto."""
+    supera la potenza di dorsale). sezione_mm2 / in_a: per imporre la dorsale di un progetto.
+    Esclusi (decisione di Pasquale del 26/12/2026): protezioni, basamenti, terminazioni e collaudo di
+    ogni punto (nei 1.000 EUR di installazione della colonnina), segnaletica e paracolpi, armadio di
+    consegna Enel (solo con nuovo_contatore) e dispersori nuovi (solo con terra_nuova).
+    voci_installazione=True rimette protezioni, basamenti, terminazioni, collaudo e segnaletica: con
+    nuovo_contatore e terra_nuova rifa' il perimetro del computo del report Muno."""
     P = dict(PREZZI, **(prezzi or {}))
     scavo = SCAVO.get(tipo_scavo or "asfalto", SCAVO["asfalto"])
     P["scavo_ore_m"] = P["scavo_ore_m"] * scavo["scavo"]
@@ -201,6 +207,10 @@ def costo_infrastruttura(n_ac: int, n_dc: int, potenza_dorsale_kw: float,
         if dlm:
             voce("Quadri", "Dorsale", True, "Misuratore e interfaccia per il DLM", "1 a corpo", P["misuratore_dlm_eur"])
         voce("Quadri", "Distribuzione", True, "Pulsante di emergenza con vetro frangibile", "1", P["emergenza_eur"])
+        if nuovo_contatore:
+            voce("Quadri", "Distribuzione", True, "Armadio di consegna Enel ARE 30-200 kW", "1", P["armadio_consegna_eur"])
+        if terra_nuova:
+            voce("Linee elettriche", "Dorsale", True, "Dispersori e collegamenti equipotenziali", "a corpo", P["dispersori_eur"])
         n_par = int(dz.get("paralleli") or 1)
         rame = 4 * s + dz["pe_mm2"]
         eur_m = (P["dorsale_a_eur_m"] + P["dorsale_b_eur_mm2_m"] * rame) * INDICE_RAME * n_par
@@ -239,9 +249,11 @@ def costo_infrastruttura(n_ac: int, n_dc: int, potenza_dorsale_kw: float,
             voce("Quadri", "Dorsale", True, "Misuratore e interfaccia per il DLM", "1 a corpo", P["misuratore_dlm_eur"])
         voce("Quadri", "Distribuzione", True, "Quadro di campo IP55: carpenteria e generale con bobina di lancio",
              "1 a corpo", P["quadro_campo_eur"])
-        voce("Quadri", "Distribuzione", True, "Armadio di consegna Enel ARE 30-200 kW", "1", P["armadio_consegna_eur"])
-        voce("Quadri", "Distribuzione", False, "Protezioni di punto (differenziale 4P 32 A tipo A" + (", sezionatore 63 A per il DC)" if n_dc else ")"),
-             f"{n_ac} AC" + (f" + {n_dc} DC" if n_dc else ""), n_ac * P["protezione_punto_ac_eur"] + n_dc * P["protezione_punto_dc_eur"])
+        if nuovo_contatore:
+            voce("Quadri", "Distribuzione", True, "Armadio di consegna Enel ARE 30-200 kW", "1", P["armadio_consegna_eur"])
+        if voci_installazione:
+            voce("Quadri", "Distribuzione", False, "Protezioni di punto (differenziale 4P 32 A tipo A" + (", sezionatore 63 A per il DC)" if n_dc else ")"),
+                 f"{n_ac} AC" + (f" + {n_dc} DC" if n_dc else ""), n_ac * P["protezione_punto_ac_eur"] + n_dc * P["protezione_punto_dc_eur"])
         voce("Quadri", "Distribuzione", True, "Pulsante di emergenza con vetro frangibile", "1", P["emergenza_eur"])
         # LINEE ELETTRICHE
         n_par = int(dz.get("paralleli") or 1)
@@ -253,7 +265,8 @@ def costo_infrastruttura(n_ac: int, n_dc: int, potenza_dorsale_kw: float,
         if n_dc:
             voce("Linee elettriche", "Distribuzione", False, "Maggiorazione linea DC (5G16)", f"{n_dc} a corpo", n_dc * P["maggiorazione_dc_eur"])
         voce("Linee elettriche", "Distribuzione", False, "Cavo dati, uno per punto", f"{l_linee:.0f} m", l_linee * P["cavo_dati_eur_m"])
-        voce("Linee elettriche", "Dorsale", True, "Dispersori e collegamenti equipotenziali", "a corpo", P["dispersori_eur"])
+        if terra_nuova:
+            voce("Linee elettriche", "Dorsale", True, "Dispersori e collegamenti equipotenziali", "a corpo", P["dispersori_eur"])
         # LAVORO ELETTRICO
         ore = [
             ("Dorsale", True, "Posa dei 5 conduttori in dorsale e terminazioni",
@@ -262,10 +275,9 @@ def costo_infrastruttura(n_ac: int, n_dc: int, potenza_dorsale_kw: float,
              _a_soglia(P["quadro_generale_ore"], dz["in_a"])),
             ("Distribuzione", True, "Quadro di campo: montaggio e cablaggio", P["quadro_campo_ore"]),
             ("Distribuzione", False, "Posa cavi di potenza e dati ai punti", 2 * l_linee * P["posa_punti_ore_m"]),
-            ("Distribuzione", False, "Terminazioni linee e protezioni", n * P["terminazioni_punto_ore"]),
-            ("Distribuzione", False, "Collaudo per punto", n * P["collaudo_punto_ore"]),
-            ("Dorsale", True, "Dispersori", P["dispersori_ore"]),
-        ]
+        ] + ([("Distribuzione", False, "Terminazioni linee e protezioni", n * P["terminazioni_punto_ore"]),
+              ("Distribuzione", False, "Collaudo per punto", n * P["collaudo_punto_ore"])] if voci_installazione else []) \
+          + ([("Dorsale", True, "Dispersori", P["dispersori_ore"])] if terra_nuova else [])
         for parte, fissa, nome, o in ore:
             voce("Lavoro elettrico", parte, fissa, nome, f"{o:.1f} ore", o * h)
         # SCAVI E OPERE CIVILI
@@ -280,9 +292,10 @@ def costo_infrastruttura(n_ac: int, n_dc: int, potenza_dorsale_kw: float,
         voce("Scavi e opere civili", "Distribuzione", False, "Distribuzione: scavo e rinterro", f"{trincea * P['scavo_ore_m']:.1f} ore",
              trincea * P["scavo_ore_m"] * h)
         voce("Scavi e opere civili", "Distribuzione", True, "Basamento del quadro di campo", "1", P["basamento_campo_eur"])
-        voce("Scavi e opere civili", "Distribuzione", False, "Basamenti dei punti", f"{n}", n * P["basamento_punto_eur"])
-        voce("Scavi e opere civili", "Distribuzione", False, "Segnaletica orizzontale e paracolpi", f"{n} x € {P['segnaletica_punto_eur']:.0f}",
-             n * P["segnaletica_punto_eur"])
+        if voci_installazione:
+            voce("Scavi e opere civili", "Distribuzione", False, "Basamenti dei punti", f"{n}", n * P["basamento_punto_eur"])
+            voce("Scavi e opere civili", "Distribuzione", False, "Segnaletica orizzontale e paracolpi", f"{n} x € {P['segnaletica_punto_eur']:.0f}",
+                 n * P["segnaletica_punto_eur"])
 
     sottototale = sum(v["importo_eur"] for v in voci)
     sic = P["oneri_sicurezza_pct"] / 100.0
@@ -306,7 +319,9 @@ def costo_infrastruttura(n_ac: int, n_dc: int, potenza_dorsale_kw: float,
         "min_eur": round(totale * (1 - FORBICE), 2), "max_eur": round(totale * (1 + FORBICE), 2),
         "metodo": ("Computo della linea come nel report Muno (dic. 2026): offerte EV Field Service 2023 attualizzate "
                    "al 2026 (ISTAT x1,065, rame x1,30), listino Megawatt 2026, opere civili a € 42,6/h. "
-                   "Colonnine escluse; esclusi apparato DC, adeguamento della fornitura e imprevisti di scavo. "
+                   "Esclusi: colonnine con la loro installazione (protezioni, basamenti, collegamento e collaudo di ogni "
+                   "punto), segnaletica e paracolpi, armadio Enel e dispersori nuovi (si usano contatore e terra "
+                   "esistenti), apparato DC, adeguamento della fornitura e imprevisti di scavo. "
                    "Valore centrale, intervallo ±25%."),
     }
 

@@ -25,7 +25,7 @@ assert len(_tabs) == 2 and [r[0] for r in _tabs[0]["righe"]] == ["Palazzolo", "A
 g, ps = out["gruppo"], out["gruppo"]["per_sede"]
 assert [r["nome"] for r in ps] == ["Palazzolo", "Arzignano", "Castelfranco"]
 pal = ps[0]
-assert pal["payback_mesi"] == 54 and abs(pal["van_eur"] + 5379) <= 50 and abs(pal["van_10_anni_eur"] - 34671) <= 50, pal
+assert pal["payback_mesi"] == 48 and abs(pal["van_eur"] - 2698) <= 50 and abs(pal["van_10_anni_eur"] - 42748) <= 50, pal
 assert abs(sum(r["van_eur"] for r in ps) - g["business_case"]["van_eur"]) <= 2
 assert abs(sum(r["van_10_anni_eur"] for r in ps) - g["business_case"]["van_10_anni_eur"]) <= 2
 assert abs(sum(r["capex_eur"] for r in ps) - g["capex_eur"]) <= 2
@@ -58,7 +58,7 @@ out = run_chat_analysis(piccole)
 linee = {s["nome"]: s["infrastruttura"] for s in out["sedi"]}
 assert linee["Arzignano"]["forfait_sede_piccola"] and linee["Arzignano"]["totale_eur"] == 6000
 assert linee["Castelfranco"]["totale_eur"] == 4500
-assert not linee["Palazzolo"].get("forfait_sede_piccola") and linee["Palazzolo"]["totale_eur"] > 40000
+assert not linee["Palazzolo"].get("forfait_sede_piccola") and linee["Palazzolo"]["totale_eur"] > 30000
 assert any("quota budgettaria" in x for x in out["ipotesi"])
 assert all(s["adeguamento_rete_eur"] == 0 for s in out["sedi"])
 _doc = costruisci_report(out, dict(ragione_sociale="Caso D"))

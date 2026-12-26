@@ -15,14 +15,16 @@ from app.main import app
 from josa_core.costo_infrastruttura import costo_infrastruttura, dimensiona_dorsale
 
 # --- 1. Caso Muno ---
-pal = costo_infrastruttura(8, 1, 100, 100, dlm=True)
+# perimetro del report Muno: armadio Enel, dispersori, voci di installazione dei punti e segnaletica
+MUNO = dict(nuovo_contatore=True, terra_nuova=True, voci_installazione=True)
+pal = costo_infrastruttura(8, 1, 100, 100, dlm=True, **MUNO)
 assert abs(pal["totale_eur"] - 49415) <= 50, pal["totale_eur"]                      # Tab. 20
 assert abs(pal["quota_fissa_eur"] - 35236) <= 50 and abs(pal["quota_variabile_eur"] - 14181) <= 50
 cat = pal["categorie"]
 for k, v in {"Quadri": 10587, "Linee elettriche": 9151, "Lavoro elettrico": 6543, "Scavi e opere civili": 18695}.items():
     assert abs(cat[k] - v) <= 10, (k, cat[k], v)
-arz = costo_infrastruttura(3, 0, 30, 50)
-cas = costo_infrastruttura(2, 0, 20, 50)
+arz = costo_infrastruttura(3, 0, 30, 50, **MUNO)
+cas = costo_infrastruttura(2, 0, 20, 50, **MUNO)
 assert abs(arz["totale_eur"] - 22519) / 22519 <= 0.03 and abs(cas["totale_eur"] - 20185) / 20185 <= 0.03
 tot = pal["totale_eur"] + arz["totale_eur"] + cas["totale_eur"]
 assert abs(tot - 92120) / 92120 <= 0.01, tot                                         # Tab. 22
@@ -30,6 +32,8 @@ for (p_kw, l_m), s_mm2 in {(70, 100): 95, (30, 100): 50, (30, 50): 25, (20, 50):
     assert dimensiona_dorsale(p_kw, l_m)["sezione_mm2"] == s_mm2, (p_kw, l_m)          # Tab. 17
 assert costo_infrastruttura(0, 0, 50)["totale_eur"] == 0
 assert "x (FG16R16" in dimensiona_dorsale(400, 50)["cavo"], "oltre 240 mm² cavi in parallelo"
+std = costo_infrastruttura(8, 1, 100, 100, dlm=True)
+assert std["totale_eur"] < pal["totale_eur"] - 4000, "senza Enel, terra, voci dei punti e segnaletica costa meno"
 print(f"[muno] Palazzolo {pal['totale_eur']:,.0f} € (report 49.415), tre sedi {tot:,.0f} € (report 92.120)")
 
 # --- 2. Chat: linea nel CAPEX, dimensionamento invariato ---
