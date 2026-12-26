@@ -477,8 +477,8 @@ document.getElementById('f').addEventListener('submit', async ev => {
     const corpo = {
       gruppi,
       catalogo_hardware: [
-        {nome: 'AC 22kW', potenza_kw: 22, costo_acquisto_eur: 1500, costo_installazione_eur: 1000, costo_manutenzione_eur_anno: 0},
-        {nome: 'DC 30kW', potenza_kw: 30, costo_acquisto_eur: 12000, costo_installazione_eur: 6000, costo_manutenzione_eur_anno: 0}],
+        {nome: 'AC 22kW', potenza_kw: 22, costo_acquisto_eur: 1229.51, costo_installazione_eur: 819.67, costo_manutenzione_eur_anno: 80},
+        {nome: 'DC 30kW', potenza_kw: 30, costo_acquisto_eur: 9836.07, costo_installazione_eur: 4918.03, costo_manutenzione_eur_anno: 400}],
       configurazione: {quantita: {'AC 22kW': num('ac'), 'DC 30kW': num('dc')}},
       policy: {p_rete_kw: num('prete'), p_shaving_kw: num('prete'), max_ac_veicoli_per_punto: 4, max_dc_veicoli_per_punto: 6,
         limite_ora_turno: Math.min(24, Math.ceil(ore(val('fine')) / 60)), hybrid_private_home_charging: false, company_buffer_pct: 100, sim_days: 1},

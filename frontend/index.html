@@ -1675,7 +1675,7 @@
           <input type="number" id="dip_pct_casa" value="0" min="0" max="100"
             oninput="updateWallboxCasaPreview()">
           <div style="font-size:11px;color:var(--text-faint);margin-top:3px;" id="wallboxCasaNote">
-            Le wallbox domestiche (€1.500 cad.) vengono incluse nel budget totale e mostrate nel Gantt.
+            Le wallbox domestiche (€1.639 cad.) vengono incluse nel budget totale e mostrate nel Gantt.
           </div>
         </div>
       </div>
@@ -3366,7 +3366,7 @@ function collectGroups(suffix) {
 function addHardware(containerId, data) {
   const container = document.getElementById(containerId);
   const id = 'h' + (hwId++);
-  const d = data || { nome: 'Colonnina AC trifase', potenza: 22, acq: 1500, ins: 2000, mnt: 80 };
+  const d = data || { nome: 'Colonnina AC trifase', potenza: 22, acq: 1229.51, ins: 819.67, mnt: 80 };
   const div = document.createElement('div');
   div.className = 'hw-block';
   div.id = id;
@@ -3407,9 +3407,9 @@ function addConfigRow(containerId, nome, qty) {
       <label>Tipo hardware</label>
       <input type="text" class="cfg-nome" value="${nome || 'Colonnina AC trifase'}">
       <div style="font-size:var(--fs-xs);color:var(--text-faint);margin-top:3px;">
-        <b>Colonnina AC trifase</b><span class="solo-interno"> (€3.500 cad)</span>: installata a 22kW, eroga la potenza OBC del veicolo (7.4–11kW tipici)<br>
-        <b>Wallbox 7.4kW casa</b><span class="solo-interno"> (€1.500 cad)</span>: monofase, per ricarica domestica dei dipendenti<br>
-        <b>DC 30kW</b><span class="solo-interno"> (€12.000)</span> · <b>DC 50kW</b><span class="solo-interno"> (€16.000)</span> · <b>DC 100kW</b><span class="solo-interno"> (€30.000)</span> · <b>DC 150kW</b><span class="solo-interno"> (€45.000)</span><br>
+        <b>Colonnina AC trifase</b><span class="solo-interno"> (€2.049 senza IVA, 2.500 con IVA)</span>: installata a 22kW, eroga la potenza OBC del veicolo (7.4–11kW tipici)<br>
+        <b>Wallbox 7.4kW casa</b><span class="solo-interno"> (€1.639 senza IVA, 2.000 con IVA)</span>: monofase, per ricarica domestica dei dipendenti<br>
+        <b>DC 30kW</b><span class="solo-interno"> (€14.754 senza IVA)</span> · <b>DC 50kW</b><span class="solo-interno"> (€14.754)</span> · <b>DC 100kW</b><span class="solo-interno"> (€24.590)</span> · <b>DC 150kW</b><span class="solo-interno"> (€36.885)</span><br>
         <span class="solo-interno" style="color:var(--warn);">⚠ Prezzi stimati con distanza max 15m dal quadro principale. Distanze maggiori richiedono sopralluogo.</span>
       </div>
     </div>
@@ -6297,7 +6297,7 @@ function _drawGanttStazione(sessions) {
 
 // ============== WALLBOX CASA ==============
 // €/unità (acquisto + installazione 7.4kW): dalla tabella delle ipotesi Y35 (/api/v1/ipotesi)
-let WALLBOX_CASA_COSTO = 1500;
+let WALLBOX_CASA_COSTO = 1639.34;   // 2.000 EUR IVA inclusa / 1,22 (aggiornato da /api/v1/ipotesi)
 (async () => {
   try {
     const r = await fetch(apiBase() + '/api/v1/ipotesi');
@@ -6307,7 +6307,7 @@ let WALLBOX_CASA_COSTO = 1500;
     const v = (d.voci || []).find(x => x.voce === 'costo_wallbox_casa_eur');
     if (v && v.valore > 0) WALLBOX_CASA_COSTO = v.valore;
     const n = document.getElementById('wallboxCasaNote');
-    if (n) n.textContent = n.textContent.replace(/€[\d.]+ cad\./, '€' + WALLBOX_CASA_COSTO.toLocaleString('it-IT', {useGrouping: 'always'}) + ' cad.');
+    if (n) n.textContent = n.textContent.replace(/€[\d.]+ cad\./, '€' + WALLBOX_CASA_COSTO.toLocaleString('it-IT', {useGrouping: 'always', maximumFractionDigits: 0}) + ' cad.');
   } catch (e) { /* resta il valore di riserva */ }
 })();
 
@@ -6337,7 +6337,7 @@ function updateWallboxCasaPreview() {
   preview.style.display = 'block';
   preview.innerHTML = `
     <div style="font-weight:600;margin-bottom:4px;">🏠 ${nWallbox} wallbox domestiche 7.4kW</div>
-    <div>Costo wallbox: <b>${fmtEur(costoWallbox)}</b> (${nWallbox} × €${WALLBOX_CASA_COSTO.toLocaleString('it-IT')})</div>
+    <div>Costo wallbox: <b>${fmtEur(costoWallbox)}</b> (${nWallbox} × €${WALLBOX_CASA_COSTO.toLocaleString('it-IT', {maximumFractionDigits: 0})})</div>
     <div style="margin-top:4px;color:var(--accent-a);">
       Il budget infrastruttura deve coprire sia le colonnine al deposito che le wallbox a casa.
       Considera di aumentare il budget di <b>${fmtEur(costoWallbox)}</b> per includerle.
@@ -6630,8 +6630,8 @@ async function _mostraAnalisiChat(optData, opzioni) {
   // Prepara il contesto analisi per renderResult
   const payload = optData.payload_usato || {};
   const groups = payload.gruppi || [];
-  const catalogo = payload.catalogo_hardware || [{nome:'Colonnina AC trifase', potenza_kw:22, costo_acquisto_eur:1500,
-    costo_installazione_eur:2000, costo_manutenzione_eur_anno:80}];
+  const catalogo = payload.catalogo_hardware || [{nome:'Colonnina AC trifase', potenza_kw:22, costo_acquisto_eur:1229.51,
+    costo_installazione_eur:819.67, costo_manutenzione_eur_anno:80}];
   const budget = payload.budget_max_eur || 30000;
 
   window.__lastAnalysisCtx = { groups, catalogo, policy: payload.policy, budget };
@@ -6706,7 +6706,7 @@ async function chatAnalyze() {
     const r = await apiFetch('/api/v1/chat/analyze', {
       method: 'POST',
       headers: {'Content-Type': 'application/json'},
-      // Catalogo di sede standard Y35 (AC 2.500 €, DC 18.000 €) dal backend:
+      // Catalogo di sede standard Y35 (AC 2.500 €, DC 18.000 € IVA inclusa, nel calcolo senza IVA) dal backend:
       // le wallbox domestiche non sono colonnine di sede, contano solo come readiness.
       // Anche la conversazione: il server ricostruisce i dati raccolti in tutti i turni
       body: JSON.stringify({ profile: chatProfile, history: chatHistory })
@@ -9151,13 +9151,13 @@ async function runComplianceDeepDive() {
 // ---------- Init ----------
 addGroup('opt', { gruppo: 'Last Mile', profilo: 'Last-mile', n_veicoli: 12, km_per_giro: 60, giri: 1.7, autonomia: 2.0, consumo: 0.22, batteria: 75, tempo_disp: 20, f_inizio: '09:00', f_fine: '19:00', contemp: 9, quota: 1.0, k: 1.5 });
 addGroup('opt', { gruppo: 'Ufficio', profilo: 'Office', n_veicoli: 4, km_per_giro: 20, giri: 1.0, autonomia: 1.0, consumo: 0.18, batteria: 60, tempo_disp: 480, f_inizio: '09:00', f_fine: '17:00', contemp: 4, quota: 1.0, k: 1.1 });
-addHardware('hwContainerOpt', { nome: 'Colonnina AC trifase', potenza: 22, acq: 1500, ins: 2000, mnt: 80 });
-addHardware('hwContainerOpt', { nome: 'DC 30kW', potenza: 30, acq: 7000, ins: 5000, mnt: 400 });
+addHardware('hwContainerOpt', { nome: 'Colonnina AC trifase', potenza: 22, acq: 1229.51, ins: 819.67, mnt: 80 });
+addHardware('hwContainerOpt', { nome: 'DC 30kW', potenza: 30, acq: 9836.07, ins: 4918.03, mnt: 400 });
 
 addGroup(undefined, { gruppo: 'Last Mile', profilo: 'Last-mile', n_veicoli: 12, km_per_giro: 60, giri: 1.7, autonomia: 2.0, consumo: 0.22, batteria: 75, tempo_disp: 20, f_inizio: '09:00', f_fine: '19:00', contemp: 9, quota: 1.0, k: 1.5 });
-addHardware('hwContainerSim', { nome: 'Colonnina AC trifase', potenza: 22, acq: 1500, ins: 2000, mnt: 80 });
-addHardware('hwContainerSim', { nome: 'DC 30kW', potenza: 30, acq: 7000, ins: 5000, mnt: 400 });
-addConfigRow('configContainer', 'Colonnina AC trifase', 8); // €3.500 cad (acq+inst, entro 15m quadro)
+addHardware('hwContainerSim', { nome: 'Colonnina AC trifase', potenza: 22, acq: 1229.51, ins: 819.67, mnt: 80 });
+addHardware('hwContainerSim', { nome: 'DC 30kW', potenza: 30, acq: 9836.07, ins: 4918.03, mnt: 400 });
+addConfigRow('configContainer', 'Colonnina AC trifase', 8); // €2.049 cad senza IVA (2.500 con IVA, come la chat: CATALOGO_SEDE_STD; linea elettrica a parte)
 addConfigRow('configContainer', 'DC 30kW', 1);
 
 addBattery({ nome: 'Furgone consegne', capacita: 60, soc_iniziale: 30, soc_min: 15, potenza: 22, v2g: true,

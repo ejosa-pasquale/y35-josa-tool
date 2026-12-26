@@ -20,7 +20,7 @@ assert all("casa" not in h["nome"].lower() for h in p["catalogo_hardware"])
 assert p["policy"]["hybrid_private_home_charging"] and p["gruppi"][0]["pct_veicoli_con_casa"] == 60
 p = profile_to_analysis_payload(dict(BASE, n_phev=10, n_bev=5, pct_casa=60))
 ac = next(h for h in p["catalogo_hardware"] if h["nome"] == "Colonnina AC trifase")
-assert ac["costo_acquisto_eur"] + ac["costo_installazione_eur"] == 2500
+assert abs(ac["costo_acquisto_eur"] + ac["costo_installazione_eur"] - 2500 / 1.22) < 0.02   # listino 2.500 EUR IVA inclusa
 print("[chat] wallbox domestiche fuori dal catalogo di sede, punto AC 2.500 EUR")
 
 # --- 2. Mix PHEV/BEV: due gruppi con i parametri calibrati ---
@@ -91,7 +91,7 @@ print(f"[caso B] chat: {gr['punti_ac']} AC totali nel giorno normale ({gr['punti
 assert gr["tutte_verificate"], "con la ricarica a casa parziale ogni sede deve superare la verifica"
 assert all("Wallbox" not in k for s in out["sedi"] for k in s["configurazione_raccomandata"])
 assert abs(st["punti_ac_necessari"] - 85) / 85 <= 0.15 and st["punti_ac_in_piu"] > 0
-assert gr["punti_ac_nuovi"] < gr["punti_ac"] and gr["capex_hardware_eur"] == 2500 * gr["punti_ac_nuovi"]
+assert gr["punti_ac_nuovi"] < gr["punti_ac"] and abs(gr["capex_hardware_eur"] - 2049.18 * gr["punti_ac_nuovi"]) < 1
 
 # --- 7. Orario di partenza: con le auto che la sera vanno via la ricarica finisce entro la finestra ---
 from app import schemas, engine
@@ -133,7 +133,7 @@ CAT_C = [{"nome": "Colonnina AC trifase", "potenza_kw": 22.0, "costo_acquisto_eu
          {"nome": "DC 30kW", "potenza_kw": 30.0, "costo_acquisto_eur": 11000.0, "costo_installazione_eur": 6000.0,
           "costo_manutenzione_eur_anno": 0.0}]
 # carburante_iva_inclusa=False: confronto alla pari con il report del caso C, che usa spesa e prezzo cosi' come sono
-caso_c = dict(carburante_iva_inclusa=False, profilo="Office", finestra_inizio="08:30", finestra_fine="16:30", notte_in_sede=False,
+caso_c = dict(carburante_iva_inclusa=False, costo_wallbox_casa_eur=1500, profilo="Office", finestra_inizio="08:30", finestra_fine="16:30", notte_in_sede=False,
               prezzo_energia_aziendale_eur_kwh=0.25, prezzo_energia_domestica_eur_kwh=0.25,
               prezzo_energia_pubblica_eur_kwh=0.65, prezzo_carburante_eur_l=2.20, presenza_pct=90,
               consumo_kwh_km_bev=0.20, consumo_kwh_km_phev=0.20, quota_ricarica_pubblica_pct=10,
@@ -179,7 +179,7 @@ out = run_chat_analysis(dict(n_phev=10, n_bev=4, km_giornalieri=60, finestra_ini
 s = out["sedi"][0]
 n_tot = s["configurazione_raccomandata"].get("Colonnina AC trifase", 0)
 assert s["punti_nuovi"].get("Colonnina AC trifase", 0) == max(0, n_tot - 3)
-assert s["capex_hardware_eur"] == 2500 * max(0, n_tot - 3)
+assert abs(s["capex_hardware_eur"] - 2049.18 * max(0, n_tot - 3)) < 1
 print(f"[chat] punti esistenti: totale {n_tot} AC, 3 gia' installati, CAPEX solo sui {n_tot - 3} nuovi")
 
 # --- IVA sul carburante del cliente: tolta una volta sola, dichiarata nelle ipotesi ---

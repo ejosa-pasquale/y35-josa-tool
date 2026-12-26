@@ -36,9 +36,9 @@ base = dict(n_bev=20, km_giornalieri=80, profilo="Office", finestra_inizio="09:0
             pct_casa=50, p_rete_kw=60)
 paga = run_chat_analysis(base)["gruppo"]
 dip = run_chat_analysis(dict(base, wallbox_a_carico_azienda=False))
-assert paga["n_wallbox_casa"] == 10 and paga["capex_wallbox_casa_eur"] == 15000
+assert paga["n_wallbox_casa"] == 10 and abs(paga["capex_wallbox_casa_eur"] - 10 * 1639.34) < 0.5   # 2.000 EUR IVA inclusa / 1,22
 assert dip["gruppo"]["n_wallbox_casa"] == 10 and dip["gruppo"]["capex_wallbox_casa_eur"] == 0
-assert abs(dip["gruppo"]["capex_eur"] - (paga["capex_eur"] - 15000)) < 0.01
+assert abs(dip["gruppo"]["capex_eur"] - (paga["capex_eur"] - 10 * 1639.34)) < 0.01
 assert any("a carico dei dipendenti" in x for x in dip["ipotesi"])
 print("[wallbox] a carico dei dipendenti: fuori dal CAPEX, stesse wallbox nel dimensionamento")
 

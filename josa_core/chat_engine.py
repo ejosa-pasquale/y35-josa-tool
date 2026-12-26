@@ -113,15 +113,25 @@ BEV_STD = {"batteria_kwh": 70.0, "consumo_kwh_km": float(_ip.valore("bev_consumo
 
 # Catalogo standard di sede. Costi = ipotesi standard Y35: punto AC 2.500 EUR,
 # punto DC 30-50 kW 18.000 EUR. Le wallbox domestiche non ci sono: non sono colonnine di sede.
-CATALOGO_SEDE_STD = [
+# Prezzi di listino Y35 IVA INCLUSA (Pasquale, 26/12/2026). Lo studio confronta tutto senza IVA:
+# acquisto e installazione entrano divisi per 1,22 (AC 2.500 -> 2.049 EUR, DC 30 kW 18.000 -> 14.754 EUR).
+# La manutenzione resta com'e' (base IVA non indicata). Un preventivo del cliente vale com'e'.
+IVA_COSTI_STD_PCT = 22.0
+_LISTINO_SEDE_IVA_INCLUSA = [
     # Colonnina trifase 22kW: la potenza INSTALLATA è 22kW ma la carica
     # effettiva dipende dall'OBC del veicolo (tipicamente 6.6-11kW).
     # Il motore DLM usa sempre la potenza OBC reale, non i 22kW nominali.
+    # Installazione AC: protezioni, basamento, collegamento e collaudo (la linea e' a parte).
     {"nome": "Colonnina AC trifase", "potenza_kw": 22.0,  "costo_acquisto_eur": 1500.0,  "costo_installazione_eur": 1000.0,  "costo_manutenzione_eur_anno": 80.0},
     {"nome": "DC 30kW",              "potenza_kw": 30.0,  "costo_acquisto_eur": 12000.0, "costo_installazione_eur": 6000.0,  "costo_manutenzione_eur_anno": 400.0},
     {"nome": "DC 50kW",              "potenza_kw": 50.0,  "costo_acquisto_eur": 12000.0, "costo_installazione_eur": 6000.0,  "costo_manutenzione_eur_anno": 550.0},
     {"nome": "DC 100kW",             "potenza_kw": 100.0, "costo_acquisto_eur": 18000.0, "costo_installazione_eur": 12000.0, "costo_manutenzione_eur_anno": 900.0},
     {"nome": "DC 150kW",             "potenza_kw": 150.0, "costo_acquisto_eur": 30000.0, "costo_installazione_eur": 15000.0, "costo_manutenzione_eur_anno": 1400.0},
+]
+CATALOGO_SEDE_STD = [
+    dict(h, costo_acquisto_eur=round(h["costo_acquisto_eur"] / (1 + IVA_COSTI_STD_PCT / 100), 2),
+         costo_installazione_eur=round(h["costo_installazione_eur"] / (1 + IVA_COSTI_STD_PCT / 100), 2))
+    for h in _LISTINO_SEDE_IVA_INCLUSA
 ]
 
 # Budget "nessun vincolo": l'ottimizzatore cerca comunque il CAPEX minimo

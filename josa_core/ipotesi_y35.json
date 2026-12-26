@@ -47,9 +47,11 @@
       "fonte": "Standard Y35 (decisione del 26/12/2026)", "data": "2026-12-26", "url": ""},
     "punti_linea_voce_per_voce": {"descrizione": "Da questi punti in su la linea si calcola tutta voce per voce; tra la soglia della quota budgettaria e questo valore si passa in modo graduale", "valore": 8, "unita": "punti",
       "fonte": "Standard Y35 (decisione del 26/12/2026)", "data": "2026-12-26", "url": ""},
-    "linea_forfait_eur_punto": {"descrizione": "Quota budgettaria della linea elettrica per colonnina nuova nelle sedi con meno di 5 colonnine, da confermare con il sopralluogo", "valore": 1500, "unita": "EUR/punto",
-      "fonte": "Standard Y35 (decisione del 26/12/2026)", "data": "2026-12-26", "url": ""},
-    "costo_wallbox_casa_eur": {"descrizione": "Wallbox domestica installata, per conducente che ricarica a casa", "valore": 1500, "unita": "EUR",
-      "fonte": "Standard Y35 (studio dalla chat, casi reali); unico valore anche per percorso guidato e Business Report", "data": "2026-12-25", "url": ""}
+    "linea_forfait_eur_punto": {"descrizione": "Quota budgettaria della linea elettrica per colonnina nuova nelle sedi con meno di 5 colonnine, entro 10 m dal contatore, da confermare con il sopralluogo, senza IVA", "valore": 1229.51, "unita": "EUR/punto",
+      "fonte": "Standard Y35 (decisione del 26/12/2026): 1.500 EUR IVA inclusa / 1,22", "data": "2026-12-26", "url": ""},
+    "linea_forfait_distanza_max_m": {"descrizione": "Distanza massima dal contatore coperta dalla quota della linea nelle sedi piccole e dal costo standard della wallbox a casa; oltre, la linea si calcola voce per voce", "valore": 10, "unita": "m",
+      "fonte": "Standard Y35 (Pasquale, 26/12/2026)", "data": "2026-12-26", "url": ""},
+    "costo_wallbox_casa_eur": {"descrizione": "Wallbox domestica installata (acquisto, installazione e linea entro 10 m dal contatore), per conducente che ricarica a casa, senza IVA", "valore": 1639.34, "unita": "EUR",
+      "fonte": "Standard Y35: 2.000 EUR IVA inclusa / 1,22 (Pasquale, 26/12/2026); unico valore anche per percorso guidato e Business Report", "data": "2026-12-26", "url": ""}
   }
 }

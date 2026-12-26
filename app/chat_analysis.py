@@ -644,8 +644,10 @@ def _infrastruttura(cfg: dict, nuovi: dict, p: dict) -> dict:
     scavo = tipo_scavo_norm(p.get("tipo_scavo"))
     quadro = p.get("quadro_capiente")
     quadro = None if quadro is None else bool(quadro)
-    # distanza o tipo di scavo indicati dal cliente: computo voce per voce a qualunque taglia
-    dati_cantiere = bool(p.get("lunghezza_dorsale_m")) or scavo is not None
+    # distanza oltre quella coperta dalla quota (10 m dal contatore) o tipo di scavo indicati dal
+    # cliente: computo voce per voce a qualunque taglia
+    d_max = float(ipotesi_y35.valore("linea_forfait_distanza_max_m", 10))
+    dati_cantiere = float(p.get("lunghezza_dorsale_m") or 0) > d_max or scavo is not None
     risposte = _risposte_cantiere(p.get("lunghezza_dorsale_m"), scavo, quadro)
     if n_punti < soglia and not dati_cantiere:
         v = round(eur_punto * n_nuovi, 2)
@@ -654,10 +656,11 @@ def _infrastruttura(cfg: dict, nuovi: dict, p: dict) -> dict:
                 "eur_per_punto": eur_punto, "punti_nuovi": n_nuovi, "metodo_linea": "quota budgettaria",
                 "risposte_cantiere": risposte,
                 "metodo": f"Sede con {n_punti} punti in totale (meno di {soglia}): linea elettrica come quota "
-                          f"budgettaria di {_e(eur_punto)} € per punto nuovo.",
+                          f"budgettaria di {_e(eur_punto)} € per punto nuovo, entro {d_max:g} m dal contatore.",
                 "ipotesi": f"sede con meno di {soglia} colonnine ({n_punti}): il costo della linea è una quota budgettaria di "
-                           f"{_e(eur_punto)} € a colonnina, {_e(v)} €, da confermare con il sopralluogo "
-                           "(un preventivo, la distanza dal quadro o il tipo di scavo indicati dal cliente prevalgono)"}
+                           f"{_e(eur_punto)} € a colonnina senza IVA ({_e(round(eur_punto * 1.22))} € con IVA), {_e(v)} €, per colonnine entro "
+                           f"{d_max:g} m dal contatore, da confermare con il sopralluogo (un preventivo, una distanza "
+                           f"oltre {d_max:g} m o il tipo di scavo indicati dal cliente prevalgono)"}
     calcola = lambda piccola: costo_infrastruttura_da_config(  # noqa: E731
         cfg, p["catalogo_hardware"], p["policy"], p.get("lunghezza_dorsale_m"), punti=nuovi,
         tipo_scavo=scavo, quadro_capiente=quadro, sede_piccola=piccola)
