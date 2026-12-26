@@ -1207,7 +1207,7 @@
     <div id="emailGateMsg" style="font-size:12px;color:var(--bad);min-height:16px;margin-bottom:8px;"></div>
     <p style="font-size:11px;color:var(--text-faint);line-height:1.5;margin:0 0 10px;">Per capire quali funzioni servono alle aziende registriamo il dominio dell'email (es. azienda.it) e gli strumenti usati, mai la persona.</p>
     <p style="font-size:12px;color:var(--text-faint);margin-top:4px;">
-      Hai già la password? <a href="#" onclick="showPasswordGate('');return false;" style="color:var(--accent-a);">Accedi con password →</a>
+      Hai già la password? <a href="#" onclick="accediConPassword();return false;" style="color:var(--accent-a);">Accedi con password →</a>
     </p>
   </div>
 </div>
@@ -1443,7 +1443,7 @@
         </div>
         <input type="file" id="flottaFile" accept=".xlsx,.csv,.txt,text/csv,text/plain,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" style="margin-bottom:8px;width:100%;">
         <textarea id="flottaTesto" rows="4" placeholder="oppure incolla qui: 5 VW Golf eHybrid&#10;3 BMW 330e&#10;2 Tesla Model Y" style="width:100%;border-radius:10px;padding:10px;font-size:14px;"></textarea>
-        <button type="button" id="flottaUsaBtn" onclick="flottaCarica()" style="margin-top:8px;width:100%;background:var(--accent-a);color:#fff;border:none;padding:12px;border-radius:10px;font-weight:600;cursor:pointer;">
+        <button type="button" id="flottaUsaBtn" onclick="requireEmail('chat', flottaCarica)" style="margin-top:8px;width:100%;background:var(--accent-a);color:#fff;border:none;padding:12px;border-radius:10px;font-weight:600;cursor:pointer;">
           Usa i modelli reali
         </button>
       </div>
@@ -2758,6 +2758,12 @@ function hideAccessGate() {
   if (e2) e2.style.display = 'none';
 }
 function showAccessGate(msg) { showEmailGate('chat'); } // compat
+// "Accedi con password" dalla finestra dell'email: dopo l'accesso si resta dove si era
+// (chat, risultati, strumenti); solo dalla home si apre il percorso guidato.
+function accediConPassword() {
+  if (!_pendingAction && currentStage !== 0) _pendingAction = () => {};
+  showPasswordGate('');
+}
 
 // Submit EMAIL
 async function submitEmailGate() {
@@ -5179,7 +5185,7 @@ function renderResult(ctx) {
       // Spiegazione AC
       if (nAC > 0) {
         spiegazione += `<div style="margin-bottom:8px;">
-          🔌 <b>${nAC} colonnina${nAC>1?'e':''} AC trifase</b> — 
+          🔌 <b>${nAC} colonnin${nAC>1?'e':'a'} AC trifase</b> — 
           ogni colonnina gestisce in media <b>${rotAC} veicoli al giorno</b> in rotazione 
           (${nVeicoli} veicoli ÷ ${nAC} colonnine = ~${(nVeicoli/nAC).toFixed(1)} turni/col).
           La potenza di ricarica effettiva è <b>7.4–11 kW per veicolo</b> in base all'OBC di bordo.
@@ -5454,9 +5460,14 @@ function renderResult(ctx) {
 async function _rrInfrastruttura(top, catalogo, pol, capexTotale, costoWallboxCasa) {
   const box = document.getElementById('rrInfra');
   if (!box) return;
+  const d = _studioChat();
+  const sedeChat = d ? (d.sedi[window.__sedeSel || 0] || {}) : null;
+  // Dalla chat le colonnine si pagano solo per i punti nuovi: quelli gia' installati non sono un costo
+  const colonnine = sedeChat && sedeChat.capex_hardware_eur != null ? sedeChat.capex_hardware_eur : top.capex_eur;
+  const esist = sedeChat && sedeChat.punti_esistenti ? Object.values(sedeChat.punti_esistenti).reduce((a, q) => a + (q || 0), 0) : 0;
   const scrivi = inf => {
     if (!inf || !inf.totale_eur) { box.textContent = ''; return; }
-    const tot = capexTotale + inf.totale_eur;
+    const tot = capexTotale - top.capex_eur + colonnine + inf.totale_eur;
     box.innerHTML = `<div style="display:flex;justify-content:space-between;align-items:baseline;">
         <span style="color:var(--text-dim);">+ Linea elettrica: dorsale ${inf.dorsale ? _chatEsc(inf.dorsale.cavo) + ' da ' + Math.round(inf.dorsale.lunghezza_m) + ' m' : ''}, quadri, cavi, lavoro e scavi (±25%: ${fmtEur(inf.min_eur)}–${fmtEur(inf.max_eur)})</span>
         <span style="font-family:var(--disp);font-size:18px;font-weight:700;color:var(--text);">${fmtEur(inf.totale_eur)}</span></div>
@@ -5466,10 +5477,9 @@ async function _rrInfrastruttura(top, catalogo, pol, capexTotale, costoWallboxCa
     const h = document.getElementById('rrInvest');
     if (h) h.textContent = fmtEur(tot);
     const dt = document.getElementById('rrInvestDett');
-    if (dt) dt.textContent = ` (colonnine ${fmtEur(top.capex_eur)} + linea elettrica ${fmtEur(inf.totale_eur)}${costoWallboxCasa ? ' + wallbox casa ' + fmtEur(costoWallboxCasa) : ''})`;
+    if (dt) dt.textContent = ` (colonnine${esist ? ' nuove' : ''} ${fmtEur(colonnine)} + linea elettrica ${fmtEur(inf.totale_eur)}${costoWallboxCasa ? ' + wallbox casa ' + fmtEur(costoWallboxCasa) : ''})`;
   };
-  const d = _studioChat();
-  if (d) { scrivi((d.sedi[window.__sedeSel || 0] || {}).infrastruttura); return; }
+  if (d) { scrivi(sedeChat.infrastruttura); return; }
   try {
     const r = await apiFetch('/api/v1/costo-infrastruttura', {method: 'POST', headers: {'Content-Type': 'application/json'},
       body: JSON.stringify({config: top.config, catalogo_hardware: catalogo, policy: pol || ((window._reportLastReq || {}).policy) || {}})});
