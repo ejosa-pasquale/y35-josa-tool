@@ -39,6 +39,8 @@
       "fonte": "Standard Y35 (report clienti)", "data": "2026-10-11", "url": ""},
     "soglia_punti_linea_forfait": {"descrizione": "Sedi con meno di questi punti di ricarica in totale: linea elettrica come quota budgettaria per colonnina invece del computo voce per voce", "valore": 5, "unita": "punti",
       "fonte": "Standard Y35 (decisione del 26/12/2026)", "data": "2026-12-26", "url": ""},
+    "punti_linea_voce_per_voce": {"descrizione": "Da questi punti in su la linea si calcola tutta voce per voce; tra la soglia della quota budgettaria e questo valore si passa in modo graduale", "valore": 8, "unita": "punti",
+      "fonte": "Standard Y35 (decisione del 26/12/2026)", "data": "2026-12-26", "url": ""},
     "linea_forfait_eur_punto": {"descrizione": "Quota budgettaria della linea elettrica per colonnina nuova nelle sedi con meno di 5 colonnine, da confermare con il sopralluogo", "valore": 1500, "unita": "EUR/punto",
       "fonte": "Standard Y35 (decisione del 26/12/2026)", "data": "2026-12-26", "url": ""},
     "costo_wallbox_casa_eur": {"descrizione": "Wallbox domestica installata, per conducente che ricarica a casa", "valore": 1500, "unita": "EUR",

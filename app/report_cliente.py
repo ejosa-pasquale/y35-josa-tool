@@ -729,7 +729,8 @@ def analisi_da_percorso_guidato(req: dict) -> dict:
     capex_hw = _capex_hw(cfg, cat)
     infra = _infrastruttura(cfg, cfg, dict(p, catalogo_hardware=cat_j, policy=pol_d,
                                            lunghezza_dorsale_m=req.get("lunghezza_dorsale_m"),
-                                           costo_infrastruttura_eur=req.get("costo_infrastruttura_eur")))
+                                           costo_infrastruttura_eur=req.get("costo_infrastruttura_eur"),
+                                           tipo_scavo=req.get("tipo_scavo"), quadro_capiente=req.get("quadro_capiente")))
     capex = capex_hw + infra["totale_eur"]
     tasso = econ["tasso_sconto_pct"] / 100.0
     bc = _business_case(capex, 0.0, risp, tasso, None, False)
@@ -1413,21 +1414,48 @@ def costruisci_report(analisi: dict, cliente: dict, grafici=None) -> Doc:
                  for s in linee]
         d.tab("Costo della linea elettrica per sede (colonnine escluse; valori centrali, intervallo ±25%)",
               ["Sede", "Dorsale", *cats, "Ingegneria e sicurezza", "Totale"], righe)
-        d.p("La linea comprende dorsale dal quadro esistente, quadro generale e quadro di campo, linee e protezioni di punto, "
-            "lavoro elettrico, scavi, tubi, pozzetti, basamenti e segnaletica, ingegneria e oneri della sicurezza (3,95%). "
+        d.p("La linea comprende dorsale dal quadro esistente, quadro generale e quadro di campo (nelle sedi con meno di "
+            "5 colonnine un solo quadretto), linee di punto, cavo dati, lavoro elettrico, scavi, tubi e pozzetti, "
+            "ingegneria e oneri della sicurezza (3,95%). "
             "Prezzi da offerte EV Field Service 2023 attualizzati al 2026 (ISTAT costo di costruzione ×1,065, rame ×1,30) e "
-            "listino di fornitura 2026; opere civili a € 42,6 l'ora. Restano esclusi l'apparato DC, l'adeguamento della "
-            "fornitura con il distributore e gli imprevisti di scavo. La linea comprende anche l'impianto interno che i "
-            "report standard stimano a forfait (quadro, distribuzione ai punti, DLM): non si somma un adeguamento della rete "
-            "interna in più. Se la distanza dalla cabina o dal contatore non è indicata, la dorsale è di 30 m e i punti sono "
-            "in fila lungo il parcheggio, uno ogni 2,5 m, con il quadro di campo in testa: il sopralluogo e la planimetria "
-            "sostituiscono queste lunghezze.")
+            "listino di fornitura 2026; lavoro a € 42,6 l'ora. La linea comprende anche l'impianto interno che i report "
+            "standard stimano a forfait (quadro, distribuzione ai punti, DLM): non si somma un adeguamento della rete "
+            "interna in più.")
+        d.p("Non sono nella linea: le colonnine con la loro installazione (protezioni, basamento, collegamento e collaudo "
+            "di ogni punto, nel costo del punto); segnaletica orizzontale e paracolpi; un nuovo armadio di consegna Enel e "
+            "nuovi dispersori (si usano contatore e impianto di terra esistenti); l'apparato DC; l'adeguamento della "
+            "fornitura con il distributore; gli imprevisti di scavo. Se la distanza dalla cabina o dal contatore non è "
+            "indicata, la dorsale è di 30 m e i punti sono in fila lungo il parcheggio, uno ogni 2,5 m: il sopralluogo e "
+            "la planimetria sostituiscono queste lunghezze.")
     piccole = [s for s in sedi if (s.get("infrastruttura") or {}).get("forfait_sede_piccola")]
-    if piccole:
-        eur_p = piccole[0]["infrastruttura"].get("eur_per_punto")
-        d.p(f"Per le sedi con meno di 5 colonnine ({_elenco([s['nome'] for s in piccole])}) il costo della linea è una "
-            f"quota budgettaria di {eur(eur_p)} a colonnina, da confermare con il sopralluogo. Se il cliente indica un "
-            "preventivo della linea o la distanza dal quadro, vale quella.")
+    graduali = [s for s in sedi if (s.get("infrastruttura") or {}).get("metodo_linea") == "graduale"]
+    if piccole or graduali:
+        inf0 = (piccole or graduali)[0]["infrastruttura"]
+        d.p(f"Per le sedi con meno di 5 colonnine il costo della linea è una quota budgettaria di {eur(inf0.get('eur_per_punto'))} "
+            "a colonnina, da confermare con il sopralluogo"
+            + (f" ({_elenco([s['nome'] for s in piccole])})" if piccole else "") + ". "
+            + ("Da 5 a 7 colonnine la linea passa in modo graduale dalla quota budgettaria al computo voce per voce "
+               "(a 5 colonnine pesa per un quarto, a 6 per metà, a 7 per tre quarti; da 8 in su vale solo il computo)"
+               + (f": {_elenco([s['nome'] for s in graduali])}" if graduali else "") + ". ")
+            + "Se il cliente indica un preventivo della linea, la distanza dal quadro o il tipo di scavo, si usa il computo "
+              "voce per voce con quei dati (o il preventivo).")
+    cant = [s for s in sedi if (s.get("infrastruttura") or {}).get("risposte_cantiere")]
+    if cant:
+        from josa_core.costo_infrastruttura import SCAVO, LUNGHEZZA_DORSALE_STANDARD_M
+        metodo_txt = {"quota budgettaria": "quota budgettaria", "graduale": "graduale", "voce per voce": "voce per voce",
+                      "voce per voce, sede piccola": "voce per voce (sede piccola)"}
+
+        def _r(s):
+            inf = s["infrastruttura"]
+            r = inf["risposte_cantiere"]
+            return [s["nome"],
+                    f"{num(r['lunghezza_dorsale_m'])} m" if r.get("lunghezza_dorsale_m") else f"non lo so ({num(LUNGHEZZA_DORSALE_STANDARD_M)} m)",
+                    SCAVO[r["tipo_scavo"]]["testo"] if r.get("tipo_scavo") else "non lo so (asfalto)",
+                    ("sì" if r["quadro_capiente"] else "no") if r.get("quadro_capiente") is not None else "non lo so (quadro nuovo)",
+                    metodo_txt.get(inf.get("metodo_linea"), "voce per voce"), eur(s.get("infrastruttura_eur"))]
+        d.tab("Dati del cantiere per sede e metodo di stima della linea",
+              ["Sede", "Distanza quadro–parcheggio", "Scavo", "Spazio e potenza nel quadro", "Metodo", "Linea"],
+              [_r(s) for s in cant], allinea="llllll", larghezze=[1.8, 1.9, 2.4, 1.8, 1.4, 1.2])
     d.p("I costi unitari sono quelli del catalogo Y35 e vanno confermati con preventivi dopo il sopralluogo. "
         + ("L'adeguamento della fornitura è " + ("incluso" if rete_incl else "esposto come voce separata e non incluso") +
            " nel rientro e nel VAN principali." if rete > 0 else

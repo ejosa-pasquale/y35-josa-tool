@@ -25,12 +25,12 @@ assert len(_tabs) == 2 and [r[0] for r in _tabs[0]["righe"]] == ["Palazzolo", "A
 g, ps = out["gruppo"], out["gruppo"]["per_sede"]
 assert [r["nome"] for r in ps] == ["Palazzolo", "Arzignano", "Castelfranco"]
 pal = ps[0]
-assert pal["payback_mesi"] == 54 and abs(pal["van_eur"] + 5379) <= 50 and abs(pal["van_10_anni_eur"] - 34671) <= 50, pal
+assert pal["payback_mesi"] == 48 and abs(pal["van_eur"] - 2698) <= 50 and abs(pal["van_10_anni_eur"] - 42748) <= 50, pal
 assert abs(sum(r["van_eur"] for r in ps) - g["business_case"]["van_eur"]) <= 2
 assert abs(sum(r["van_10_anni_eur"] for r in ps) - g["business_case"]["van_10_anni_eur"]) <= 2
 assert abs(sum(r["capex_eur"] for r in ps) - g["capex_eur"]) <= 2
 assert abs(sum(r["co2_netta_t_anno"] for r in ps) - g["co2_netta_t_anno"]) <= 0.05
-assert ps[2]["van_10_anni_eur"] < 0 and ps[2]["payback_mesi"] is None and ps[2]["payback_esteso_mesi"] > 60
+assert out["sedi"][2]["infrastruttura"]["sede_piccola"] and ps[2]["payback_esteso_mesi"] is not None
 
 # Calendario delle conversioni solo per la flotta: le sedi lo seguono e sommano al totale
 CAL = dict(profilo="Office", finestra_inizio="08:30", finestra_fine="16:30", notte_in_sede=False,
@@ -58,9 +58,37 @@ out = run_chat_analysis(piccole)
 linee = {s["nome"]: s["infrastruttura"] for s in out["sedi"]}
 assert linee["Arzignano"]["forfait_sede_piccola"] and linee["Arzignano"]["totale_eur"] == 6000
 assert linee["Castelfranco"]["totale_eur"] == 4500
-assert not linee["Palazzolo"].get("forfait_sede_piccola") and linee["Palazzolo"]["totale_eur"] > 40000
+assert not linee["Palazzolo"].get("forfait_sede_piccola") and linee["Palazzolo"]["totale_eur"] > 30000
 assert any("quota budgettaria" in x for x in out["ipotesi"])
 assert all(s["adeguamento_rete_eur"] == 0 for s in out["sedi"])
 _doc = costruisci_report(out, dict(ragione_sociale="Caso D"))
 assert any(b["t"] == "p" and "quota budgettaria" in b["testo"] for b in _doc.blocchi)
 print("quota budgettaria sedi piccole OK")
+
+# Linea graduale tra 5 e 7 colonnine, e computo voce per voce con le risposte sul cantiere
+from app.chat_analysis import _infrastruttura
+_s = out["sedi"][0]
+_base = dict(catalogo_hardware=_s["payload_usato"]["catalogo_hardware"], policy=_s["payload_usato"]["policy"])
+_ac = next(iter(_s["configurazione_raccomandata"]))
+_lin = {n: _infrastruttura({_ac: n}, {_ac: n}, _base)["totale_eur"] for n in range(1, 11)}
+assert _lin[4] == 6000 and _lin[4] < _lin[5] < _lin[6] < _lin[7] < _lin[8] < _lin[9]
+assert max(_lin[n + 1] - _lin[n] for n in range(1, 10)) < 6500, _lin          # niente salto a 5 colonnine
+_v8 = _infrastruttura({_ac: 8}, {_ac: 8}, dict(_base, lunghezza_dorsale_m=30))["totale_eur"]
+assert abs(_lin[8] - _v8) < 1                                                   # da 8 in su: computo pieno
+_terra = _infrastruttura({_ac: 3}, {_ac: 3}, dict(_base, tipo_scavo="Terra"))
+assert _terra["metodo_linea"].startswith("voce per voce") and _terra["risposte_cantiere"]["tipo_scavo"] == "terra"
+_can = _infrastruttura({_ac: 8}, {_ac: 8}, dict(_base, tipo_scavo="canalina già presente"))["totale_eur"]
+_q = _infrastruttura({_ac: 8}, {_ac: 8}, dict(_base, quadro_capiente=True))["totale_eur"]
+assert _can < _v8 and _q < _v8
+print("linea graduale e domande sul cantiere OK")
+
+# Sede piccola con dati del cantiere: un quadretto, niente armadio Enel, terra e segnaletica esistenti,
+# niente voci gia' nell'installazione della colonnina
+_p4 = _infrastruttura({_ac: 4}, {_ac: 4}, dict(_base, lunghezza_dorsale_m=20, tipo_scavo="canalina"))
+_nomi = " ".join(v["voce"] for v in _p4["voci"])
+assert _p4["sede_piccola"] and 4000 < _p4["totale_eur"] < 7000, _p4["totale_eur"]
+for _x in ("Quadro di campo", "Armadio", "Dispersori", "Segnaletica", "Protezioni di punto", "Basamenti dei punti", "Collaudo"):
+    assert _x not in _nomi, _x
+_w = [_infrastruttura({_ac: n}, {_ac: n}, dict(_base, lunghezza_dorsale_m=20, tipo_scavo="canalina"))["totale_eur"] for n in range(1, 11)]
+assert all(b > a for a, b in zip(_w, _w[1:])) and max(b - a for a, b in zip(_w, _w[1:])) < 6000, _w
+print("sede piccola con dati del cantiere OK")
