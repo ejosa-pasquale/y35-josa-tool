@@ -85,9 +85,11 @@ QUOTA_QUADRO_CAPIENTE = 0.3
 # installazione della colonnina, ingegneria ridotta, niente ricarico del 20% sulle linee di punto (la posa
 # e' gia' a ore). Prezzi del quadretto e dell'ingegneria: stime Y35 da tarare sui consuntivi.
 SEDE_PICCOLA = {
-    "quadretto_eur": 800.0,          # centralino IP65 con generale, SPD e bobina di lancio (stima Y35)
-    "quadretto_ore": 6.0,
-    "ingegneria_eur": 1000.0,        # progetto semplificato (stima Y35)
+    # quadretto = base (centralino IP65 con generale, SPD e bobina di lancio) + una partenza per colonnina
+    # (magnetotermico e morsetti; il differenziale di punto e' nell'installazione): 800 EUR a 3 colonnine
+    "quadretto_base_eur": 500.0, "quadretto_eur_punto": 100.0,      # stime Y35
+    "quadretto_base_ore": 4.0, "quadretto_ore_punto": 0.5,
+    "ingegneria_eur": 1500.0,        # progetto semplificato (Pasquale, 26/12/2026)
 }
 
 
@@ -189,8 +191,9 @@ def costo_infrastruttura(n_ac: int, n_dc: int, potenza_dorsale_kw: float,
 
     if sede_piccola:
         SP = SEDE_PICCOLA
-        q_eur, q_ore = SP["quadretto_eur"], SP["quadretto_ore"]
-        nome_q = "Quadretto EV IP65 (generale, scaricatore, bobina di lancio)"
+        q_eur = SP["quadretto_base_eur"] + SP["quadretto_eur_punto"] * n
+        q_ore = SP["quadretto_base_ore"] + SP["quadretto_ore_punto"] * n
+        nome_q = f"Quadretto EV IP65 (generale, scaricatore, bobina di lancio) con {n} partenze"
         if quadro_capiente:
             q_eur, q_ore = q_eur * QUOTA_QUADRO_CAPIENTE, q_ore * QUOTA_QUADRO_CAPIENTE
             nome_q = f"Interruttore di partenza {dz['in_a']} A nel quadro esistente (spazio e potenza liberi)"
