@@ -45,6 +45,9 @@ SEDI = [
     ("Colonnine AC già installate", "punti_ac_esistenti", "Numero di punti di ricarica"),
     ("Colonnine DC già installate", "punti_dc_esistenti", "Numero di punti di ricarica"),
     ("Posti auto del parcheggio", "n_posti_auto", "Per la verifica del DM 28/10/2025"),
+    ("Metri dal quadro elettrico al parcheggio", "lunghezza_dorsale_m", "Distanza indicativa; se non la sai lascia vuoto (30 m)"),
+    ("Scavo per la linea", "tipo_scavo", "Asfalto / Terra / Canalina già presente / Non lo so"),
+    ("Il quadro elettrico ha spazio e potenza libera?", "quadro_capiente", "Sì / No / Non lo so"),
 ]
 
 # Orario tipico della sede: (inizio, fine, le auto restano di notte)
@@ -86,6 +89,9 @@ GUIDA = [
     ("Sedi", "Km medi al giorno per auto", "No", "Solo se mancano sia i km sia il carburante.", "Fleet manager."),
     ("Sedi", "Colonnine AC e DC già installate", "No", "Si contano e non si ricomprano.", "Responsabile della sede."),
     ("Sedi", "Posti auto del parcheggio", "No", "Per verificare l'obbligo di colonnine del DM 28/10/2025.", "Planimetria o conteggio sul posto."),
+    ("Sedi", "Metri dal quadro, scavo, spazio nel quadro", "No",
+     "Stimano il costo della linea elettrica. 'Non lo so' va bene: usiamo 30 m, scavo in asfalto e quadro nuovo.",
+     "Responsabile della manutenzione o dell'impianto elettrico."),
     ("Auto", "Modello (elettrica o plug-in)", "Sì",
      "Per ogni modello usiamo autonomia e consumi reali, non medie generiche.",
      "Il modello che arriverà o che c'è già (es. Volkswagen Golf eHybrid, Tesla Model Y). Se non è ancora deciso, scrivi quello più probabile."),
@@ -113,8 +119,8 @@ _PROFILI = {"auto dei dipendenti": "Office", "auto in pool": "Pool Car", "furgon
 ESEMPIO_AZIENDA = {"Ragione sociale": "Alfa Logistica S.p.A. (esempio)", "Prezzo dell'energia in azienda": 0.27,
                    "Le wallbox a casa le paga l'azienda?": "No"}
 ESEMPIO_SEDI = [
-    ["Milano", 120, "Ufficio (8:30-17:30)", "Auto dei dipendenti", 40, None, None, "Gasolio", None, 2, 0, 180],
-    ["Bologna", 60, "Giornata lunga (8:00-19:00)", "Auto dei dipendenti", 20, 1350, None, "Gasolio", None, 0, 0, 60],
+    ["Milano", 120, "Ufficio (8:30-17:30)", "Auto dei dipendenti", 40, None, None, "Gasolio", None, 2, 0, 180, 40, "Asfalto", "Sì"],
+    ["Bologna", 60, "Giornata lunga (8:00-19:00)", "Auto dei dipendenti", 20, 1350, None, "Gasolio", None, 0, 0, 60, None, "Non lo so", "Non lo so"],
 ]
 ESEMPIO_AUTO = [
     ["Volkswagen Golf eHybrid", 6, "PHEV", "Milano", 28000, None, 340, "Gasolio", None, "No"],
@@ -212,6 +218,12 @@ def genera_modello(esempio: bool = False) -> bytes:
     v_orario.add("C2:C200")
     v_uso.add("D2:D200")
     v_carb.add("H2:H200")
+    v_scavo = DataValidation(type="list", formula1='"Asfalto,Terra,Canalina già presente,Non lo so"', allow_blank=True)
+    v_quadro = DataValidation(type="list", formula1='"Sì,No,Non lo so"', allow_blank=True)
+    se.add_data_validation(v_scavo)
+    se.add_data_validation(v_quadro)
+    v_scavo.add("N2:N200")
+    v_quadro.add("O2:O200")
     se.column_dimensions["C"].width = 30
     if esempio:
         for r in ESEMPIO_SEDI:
@@ -376,10 +388,16 @@ def leggi_modello(dati: bytes) -> dict:
             avvisi.append(f"{s['nome']}: orario '{g('orario')}' non letto, uso l'orario d'ufficio")
         if g("profilo"):
             s["profilo"] = _PROFILI.get(_norm(g("profilo")), str(g("profilo")))
-        for k in ("pct_casa", "km_giornalieri", "punti_ac_esistenti", "punti_dc_esistenti", "n_posti_auto"):
+        for k in ("pct_casa", "km_giornalieri", "punti_ac_esistenti", "punti_dc_esistenti", "n_posti_auto",
+                  "lunghezza_dorsale_m"):
             v = _num(g(k))
             if v is not None:
                 s[k] = v
+        from josa_core.costo_infrastruttura import tipo_scavo_norm
+        if tipo_scavo_norm(g("tipo_scavo")):
+            s["tipo_scavo"] = tipo_scavo_norm(g("tipo_scavo"))
+        if _si(g("quadro_capiente")) is not None:
+            s["quadro_capiente"] = _si(g("quadro_capiente"))
         tipo = "benzina" if "benzin" in _norm(g("carburante_oggi")) else "gasolio"
         carb_sede[s["nome"]] = {"tipo": tipo, "litri_mese": _num(g("litri_mese")), "spesa_mese": _num(g("spesa_mese"))}
         sedi.append(s)

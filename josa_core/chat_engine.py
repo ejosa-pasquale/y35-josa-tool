@@ -64,6 +64,8 @@ OPTIONAL_FIELDS = [
     "accesso_pubblico",                           # parcheggio aperto al pubblico (DM 28/10/2025)
     "lunghezza_dorsale_m",                        # distanza quadro esistente/cabina -> parcheggio (costo della linea)
     "costo_infrastruttura_eur",                   # costo della linea da preventivo, se l'utente lo ha
+    "tipo_scavo",                                 # scavo per la linea: asfalto / terra / canalina (gia' presente)
+    "quadro_capiente",                            # True = il quadro esistente ha spazio e potenza liberi
     "wallbox_a_carico_azienda",                   # False = wallbox domestiche pagate dai dipendenti (fuori CAPEX)
     "rotazione_gestita",                          # True = cambio auto gestito con notifiche del CPMS (30 min)
 ]
@@ -183,6 +185,8 @@ REGOLE:
   "tipo_edificio": null,
   "lunghezza_dorsale_m": null,
   "costo_infrastruttura_eur": null,
+  "tipo_scavo": null,
+  "quadro_capiente": null,
   "wallbox_a_carico_azienda": null,
   "rotazione_gestita": null,
   "marca_modello_attuale": null,
@@ -209,7 +213,7 @@ PIÙ SEDI:
 - Se la flotta è distribuita su più sedi, compila "sedi" con un oggetto per sede:
   {"nome": "...", "n_phev": .., "n_bev": .., "km_giornalieri": .., "pct_casa": .., "p_rete_kw": ..,
    "finestra_inizio": "HH:MM", "finestra_fine": "HH:MM", "notte_in_sede": null, "adeguamento_rete_eur": null, "budget_eur": null,
-   "n_posti_auto": null, "lunghezza_dorsale_m": null}
+   "n_posti_auto": null, "lunghezza_dorsale_m": null, "tipo_scavo": null, "quadro_capiente": null}
 - I dati comuni (prezzi, carburante, presenza, modelli) restano nei campi generali.
 - Per ogni sede servono veicoli, km giornalieri, finestra e potenza disponibile.
 - Con una sola sede lascia "sedi" vuoto e usa i campi generali.
@@ -228,10 +232,13 @@ POSTI AUTO E NORMATIVA: chiedi sempre quanti posti auto ha il parcheggio della s
 se sono piu' sedi) e, nella stessa domanda, se l'edificio e' esistente, nuovo o in ristrutturazione importante
 ("tipo_edificio"). Servono per verificare gli obblighi del DM 28/10/2025: senza i posti auto la verifica resta
 "da fare". Se l'utente non lo sa lascia null.
-LINEA ELETTRICA: chiedi la distanza in metri tra la cabina (o il contatore / quadro generale) e il parcheggio dove
-andranno le colonnine e salvala in "lunghezza_dorsale_m" (per sede). Se ha gia' un preventivo delle opere elettriche
-(dorsale, quadri, scavi) salvalo in "costo_infrastruttura_eur". Se non la sa lascia null: si assume una dorsale di
-30 m e i punti in fila lungo il parcheggio, ipotesi dichiarata nei risultati. Non insistere oltre una domanda.
+LINEA ELETTRICA: in UNA sola domanda per sede chiedi tre cose sul cantiere: (1) quanti metri ci sono dal quadro
+elettrico (o cabina / contatore) al parcheggio dove andranno le colonnine -> "lunghezza_dorsale_m"; (2) per portare
+la linea bisogna scavare in asfalto, in terra, oppure c'e' gia' una canalina o un cavidotto -> "tipo_scavo"
+("asfalto", "terra" o "canalina"); (3) il quadro attuale ha spazio e potenza libera -> "quadro_capiente" (true/false).
+"Non lo so" va benissimo: lascia null (si usano 30 m, scavo in asfalto e quadro nuovo, dichiarati nei risultati).
+Se ha gia' un preventivo delle opere elettriche (dorsale, quadri, scavi) salvalo in "costo_infrastruttura_eur".
+Non insistere oltre una domanda.
 WALLBOX DOMESTICHE: se pct_casa > 0 chiedi chi paga le wallbox a casa: l'azienda (true) o i dipendenti / rimborso
 dei soli kWh (false). Salva in "wallbox_a_carico_azienda". Se non lo sa lascia null (incluse nel CAPEX, prudente).
 CAMBIO AUTO: se le auto sono piu' dei punti chiedi se il cambio auto sulle colonnine sara' gestito con notifiche
@@ -511,7 +518,7 @@ def sedi_dal_profilo(profile: dict) -> list[dict]:
         # n_veicoli/mix della sede non vanno ereditati dal totale di flotta
         for k in ("n_veicoli", "n_phev", "n_bev", "n_bev_esistenti", "n_phev_esistenti",
                   "punti_ac_esistenti", "punti_dc_esistenti", "n_posti_auto",
-                  "lunghezza_dorsale_m", "costo_infrastruttura_eur",
+                  "lunghezza_dorsale_m", "costo_infrastruttura_eur", "tipo_scavo", "quadro_capiente",
                   "spesa_carburante_eur_anno", "conversioni_per_anno", "scadenze_nlt_mesi"):
             merged[k] = s.get(k)
         out.append(merged)
@@ -715,6 +722,8 @@ def payload_sede(sede: dict, economia: dict, catalogo: Optional[list] = None) ->
         "accesso_pubblico": _vero(sede.get("accesso_pubblico")) if sede.get("accesso_pubblico") is not None else False,
         # Infrastruttura elettrica (dorsale, quadri, scavi): distanza o costo da preventivo, se noti
         "lunghezza_dorsale_m": _num(sede.get("lunghezza_dorsale_m")),
+        "tipo_scavo": sede.get("tipo_scavo") or None,
+        "quadro_capiente": _sino(sede.get("quadro_capiente")),
         "costo_infrastruttura_eur": _num(sede.get("costo_infrastruttura_eur")),
         # Modelli reali dall'elenco flotta (None = medie standard)
         "flotta_modelli": flotta_modelli,
@@ -729,6 +738,14 @@ def _tipo_intervento(tipo_edificio) -> str:
     if "ristruttur" in t:
         return "ristrutturazione_importante"
     return "esistente"
+
+
+def _sino(v) -> Optional[bool]:
+    """True / False da si/no (anche testo); None se non lo sa."""
+    if isinstance(v, bool) or v is None:
+        return v
+    t = str(v).strip().lower()
+    return True if t in ("si", "sì", "yes", "true", "1") else False if t in ("no", "false", "0") else None
 
 
 def profile_to_analysis_payload(profile: dict, catalogo_default: Optional[list] = None) -> dict:

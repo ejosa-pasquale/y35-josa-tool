@@ -64,3 +64,20 @@ assert all(s["adeguamento_rete_eur"] == 0 for s in out["sedi"])
 _doc = costruisci_report(out, dict(ragione_sociale="Caso D"))
 assert any(b["t"] == "p" and "quota budgettaria" in b["testo"] for b in _doc.blocchi)
 print("quota budgettaria sedi piccole OK")
+
+# Linea graduale tra 5 e 7 colonnine, e computo voce per voce con le risposte sul cantiere
+from app.chat_analysis import _infrastruttura
+_s = out["sedi"][0]
+_base = dict(catalogo_hardware=_s["payload_usato"]["catalogo_hardware"], policy=_s["payload_usato"]["policy"])
+_ac = next(iter(_s["configurazione_raccomandata"]))
+_lin = {n: _infrastruttura({_ac: n}, {_ac: n}, _base)["totale_eur"] for n in range(1, 11)}
+assert _lin[4] == 6000 and _lin[4] < _lin[5] < _lin[6] < _lin[7] < _lin[8] < _lin[9]
+assert max(_lin[n + 1] - _lin[n] for n in range(1, 10)) < 6500, _lin          # niente salto a 5 colonnine
+_v8 = _infrastruttura({_ac: 8}, {_ac: 8}, dict(_base, lunghezza_dorsale_m=30))["totale_eur"]
+assert abs(_lin[8] - _v8) < 1                                                   # da 8 in su: computo pieno
+_terra = _infrastruttura({_ac: 3}, {_ac: 3}, dict(_base, tipo_scavo="Terra"))
+assert _terra["metodo_linea"] == "voce per voce" and _terra["risposte_cantiere"]["tipo_scavo"] == "terra"
+_can = _infrastruttura({_ac: 8}, {_ac: 8}, dict(_base, tipo_scavo="canalina già presente"))["totale_eur"]
+_q = _infrastruttura({_ac: 8}, {_ac: 8}, dict(_base, quadro_capiente=True))["totale_eur"]
+assert _can < _v8 and _q < _v8
+print("linea graduale e domande sul cantiere OK")

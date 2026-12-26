@@ -789,7 +789,16 @@ def costo_infrastruttura(req: dict, _=Depends(auth.richiede_accesso_valido)):
         lung = float(lung) if lung not in (None, "") else None
         if lung is not None and not 1 <= lung <= 1000:
             raise ValueError("Lunghezza della dorsale tra 1 e 1000 m.")
-        return costo_infrastruttura_da_config(cfg, req.get("catalogo_hardware") or [], req.get("policy") or {}, lung)
+        # stessa regola della chat: quota budgettaria sotto 5 colonnine, passaggio graduale fino a 8,
+        # computo voce per voce con distanza o scavo indicati
+        from app.chat_analysis import _infrastruttura
+        from josa_core.chat_engine import _sino
+        out = _infrastruttura(cfg, cfg, {"catalogo_hardware": req.get("catalogo_hardware") or [],
+                                         "policy": req.get("policy") or {}, "lunghezza_dorsale_m": lung,
+                                         "tipo_scavo": req.get("tipo_scavo"), "quadro_capiente": _sino(req.get("quadro_capiente"))})
+        if not out.get("totale_eur") and out.get("ipotesi"):
+            raise ValueError(out.get("metodo") or "Linea non stimata.")
+        return out
     except (ValueError, TypeError) as e:
         raise HTTPException(status_code=422, detail=str(e))
 

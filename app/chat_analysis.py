@@ -625,7 +625,7 @@ def _stress_gruppo(sedi_out: list) -> Optional[dict]:
 def _infrastruttura(cfg: dict, nuovi: dict, p: dict) -> dict:
     """Costo della linea della sede per i punti nuovi. Con un preventivo indicato vale quello
     (tutto in quota fissa); con punti gia' installati si assume una linea nuova dedicata ai punti nuovi."""
-    from josa_core.costo_infrastruttura import costo_infrastruttura_da_config
+    from josa_core.costo_infrastruttura import costo_infrastruttura_da_config, tipo_scavo_norm
     if p.get("costo_infrastruttura_eur") is not None:
         v = float(p["costo_infrastruttura_eur"])
         return {"totale_eur": v, "quota_fissa_eur": v, "quota_variabile_eur": 0.0, "min_eur": v, "max_eur": v,
@@ -635,33 +635,85 @@ def _infrastruttura(cfg: dict, nuovi: dict, p: dict) -> dict:
         return {"totale_eur": 0.0, "quota_fissa_eur": 0.0, "quota_variabile_eur": 0.0, "min_eur": 0.0, "max_eur": 0.0,
                 "voci": [], "categorie": {}, "da_preventivo": False, "ipotesi": None, "metodo": "Nessun punto nuovo."}
     n_punti = int(sum(int(v) for v in cfg.values()))
+    n_nuovi = int(sum(int(v) for v in nuovi.values()))
     soglia = int(ipotesi_y35.valore("soglia_punti_linea_forfait", 5))
-    if n_punti < soglia and not p.get("lunghezza_dorsale_m"):
-        eur_punto = float(ipotesi_y35.valore("linea_forfait_eur_punto", 1500))
-        n_nuovi = int(sum(int(v) for v in nuovi.values()))
+    pieno = max(soglia, int(ipotesi_y35.valore("punti_linea_voce_per_voce", 8)))
+    eur_punto = float(ipotesi_y35.valore("linea_forfait_eur_punto", 1500))
+    scavo = tipo_scavo_norm(p.get("tipo_scavo"))
+    quadro = p.get("quadro_capiente")
+    quadro = None if quadro is None else bool(quadro)
+    # distanza o tipo di scavo indicati dal cliente: computo voce per voce a qualunque taglia
+    dati_cantiere = bool(p.get("lunghezza_dorsale_m")) or scavo is not None
+    risposte = _risposte_cantiere(p.get("lunghezza_dorsale_m"), scavo, quadro)
+    if n_punti < soglia and not dati_cantiere:
         v = round(eur_punto * n_nuovi, 2)
         return {"totale_eur": v, "quota_fissa_eur": 0.0, "quota_variabile_eur": v, "min_eur": v, "max_eur": v,
                 "voci": [], "categorie": {}, "da_preventivo": False, "forfait_sede_piccola": True,
-                "eur_per_punto": eur_punto, "punti_nuovi": n_nuovi,
+                "eur_per_punto": eur_punto, "punti_nuovi": n_nuovi, "metodo_linea": "quota budgettaria",
+                "risposte_cantiere": risposte,
                 "metodo": f"Sede con {n_punti} punti in totale (meno di {soglia}): linea elettrica come quota "
-                          f"budgettaria di {eur_punto:,.0f} € per punto nuovo.".replace(",", "."),
+                          f"budgettaria di {_e(eur_punto)} € per punto nuovo.",
                 "ipotesi": f"sede con meno di {soglia} colonnine ({n_punti}): il costo della linea è una quota budgettaria di "
-                           f"{eur_punto:,.0f} € a colonnina, {v:,.0f} €, da confermare con il sopralluogo ".replace(",", ".") +
-                           "(un preventivo o la distanza dal quadro indicati dal cliente prevalgono)"}
+                           f"{_e(eur_punto)} € a colonnina, {_e(v)} €, da confermare con il sopralluogo "
+                           "(un preventivo, la distanza dal quadro o il tipo di scavo indicati dal cliente prevalgono)"}
     try:
         out = costo_infrastruttura_da_config(cfg, p["catalogo_hardware"], p["policy"], p.get("lunghezza_dorsale_m"),
-                                             punti=nuovi)
+                                             punti=nuovi, tipo_scavo=scavo, quadro_capiente=quadro)
     except ValueError as e:
         return {"totale_eur": 0.0, "quota_fissa_eur": 0.0, "quota_variabile_eur": 0.0, "min_eur": 0.0, "max_eur": 0.0,
                 "voci": [], "categorie": {}, "da_preventivo": False, "metodo": str(e),
                 "ipotesi": f"linea elettrica non stimata ({e}): esclusa dal CAPEX, da quotare"}
     out["da_preventivo"] = False
+    out["risposte_cantiere"] = risposte
+    out["metodo_linea"] = "voce per voce"
     L = out["dorsale"]["lunghezza_m"]
-    out["ipotesi"] = None if p.get("lunghezza_dorsale_m") else (
-        f"linea elettrica stimata con dorsale di {L:.0f} m dalla cabina o dal contatore (distanza non indicata) e "
-        f"punti in fila lungo il parcheggio ogni {out.get('passo_stalli_m', 2.5):g} m, "
-        f"{out['totale_eur']:,.0f} € (±25%, colonnine escluse)".replace(",", "."))
+    if n_punti < pieno and not dati_cantiere:
+        # passaggio graduale: da soglia a 'pieno' punti il peso del computo voce per voce cresce
+        # in modo lineare, il resto e' quota budgettaria (niente salto a 5 colonnine)
+        w = (n_punti - soglia + 1) / (pieno - soglia + 1)
+        voce = out["totale_eur"]
+        tot = round((1 - w) * eur_punto * n_nuovi + w * voce, 2)
+        k = tot / voce if voce else 0.0
+        for x in out["voci"]:
+            x["importo_eur"] = round(x["importo_eur"] * k, 2)
+        out["categorie"] = {c: round(v * k, 2) for c, v in out["categorie"].items()}
+        for c in ("ingegneria_eur", "oneri_sicurezza_eur", "sottototale_eur", "quota_fissa_eur", "quota_variabile_eur"):
+            out[c] = round(out[c] * k, 2)
+        out.update(totale_eur=tot, min_eur=round(tot * 0.75, 2), max_eur=round(tot * 1.25, 2),
+                   metodo_linea="graduale", peso_voce_per_voce=round(w, 3), voce_per_voce_eur=voce,
+                   quota_budgettaria_eur=round(eur_punto * n_nuovi, 2), eur_per_punto=eur_punto)
+        out["ipotesi"] = (f"sede con {n_punti} colonnine (da {soglia} a {pieno - 1}): linea come media tra la quota budgettaria "
+                          f"di {_e(eur_punto)} € a colonnina e il computo voce per voce ({_e(voce)} €), con peso "
+                          f"{w * 100:.0f}% al computo: {_e(tot)} € (±25%), da confermare con il sopralluogo; "
+                          + _testo_risposte(risposte))
+        return out
+    out["ipotesi"] = (f"linea elettrica stimata voce per voce, {_e(out['totale_eur'])} € (±25%, colonnine escluse); "
+                      + _testo_risposte(risposte) +
+                      f"; punti in fila lungo il parcheggio ogni {out.get('passo_stalli_m', 2.5):g} m".replace(".", ","))
     return out
+
+
+def _e(v: float) -> str:
+    """Euro interi con il punto delle migliaia."""
+    return f"{float(v):,.0f}".replace(",", ".")
+
+
+def _risposte_cantiere(lunghezza, scavo, quadro) -> dict:
+    """Le tre domande sul cantiere della sede: risposta del cliente o None (non lo sa)."""
+    return {"lunghezza_dorsale_m": float(lunghezza) if lunghezza else None, "tipo_scavo": scavo,
+            "quadro_capiente": quadro}
+
+
+def _testo_risposte(r: dict) -> str:
+    from josa_core.costo_infrastruttura import LUNGHEZZA_DORSALE_STANDARD_M, SCAVO
+    parti = [f"distanza dal quadro {r['lunghezza_dorsale_m']:g} m (cliente)" if r["lunghezza_dorsale_m"] else
+             f"distanza dal quadro non indicata: {LUNGHEZZA_DORSALE_STANDARD_M:g} m",
+             f"{SCAVO[r['tipo_scavo']]['testo']} (cliente)" if r["tipo_scavo"] else
+             "tipo di scavo non indicato: asfalto",
+             ("quadro esistente con spazio e potenza liberi (cliente)" if r["quadro_capiente"] else
+              "quadro esistente senza spazio o potenza liberi (cliente): quadro generale nuovo; potenza da verificare col distributore")
+             if r["quadro_capiente"] is not None else "spazio nel quadro non indicato: quadro generale nuovo"]
+    return ", ".join(parti)
 
 
 def _normativa(p: dict, cfg: dict, cat: list) -> Optional[dict]:

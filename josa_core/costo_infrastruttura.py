@@ -67,6 +67,32 @@ PREZZI = {
 
 LUNGHEZZA_DORSALE_STANDARD_M = 30.0   # cabina/contatore -> parcheggio, se non indicata
 
+# Domande sul cantiere (stime Y35 del 26/12/2026, da tarare sui consuntivi EV Field Service).
+# Tipo di scavo: fattori su (ore di scavo, noli e ripristino, tubi). Non indicato = asfalto (prudente,
+# e' il computo del report Muno).
+SCAVO = {
+    "asfalto": {"scavo": 1.0, "ripristino": 1.0, "tubi": 1.0, "testo": "scavo in asfalto"},
+    "terra": {"scavo": 0.6, "ripristino": 0.45, "tubi": 1.0, "testo": "scavo in terra o verde"},
+    "canalina": {"scavo": 0.0, "ripristino": 0.0, "tubi": 0.5, "testo": "canalina o cavidotto già presente, senza scavo"},
+}
+# Quadro esistente con spazio e potenza libera: al posto del quadro generale nuovo basta l'interruttore
+# di partenza nel quadro esistente (quota del costo e delle ore del quadro generale).
+QUOTA_QUADRO_CAPIENTE = 0.3
+
+
+def tipo_scavo_norm(v) -> Optional[str]:
+    """'asfalto' / 'terra' / 'canalina' dal testo dell'utente; None se non lo sa."""
+    t = str(v or "").strip().lower()
+    if not t or "non" in t and "so" in t:
+        return None
+    if "canal" in t or "cavidott" in t or "esist" in t or "gia" in t or "già" in t:
+        return "canalina"
+    if "terr" in t or "verde" in t or "prato" in t or "ghiaia" in t:
+        return "terra"
+    if "asfalt" in t or "cement" in t or "pav" in t or "betonell" in t:
+        return "asfalto"
+    return None
+
 
 def _a_soglia(tab: dict, v: float) -> float:
     return next(x for k, x in sorted(tab.items()) if v <= k)
@@ -106,7 +132,8 @@ def dimensiona_dorsale(p_kw: float, l_m: float) -> dict:
 def costo_infrastruttura(n_ac: int, n_dc: int, potenza_dorsale_kw: float,
                          lunghezza_dorsale_m: Optional[float] = None, dlm: Optional[bool] = None,
                          sezione_mm2: Optional[float] = None, in_a: Optional[int] = None,
-                         potenza_ac_kw: float = 11.0, prezzi: Optional[dict] = None) -> dict[str, Any]:
+                         potenza_ac_kw: float = 11.0, prezzi: Optional[dict] = None,
+                         tipo_scavo: Optional[str] = None, quadro_capiente: Optional[bool] = None) -> dict[str, Any]:
     """Computo della linea di una sede (colonnine escluse).
 
     n_ac / n_dc: punti da alimentare; potenza_dorsale_kw: potenza per cui si predispone la dorsale
@@ -114,6 +141,14 @@ def costo_infrastruttura(n_ac: int, n_dc: int, potenza_dorsale_kw: float,
     (standard 30 m); dlm: misuratore e interfaccia DLM (default: se la potenza nominale dei punti AC
     supera la potenza di dorsale). sezione_mm2 / in_a: per imporre la dorsale di un progetto."""
     P = dict(PREZZI, **(prezzi or {}))
+    scavo = SCAVO.get(tipo_scavo or "asfalto", SCAVO["asfalto"])
+    P["scavo_ore_m"] = P["scavo_ore_m"] * scavo["scavo"]
+    P["noli_ripristino_eur_m"] = P["noli_ripristino_eur_m"] * scavo["ripristino"]
+    P["tubi_dorsale_eur_m"] = {k: v * scavo["tubi"] for k, v in P["tubi_dorsale_eur_m"].items()}
+    P["tubi_distribuzione_eur_m"] = P["tubi_distribuzione_eur_m"] * scavo["tubi"]
+    if quadro_capiente:
+        P["quadro_generale_eur"] = {k: v * QUOTA_QUADRO_CAPIENTE for k, v in P["quadro_generale_eur"].items()}
+        P["quadro_generale_ore"] = {k: v * QUOTA_QUADRO_CAPIENTE for k, v in P["quadro_generale_ore"].items()}
     n = int(n_ac) + int(n_dc)
     if n <= 0:
         return {"totale_eur": 0.0, "min_eur": 0.0, "max_eur": 0.0, "quota_fissa_eur": 0.0,
@@ -141,7 +176,9 @@ def costo_infrastruttura(n_ac: int, n_dc: int, potenza_dorsale_kw: float,
                      "importo_eur": round(importo, 2)})
 
     # QUADRI
-    voce("Quadri", "Dorsale", True, f"Quadro generale (scaricatore, differenziali, spie), interruttore {dz['in_a']} A",
+    voce("Quadri", "Dorsale", True, (f"Interruttore di partenza {dz['in_a']} A nel quadro esistente (spazio e potenza liberi)"
+                                     if quadro_capiente else
+                                     f"Quadro generale (scaricatore, differenziali, spie), interruttore {dz['in_a']} A"),
          "1 a corpo", _a_soglia(P["quadro_generale_eur"], dz["in_a"]))
     if dlm:
         voce("Quadri", "Dorsale", True, "Misuratore e interfaccia per il DLM", "1 a corpo", P["misuratore_dlm_eur"])
@@ -203,6 +240,7 @@ def costo_infrastruttura(n_ac: int, n_dc: int, potenza_dorsale_kw: float,
     return {
         "punti": n, "punti_ac": int(n_ac), "punti_dc": int(n_dc), "dlm": bool(dlm),
         "dorsale": dict(dz, lunghezza_m=L), "lunghezza_distribuzione_m": round(trincea, 1),
+        "tipo_scavo": tipo_scavo, "quadro_capiente": quadro_capiente,
         "lunghezza_linee_punto_m": round(l_linee, 1),
         "voci": voci, "categorie": categorie,
         "sottototale_eur": round(sottototale, 2),
@@ -224,7 +262,8 @@ def _is_dc(nome: str) -> bool:
 
 def costo_infrastruttura_da_config(config: dict, catalogo: list, policy: Optional[dict] = None,
                                    lunghezza_dorsale_m: Optional[float] = None,
-                                   punti: Optional[dict] = None) -> dict[str, Any]:
+                                   punti: Optional[dict] = None, tipo_scavo: Optional[str] = None,
+                                   quadro_capiente: Optional[bool] = None) -> dict[str, Any]:
     """Dalla configurazione del motore: punti AC/DC (punti = solo i nuovi, se indicati), potenza di
     dorsale = limite DLM della sede (p_shaving, altrimenti p_rete) + potenza dei DC, senza superare
     la potenza nominale installata."""
@@ -242,4 +281,5 @@ def costo_infrastruttura_da_config(config: dict, catalogo: list, policy: Optiona
         p_dorsale = min(p_dorsale, max(float(limite), p_dc))
     ac_kw = max([kw.get(k, 22.0) for k, v in config.items() if v and not _is_dc(k)] or [22.0])
     return costo_infrastruttura(n_ac, n_dc, p_dorsale, lunghezza_dorsale_m,
-                                dlm=(p_ac > p_ac_dorsale + 1e-6) if n_ac else False, potenza_ac_kw=ac_kw)
+                                dlm=(p_ac > p_ac_dorsale + 1e-6) if n_ac else False, potenza_ac_kw=ac_kw,
+                                tipo_scavo=tipo_scavo, quadro_capiente=quadro_capiente)
