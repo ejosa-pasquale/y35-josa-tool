@@ -1193,7 +1193,8 @@ def costruisci_report(analisi: dict, cliente: dict, grafici=None) -> Doc:
             righe.append([lab, fmt(econ[k]), origine])
     if righe:
         d.tab("Prezzi usati nel calcolo", ["Voce", "Valore", "Origine"], righe, allinea="lrl", larghezze=[3, 2.4, 3.6])
-        nota_iva = ("Nota sull'IVA: tutti i prezzi, i costi e i risparmi dello studio sono senza IVA, per confrontare carburante "
+        nota_iva = ("Nota sull'IVA: valori senza IVA. L'effetto dell'IVA non detraibile va valutato con il commercialista "
+                    "del cliente. Tutti i prezzi, i costi e i risparmi dello studio sono senza IVA, per confrontare carburante "
                     "ed elettricità alla pari. I costi standard Y35 di colonnine, wallbox domestiche e quota della linea nelle "
                     "sedi piccole sono listini IVA inclusa divisi per 1,22 (colonnina AC 2.500 € → 2.049 €, wallbox domestica 2.000 € → 1.639 €); wallbox domestica "
                     "e quota della linea valgono entro 10 m dal contatore. I preventivi del cliente valgono come indicati.")
