@@ -71,7 +71,10 @@ r_def = calcola_confronto({"gruppi": [{"km_anno": 30000}], "mix": {"azienda": 10
 assert vicino(r_def["gruppi"][0]["kwh_100km_con_perdite"], 18.02)
 assert r_def["prezzi"]["gasolio"]["fonte"].startswith("MIMIT")   # prezzo di riferimento dal file dati
 assert r_def["prezzi"]["gasolio"]["data"] and r_def["prezzi"]["gasolio"]["fonte"].startswith("MIMIT")
-assert r_def["prezzi"]["canali"][0]["prezzo"]["fonte"].startswith("Eurostat")
+assert r_def["prezzi"]["canali"][0]["prezzo"]["fonte"].startswith("Standard Y35")   # stesso prezzo in azienda di tutto il tool
+assert r_def["prezzi"]["canali"][0]["prezzo"]["valore"] == 0.26 and not r_def["prezzi"]["canali"][0]["prezzo"]["iva_inclusa"]
+# il gasolio resta IVA inclusa come pubblicato dal MIMIT: la pagina toglie l'IVA una volta sola
+assert r_def["prezzi"]["gasolio"]["valore"] == 2.124 and r_def["prezzi"]["gasolio"]["iva_inclusa"]
 
 # Mix che non somma a 100%: errore chiaro
 for mix in ({"azienda": 50}, {"azienda": 60, "casa": 50}):

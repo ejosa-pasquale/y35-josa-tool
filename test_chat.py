@@ -40,7 +40,7 @@ print("[chat] mix PHEV/BEV in due gruppi con batteria e consumi calibrati")
 # --- 3. Niente valori nascosti ---
 p = profile_to_analysis_payload(dict(BASE, n_bev=8))
 assert p["budget_max_eur"] == BUDGET_SENZA_VINCOLO_EUR and not p["budget_indicato"]
-assert any("energia in azienda: 0.32" in x and "ipotesi standard Y35" in x for x in p["ipotesi"])
+assert any("energia in azienda: 0.26" in x and "ipotesi standard Y35, senza IVA" in x for x in p["ipotesi"])
 p = profile_to_analysis_payload(dict(BASE, n_bev=8, budget_eur=50000, prezzo_energia_aziendale_eur_kwh=0.25))
 assert p["budget_max_eur"] == 50000 and not any("energia in azienda" in x for x in p["ipotesi"])
 try:

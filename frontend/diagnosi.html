@@ -453,7 +453,7 @@ async function sede(){
 }
 const facoltativo = id => val(id) === '' ? null : num(id);
 function energia(){
-  const e = {prezzo_privato_eur_kwh: 0.32, prezzo_pubblico_eur_kwh: 0.69};
+  const e = {prezzo_privato_eur_kwh: 0.26, prezzo_pubblico_eur_kwh: 0.566}  // standard Y35 senza IVA;
   const f = {prezzo_f1_eur_kwh: facoltativo('pf1'), prezzo_f2_eur_kwh: facoltativo('pf2'), prezzo_f3_eur_kwh: facoltativo('pf3')};
   if (Object.values(f).some(v => v !== null)) e.prezzi_fasce = f;
   return e;

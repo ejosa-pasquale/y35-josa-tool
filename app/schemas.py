@@ -217,9 +217,9 @@ def _ip(voce, riserva):
 class FuelCostsIn(BaseModel):
     # default dalla tabella ipotesi: auto diesel di oggi 6,9 l/100 km reali (OBFCM), gasolio MIMIT
     diesel_km_l: float = Field(default_factory=lambda: round(100.0 / _ip("auto_diesel_l100km", 6.9), 2), gt=0)
-    diesel_eur_l: float = Field(default_factory=lambda: _ip("prezzo_gasolio_eur_l", 2.124), gt=0)
+    diesel_eur_l: float = Field(default_factory=lambda: _ip("prezzo_gasolio_eur_l", 1.741), gt=0)
     # benzina delle PHEV a batteria scarica (MIMIT)
-    benzina_eur_l: float = Field(default_factory=lambda: _ip("prezzo_benzina_eur_l", 1.865), gt=0)
+    benzina_eur_l: float = Field(default_factory=lambda: _ip("prezzo_benzina_eur_l", 1.529), gt=0)
     staff_eur_h: float = Field(default=20.0, ge=0)
 
 
@@ -235,8 +235,9 @@ class PrezziFasceIn(BaseModel):
 
 
 class EnergyCosts(BaseModel):
-    prezzo_privato_eur_kwh: float = Field(default=0.25, ge=0)
-    prezzo_pubblico_eur_kwh: float = Field(default=0.55, ge=0)
+    # standard Y35 senza IVA dalla tabella ipotesi (un prezzo del cliente prevale)
+    prezzo_privato_eur_kwh: float = Field(default_factory=lambda: _ip("prezzo_energia_aziendale_eur_kwh", 0.26), ge=0)
+    prezzo_pubblico_eur_kwh: float = Field(default_factory=lambda: _ip("prezzo_energia_pubblica_eur_kwh", 0.566), ge=0)
     prezzo_domestico_eur_kwh: Optional[float] = Field(default=None, ge=0, description="Tariffa energia ricaricata a casa del dipendente (ricarica ibrida). Se non specificato, usa lo stesso prezzo della ricarica privata aziendale.")
     prezzi_fasce: Optional[PrezziFasceIn] = Field(default=None, description=(
         "Flessibilita' energetica: prezzi per fascia oraria F1/F2/F3 dell'energia in sede. "
@@ -442,9 +443,9 @@ class TCOPowertrainRequest(BaseModel):
     readiness_domestica_pct: float = Field(default=0.0, ge=0, le=100, description="Quota di ricarica a casa; puo' essere 0")
     copertura_aziendale_pct: float = Field(default=100.0, ge=0, le=100,
         description="Quota della ricarica non domestica fatta in sede (100 = infrastruttura aziendale, 0 = solo pubblica)")
-    prezzo_domestico_eur_kwh: float = Field(default=0.26, ge=0)
-    prezzo_aziendale_eur_kwh: float = Field(default=0.32, ge=0)
-    prezzo_pubblico_eur_kwh: float = Field(default=0.69, ge=0)
+    prezzo_domestico_eur_kwh: float = Field(default_factory=lambda: _ip("prezzo_energia_domestica_eur_kwh", 0.26), ge=0)
+    prezzo_aziendale_eur_kwh: float = Field(default_factory=lambda: _ip("prezzo_energia_aziendale_eur_kwh", 0.26), ge=0)
+    prezzo_pubblico_eur_kwh: float = Field(default_factory=lambda: _ip("prezzo_energia_pubblica_eur_kwh", 0.566), ge=0)
     quota_elettrica_phev_pct: float = Field(default=70.0, ge=0, le=100)
 
 

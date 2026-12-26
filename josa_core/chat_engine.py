@@ -76,13 +76,13 @@ from josa_core import ipotesi as _ip   # tabella unica delle ipotesi, con fonte 
 
 
 STANDARD_Y35 = {
-    "prezzo_energia_aziendale_eur_kwh": float(_ip.valore("prezzo_energia_aziendale_eur_kwh", 0.32)),
+    "prezzo_energia_aziendale_eur_kwh": float(_ip.valore("prezzo_energia_aziendale_eur_kwh", 0.26)),
     "prezzo_energia_domestica_eur_kwh": float(_ip.valore("prezzo_energia_domestica_eur_kwh", 0.26)),
-    "prezzo_energia_pubblica_eur_kwh": float(_ip.valore("prezzo_energia_pubblica_eur_kwh", 0.69)),
+    "prezzo_energia_pubblica_eur_kwh": float(_ip.valore("prezzo_energia_pubblica_eur_kwh", 0.566)),
     # carburante dell'auto di oggi (gasolio) e della parte a benzina delle PHEV: prezzi medi
-    # self service MIMIT, IVA inclusa, dal file prezzi_riferimento.json
-    "prezzo_carburante_eur_l": float(_ip.valore("prezzo_gasolio_eur_l", 2.124)),
-    "prezzo_benzina_eur_l": float(_ip.valore("prezzo_benzina_eur_l", 1.865)),
+    # self service MIMIT dal file prezzi_riferimento.json, senza IVA (tolta in ipotesi.py)
+    "prezzo_carburante_eur_l": float(_ip.valore("prezzo_gasolio_eur_l", 1.741)),
+    "prezzo_benzina_eur_l": float(_ip.valore("prezzo_benzina_eur_l", 1.529)),
     # consumo reale dell'auto diesel di oggi (OBFCM, Commissione europea COM(2024) 122)
     "consumo_carburante_l100km": float(_ip.valore("auto_diesel_l100km", 6.9)),
     "presenza_pct": float(_ip.valore("presenza_pct", 90.0)),
@@ -546,7 +546,7 @@ def parametri_economici(profile: dict) -> tuple[dict, list[str]]:
         v = _num(profile.get(k))
         if v is None:
             v = STANDARD_Y35[k]
-            ipotesi.append(f"{nome}: {v:g} {um} (ipotesi standard Y35)")
+            ipotesi.append(f"{nome}: {v:g} {um} (ipotesi standard Y35" + (", senza IVA)" if k.startswith("prezzo") else ")"))
         out[k] = v
     out["giorni_lavorativi_anno"] = STANDARD_Y35["giorni_lavorativi_anno"]
     # Flessibilita' energetica: prezzi per fascia oraria in sede. Una fascia non indicata

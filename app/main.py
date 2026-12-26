@@ -18,6 +18,7 @@ from fastapi.responses import FileResponse
 
 from . import auth, engine, schemas
 from josa_core.utils import TASSO_SCONTO_DEFAULT
+from josa_core import ipotesi as _ipotesi   # prezzi standard senza IVA
 
 app = FastAPI(
     title="Y35 / JoSa Sizing Engine API",
@@ -691,8 +692,8 @@ def hybrid_roi(req: dict, _=Depends(auth.richiede_accesso_valido)):
             consumo_elettrico_kwh_km=float(req.get("consumo_elettrico_kwh_km", 0.18)),
             consumo_benzina_l100km=float(req.get("consumo_benzina_l100km", 6.0)),
             consumo_benzina_diesel_l100km=float(req.get("consumo_benzina_diesel_l100km", 8.0)),
-            prezzo_benzina_eur_l=float(req.get("prezzo_benzina_eur_l", 1.85)),
-            prezzo_energia_kwh=float(req.get("prezzo_energia_kwh", 0.25)),
+            prezzo_benzina_eur_l=float(req.get("prezzo_benzina_eur_l", _ipotesi.valore("prezzo_benzina_eur_l", 1.529))),
+            prezzo_energia_kwh=float(req.get("prezzo_energia_kwh", _ipotesi.valore("prezzo_energia_aziendale_eur_kwh", 0.26))),
             infra_capex_eur=float(req.get("infra_capex_eur", 5000.0)),
             infra_om_annuo_eur=float(req.get("infra_om_annuo_eur", 200.0)),
             orizzonte_anni=int(req.get("orizzonte_anni", 10)),
@@ -886,8 +887,8 @@ def business_report(req: dict, _=Depends(auth.richiede_accesso_valido)):
             fleet_cons_avg=fleet_cons,
             budget_max=budget_max,
             p_shaving=float(policy.p_shaving_kw),
-            c_pri_medio=float(tco_params.get("c_pri_medio", 0.25)),
-            c_pub=float(tco_params.get("c_pub", 0.65)),
+            c_pri_medio=float(tco_params.get("c_pri_medio", _ipotesi.valore("prezzo_energia_aziendale_eur_kwh", 0.26))),
+            c_pub=float(tco_params.get("c_pub", _ipotesi.valore("prezzo_energia_pubblica_eur_kwh", 0.566))),
             km_l=fuel_br.diesel_km_l,
             e_l=fuel_br.diesel_eur_l,
             c_mnt_die=float(tco_params.get("c_mnt_die", 0.08)),

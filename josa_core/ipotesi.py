@@ -1,8 +1,11 @@
 """Tabella unica delle ipotesi standard Y35 (consumi, km, giorni, costi), con fonte e data.
 
 I valori stanno in ipotesi_y35.json; i prezzi dei carburanti in
-confronto_costi/prezzi_riferimento.json (MIMIT). Si usano solo quando il cliente non
-indica il dato: chi li usa lo dichiara nella lista delle ipotesi dello studio.
+confronto_costi/prezzi_riferimento.json (MIMIT, pubblicati IVA inclusa). Tutti i prezzi
+standard dello studio sono senza IVA: ai carburanti l'IVA si toglie qui, una volta sola
+(la pagina /confronto legge invece il file direttamente e gestisce l'IVA da se').
+Si usano solo quando il cliente non indica il dato: chi li usa lo dichiara nella lista
+delle ipotesi dello studio.
 """
 from __future__ import annotations
 
@@ -12,21 +15,30 @@ from pathlib import Path
 
 QUI = Path(__file__).parent
 
-_PREZZI = {"prezzo_gasolio_eur_l": ("gasolio", "Gasolio, prezzo medio self service"),
-           "prezzo_benzina_eur_l": ("benzina", "Benzina, prezzo medio self service")}
+_PREZZI = {"prezzo_gasolio_eur_l": ("gasolio", "Gasolio, prezzo medio self service, senza IVA"),
+           "prezzo_benzina_eur_l": ("benzina", "Benzina, prezzo medio self service, senza IVA")}
 
 
 @lru_cache(maxsize=1)
 def _voci() -> dict:
     voci = dict(json.loads((QUI / "ipotesi_y35.json").read_text(encoding="utf-8"))["voci"])
     try:
-        prezzi = json.loads((QUI / "confronto_costi" / "prezzi_riferimento.json").read_text(encoding="utf-8"))["prezzi"]
+        rif = json.loads((QUI / "confronto_costi" / "prezzi_riferimento.json").read_text(encoding="utf-8"))
+        prezzi = rif["prezzi"]
+        iva_pct = float(rif.get("iva_pct_default", 22.0))
         for voce, (chiave, descr) in _PREZZI.items():
             p = prezzi.get(chiave)
             if p:
-                voci[voce] = {"descrizione": descr, "valore": p["valore"], "unita": p.get("unita", "EUR/l"),
-                              "fonte": p.get("fonte", ""), "data": p.get("data", ""), "url": p.get("url", ""),
-                              "iva_inclusa": p.get("iva_inclusa")}
+                valore, fonte = float(p["valore"]), p.get("fonte", "")
+                if p.get("iva_inclusa"):
+                    lordo = valore
+                    valore = round(lordo / (1.0 + iva_pct / 100.0), 3)
+                    num = lambda x, d: f"{x:.{d}f}".replace(".", ",")
+                    fonte = (f"{fonte}: {num(lordo, 3)} EUR/l IVA inclusa / {num(1 + iva_pct / 100, 2)} = "
+                             f"{num(valore, 3)} senza IVA")
+                voci[voce] = {"descrizione": descr, "valore": valore, "unita": p.get("unita", "EUR/l"),
+                              "fonte": fonte, "data": p.get("data", ""), "url": p.get("url", ""),
+                              "iva_inclusa": False}
     except (OSError, ValueError, KeyError):
         pass
     return voci

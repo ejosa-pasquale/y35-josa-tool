@@ -25,7 +25,8 @@ assert len(_tabs) == 2 and [r[0] for r in _tabs[0]["righe"]] == ["Palazzolo", "A
 g, ps = out["gruppo"], out["gruppo"]["per_sede"]
 assert [r["nome"] for r in ps] == ["Palazzolo", "Arzignano", "Castelfranco"]
 pal = ps[0]
-assert pal["payback_mesi"] == 48 and abs(pal["van_eur"] - 2698) <= 50 and abs(pal["van_10_anni_eur"] - 42748) <= 50, pal
+# benzina delle PHEV a batteria scarica: standard MIMIT senza IVA (1,529 EUR/l), dal 26/12/2026
+assert pal["payback_mesi"] == 46 and abs(pal["van_eur"] - 5991) <= 50 and abs(pal["van_10_anni_eur"] - 48564) <= 50, pal
 assert abs(sum(r["van_eur"] for r in ps) - g["business_case"]["van_eur"]) <= 2
 assert abs(sum(r["van_10_anni_eur"] for r in ps) - g["business_case"]["van_10_anni_eur"]) <= 2
 assert abs(sum(r["capex_eur"] for r in ps) - g["capex_eur"]) <= 2

@@ -1,7 +1,7 @@
 {
   "libreria": "Prezzi di riferimento per il confronto Gasolio vs Elettrico",
-  "versione": "2026.12-2",
-  "data_caricamento": "2026-12-25",
+  "versione": "2026.12-3",
+  "data_caricamento": "2026-12-26",
   "note": "Valori di partenza modificabili dall'utente. Ogni prezzo riporta fonte, data e se e' espresso IVA inclusa. Aggiornare questo file (non il codice) quando escono nuovi dati. I canali casa, pubblico AC e pubblico DC non hanno un default: il prezzo lo inserisce l'utente.",
   "iva_pct_default": 22.0,
   "iva_fonte": "DPR 633/1972, art. 16 (aliquota ordinaria)",
@@ -23,12 +23,12 @@
       "url": "https://www.mimit.gov.it/it/prezzo-medio-carburanti"
     },
     "energia_azienda": {
-      "valore": 0.225,
+      "valore": 0.26,
       "unita": "EUR/kWh",
       "iva_inclusa": false,
-      "fonte": "Eurostat, prezzi dell'energia elettrica per utenti non domestici (nrg_pc_205), Italia, IVA e imposte recuperabili escluse",
-      "data": "2026-S1",
-      "url": "https://ec.europa.eu/eurostat/databrowser/view/nrg_pc_205/default/table"
+      "fonte": "Standard Y35 (stesso valore di tutto il tool): PUN medio dicembre 2025 - novembre 2026 (GME) x 1,10 + 0,0845 EUR/kWh di fornitore, trasporto, oneri e accisa = 0,259. Controllo: Eurostat nrg_pc_205, aziende 20-500 MWh/anno, 1o semestre 2026, 0,258",
+      "data": "2026-12-26",
+      "url": "https://www.mercatoelettrico.org/it-it/Home/Esiti/Elettricita/MGP/Statistiche/DatiStorici"
     }
   },
   "offerta_verifica": {
