@@ -656,23 +656,28 @@ def _infrastruttura(cfg: dict, nuovi: dict, p: dict) -> dict:
                 "ipotesi": f"sede con meno di {soglia} colonnine ({n_punti}): il costo della linea è una quota budgettaria di "
                            f"{_e(eur_punto)} € a colonnina, {_e(v)} €, da confermare con il sopralluogo "
                            "(un preventivo, la distanza dal quadro o il tipo di scavo indicati dal cliente prevalgono)"}
+    calcola = lambda piccola: costo_infrastruttura_da_config(  # noqa: E731
+        cfg, p["catalogo_hardware"], p["policy"], p.get("lunghezza_dorsale_m"), punti=nuovi,
+        tipo_scavo=scavo, quadro_capiente=quadro, sede_piccola=piccola)
     try:
-        out = costo_infrastruttura_da_config(cfg, p["catalogo_hardware"], p["policy"], p.get("lunghezza_dorsale_m"),
-                                             punti=nuovi, tipo_scavo=scavo, quadro_capiente=quadro)
+        out = calcola(n_punti < soglia)
+        piccola = calcola(True) if soglia <= n_punti < pieno and dati_cantiere else None
     except ValueError as e:
         return {"totale_eur": 0.0, "quota_fissa_eur": 0.0, "quota_variabile_eur": 0.0, "min_eur": 0.0, "max_eur": 0.0,
                 "voci": [], "categorie": {}, "da_preventivo": False, "metodo": str(e),
                 "ipotesi": f"linea elettrica non stimata ({e}): esclusa dal CAPEX, da quotare"}
     out["da_preventivo"] = False
     out["risposte_cantiere"] = risposte
-    out["metodo_linea"] = "voce per voce"
+    out["metodo_linea"] = "voce per voce, sede piccola" if out.get("sede_piccola") else "voce per voce"
     L = out["dorsale"]["lunghezza_m"]
-    if n_punti < pieno and not dati_cantiere:
-        # passaggio graduale: da soglia a 'pieno' punti il peso del computo voce per voce cresce
-        # in modo lineare, il resto e' quota budgettaria (niente salto a 5 colonnine)
+    if soglia <= n_punti < pieno:
+        # passaggio graduale: da soglia a 'pieno' punti il peso del computo completo cresce in modo
+        # lineare; il resto e' il valore da sede piccola (quota budgettaria se il cliente non ha dato
+        # distanza o scavo, altrimenti computo da sede piccola)
         w = (n_punti - soglia + 1) / (pieno - soglia + 1)
         voce = out["totale_eur"]
-        tot = round((1 - w) * eur_punto * n_nuovi + w * voce, 2)
+        base_piccola = piccola["totale_eur"] if piccola else eur_punto * n_nuovi
+        tot = round((1 - w) * base_piccola + w * voce, 2)
         k = tot / voce if voce else 0.0
         for x in out["voci"]:
             x["importo_eur"] = round(x["importo_eur"] * k, 2)
@@ -681,13 +686,17 @@ def _infrastruttura(cfg: dict, nuovi: dict, p: dict) -> dict:
             out[c] = round(out[c] * k, 2)
         out.update(totale_eur=tot, min_eur=round(tot * 0.75, 2), max_eur=round(tot * 1.25, 2),
                    metodo_linea="graduale", peso_voce_per_voce=round(w, 3), voce_per_voce_eur=voce,
-                   quota_budgettaria_eur=round(eur_punto * n_nuovi, 2), eur_per_punto=eur_punto)
-        out["ipotesi"] = (f"sede con {n_punti} colonnine (da {soglia} a {pieno - 1}): linea come media tra la quota budgettaria "
-                          f"di {_e(eur_punto)} € a colonnina e il computo voce per voce ({_e(voce)} €), con peso "
-                          f"{w * 100:.0f}% al computo: {_e(tot)} € (±25%), da confermare con il sopralluogo; "
-                          + _testo_risposte(risposte))
+                   quota_budgettaria_eur=round(eur_punto * n_nuovi, 2), eur_per_punto=eur_punto,
+                   sede_piccola_eur=round(base_piccola, 2))
+        rif = (f"il computo da sede piccola ({_e(base_piccola)} €)" if piccola else
+               f"la quota budgettaria di {_e(eur_punto)} € a colonnina")
+        out["ipotesi"] = (f"sede con {n_punti} colonnine (da {soglia} a {pieno - 1}): linea come media tra {rif} "
+                          f"e il computo completo ({_e(voce)} €), con peso {w * 100:.0f}% al computo completo: "
+                          f"{_e(tot)} € (±25%), da confermare con il sopralluogo; " + _testo_risposte(risposte))
         return out
-    out["ipotesi"] = (f"linea elettrica stimata voce per voce, {_e(out['totale_eur'])} € (±25%, colonnine escluse); "
+    piccola_txt = (" (sede piccola: un quadretto, terra e segnaletica esistenti, protezioni e basamenti già "
+                   "nell'installazione delle colonnine)") if out.get("sede_piccola") else ""
+    out["ipotesi"] = (f"linea elettrica stimata voce per voce{piccola_txt}, {_e(out['totale_eur'])} € (±25%, colonnine escluse); "
                       + _testo_risposte(risposte) +
                       f"; punti in fila lungo il parcheggio ogni {out.get('passo_stalli_m', 2.5):g} m".replace(".", ","))
     return out

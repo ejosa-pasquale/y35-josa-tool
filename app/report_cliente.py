@@ -1438,7 +1438,8 @@ def costruisci_report(analisi: dict, cliente: dict, grafici=None) -> Doc:
     cant = [s for s in sedi if (s.get("infrastruttura") or {}).get("risposte_cantiere")]
     if cant:
         from josa_core.costo_infrastruttura import SCAVO, LUNGHEZZA_DORSALE_STANDARD_M
-        metodo_txt = {"quota budgettaria": "quota budgettaria", "graduale": "graduale", "voce per voce": "voce per voce"}
+        metodo_txt = {"quota budgettaria": "quota budgettaria", "graduale": "graduale", "voce per voce": "voce per voce",
+                      "voce per voce, sede piccola": "voce per voce (sede piccola)"}
 
         def _r(s):
             inf = s["infrastruttura"]

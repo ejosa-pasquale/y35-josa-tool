@@ -79,6 +79,17 @@ SCAVO = {
 # di partenza nel quadro esistente (quota del costo e delle ore del quadro generale).
 QUOTA_QUADRO_CAPIENTE = 0.3
 
+# Sede piccola (meno di 5 colonnine), correzioni decise con Pasquale il 26/12/2026: un solo quadretto
+# al posto di quadro generale + quadro di campo, niente armadio Enel (contatore esistente), terra e
+# segnaletica esistenti, protezioni / basamenti / terminazioni / collaudo di punto gia' nei 1.000 EUR di
+# installazione della colonnina, ingegneria ridotta, niente ricarico del 20% sulle linee di punto (la posa
+# e' gia' a ore). Prezzi del quadretto e dell'ingegneria: stime Y35 da tarare sui consuntivi.
+SEDE_PICCOLA = {
+    "quadretto_eur": 800.0,          # centralino IP65 con generale, SPD e bobina di lancio (stima Y35)
+    "quadretto_ore": 6.0,
+    "ingegneria_eur": 1000.0,        # progetto semplificato (stima Y35)
+}
+
 
 def tipo_scavo_norm(v) -> Optional[str]:
     """'asfalto' / 'terra' / 'canalina' dal testo dell'utente; None se non lo sa."""
@@ -133,7 +144,8 @@ def costo_infrastruttura(n_ac: int, n_dc: int, potenza_dorsale_kw: float,
                          lunghezza_dorsale_m: Optional[float] = None, dlm: Optional[bool] = None,
                          sezione_mm2: Optional[float] = None, in_a: Optional[int] = None,
                          potenza_ac_kw: float = 11.0, prezzi: Optional[dict] = None,
-                         tipo_scavo: Optional[str] = None, quadro_capiente: Optional[bool] = None) -> dict[str, Any]:
+                         tipo_scavo: Optional[str] = None, quadro_capiente: Optional[bool] = None,
+                         sede_piccola: bool = False) -> dict[str, Any]:
     """Computo della linea di una sede (colonnine escluse).
 
     n_ac / n_dc: punti da alimentare; potenza_dorsale_kw: potenza per cui si predispone la dorsale
@@ -175,59 +187,99 @@ def costo_infrastruttura(n_ac: int, n_dc: int, potenza_dorsale_kw: float,
         voci.append({"categoria": cat, "parte": parte, "fissa": fissa, "voce": nome, "quantita": qta,
                      "importo_eur": round(importo, 2)})
 
-    # QUADRI
-    voce("Quadri", "Dorsale", True, (f"Interruttore di partenza {dz['in_a']} A nel quadro esistente (spazio e potenza liberi)"
-                                     if quadro_capiente else
-                                     f"Quadro generale (scaricatore, differenziali, spie), interruttore {dz['in_a']} A"),
-         "1 a corpo", _a_soglia(P["quadro_generale_eur"], dz["in_a"]))
-    if dlm:
-        voce("Quadri", "Dorsale", True, "Misuratore e interfaccia per il DLM", "1 a corpo", P["misuratore_dlm_eur"])
-    voce("Quadri", "Distribuzione", True, "Quadro di campo IP55: carpenteria e generale con bobina di lancio",
-         "1 a corpo", P["quadro_campo_eur"])
-    voce("Quadri", "Distribuzione", True, "Armadio di consegna Enel ARE 30-200 kW", "1", P["armadio_consegna_eur"])
-    voce("Quadri", "Distribuzione", False, "Protezioni di punto (differenziale 4P 32 A tipo A" + (", sezionatore 63 A per il DC)" if n_dc else ")"),
-         f"{n_ac} AC" + (f" + {n_dc} DC" if n_dc else ""), n_ac * P["protezione_punto_ac_eur"] + n_dc * P["protezione_punto_dc_eur"])
-    voce("Quadri", "Distribuzione", True, "Pulsante di emergenza con vetro frangibile", "1", P["emergenza_eur"])
-    # LINEE ELETTRICHE
-    n_par = int(dz.get("paralleli") or 1)
-    rame = 4 * s + dz["pe_mm2"]
-    eur_m = (P["dorsale_a_eur_m"] + P["dorsale_b_eur_mm2_m"] * rame) * INDICE_RAME * n_par
-    voce("Linee elettriche", "Dorsale", True, f"Cavo dorsale {dz['cavo']}", f"{L:.0f} m x € {eur_m:.2f}", L * eur_m)
-    voce("Linee elettriche", "Distribuzione", False, "Linee di punto (FG16OR16 4x10 + FS17 10 mm²), una per punto",
-         f"{l_linee:.0f} m", l_linee * P["linea_punto_eur_m"])
-    if n_dc:
-        voce("Linee elettriche", "Distribuzione", False, "Maggiorazione linea DC (5G16)", f"{n_dc} a corpo", n_dc * P["maggiorazione_dc_eur"])
-    voce("Linee elettriche", "Distribuzione", False, "Cavo dati, uno per punto", f"{l_linee:.0f} m", l_linee * P["cavo_dati_eur_m"])
-    voce("Linee elettriche", "Dorsale", True, "Dispersori e collegamenti equipotenziali", "a corpo", P["dispersori_eur"])
-    # LAVORO ELETTRICO
-    ore = [
-        ("Dorsale", True, "Posa dei 5 conduttori in dorsale e terminazioni",
-         5 * n_par * L * P["posa_dorsale_ore_m_conduttore"] + P["terminazioni_dorsale_ore"] * n_par),
-        ("Dorsale", True, "Quadro generale: montaggio, cablaggio, collaudo" + (" e interfaccia DLM" if dlm else ""),
-         _a_soglia(P["quadro_generale_ore"], dz["in_a"])),
-        ("Distribuzione", True, "Quadro di campo: montaggio e cablaggio", P["quadro_campo_ore"]),
-        ("Distribuzione", False, "Posa cavi di potenza e dati ai punti", 2 * l_linee * P["posa_punti_ore_m"]),
-        ("Distribuzione", False, "Terminazioni linee e protezioni", n * P["terminazioni_punto_ore"]),
-        ("Distribuzione", False, "Collaudo per punto", n * P["collaudo_punto_ore"]),
-        ("Dorsale", True, "Dispersori", P["dispersori_ore"]),
-    ]
-    for parte, fissa, nome, o in ore:
-        voce("Lavoro elettrico", parte, fissa, nome, f"{o:.1f} ore", o * h)
-    # SCAVI E OPERE CIVILI
-    voce("Scavi e opere civili", "Dorsale", True, "Dorsale: scavo e rinterro", f"{L * P['scavo_ore_m']:.1f} ore", L * P["scavo_ore_m"] * h)
-    voce("Scavi e opere civili", "Dorsale", True, "Dorsale: noli, materiali e ripristino", f"{L:.0f} m", L * P["noli_ripristino_eur_m"])
-    voce("Scavi e opere civili", "Dorsale", True, "Dorsale: tubi (cavo e riserva) + DN50 dati e pozzetti", f"{L:.0f} m",
-         L * _a_soglia(P["tubi_dorsale_eur_m"], s) * (1 + 0.5 * (n_par - 1)))
-    voce("Scavi e opere civili", "Distribuzione", False, "Distribuzione in linea: noli, materiali e ripristino", f"{trincea:.1f} m",
-         trincea * P["noli_ripristino_eur_m"])
-    voce("Scavi e opere civili", "Distribuzione", False, "Distribuzione: tubi e pozzetti di derivazione", f"{trincea:.1f} m, {n} pozzetti",
-         trincea * P["tubi_distribuzione_eur_m"] + n * P["pozzetto_punto_eur"])
-    voce("Scavi e opere civili", "Distribuzione", False, "Distribuzione: scavo e rinterro", f"{trincea * P['scavo_ore_m']:.1f} ore",
-         trincea * P["scavo_ore_m"] * h)
-    voce("Scavi e opere civili", "Distribuzione", True, "Basamento del quadro di campo", "1", P["basamento_campo_eur"])
-    voce("Scavi e opere civili", "Distribuzione", False, "Basamenti dei punti", f"{n}", n * P["basamento_punto_eur"])
-    voce("Scavi e opere civili", "Distribuzione", False, "Segnaletica orizzontale e paracolpi", f"{n} x € {P['segnaletica_punto_eur']:.0f}",
-         n * P["segnaletica_punto_eur"])
+    if sede_piccola:
+        SP = SEDE_PICCOLA
+        q_eur, q_ore = SP["quadretto_eur"], SP["quadretto_ore"]
+        nome_q = "Quadretto EV IP65 (generale, scaricatore, bobina di lancio)"
+        if quadro_capiente:
+            q_eur, q_ore = q_eur * QUOTA_QUADRO_CAPIENTE, q_ore * QUOTA_QUADRO_CAPIENTE
+            nome_q = f"Interruttore di partenza {dz['in_a']} A nel quadro esistente (spazio e potenza liberi)"
+        voce("Quadri", "Dorsale", True, nome_q, "1 a corpo", q_eur)
+        if dlm:
+            voce("Quadri", "Dorsale", True, "Misuratore e interfaccia per il DLM", "1 a corpo", P["misuratore_dlm_eur"])
+        voce("Quadri", "Distribuzione", True, "Pulsante di emergenza con vetro frangibile", "1", P["emergenza_eur"])
+        n_par = int(dz.get("paralleli") or 1)
+        rame = 4 * s + dz["pe_mm2"]
+        eur_m = (P["dorsale_a_eur_m"] + P["dorsale_b_eur_mm2_m"] * rame) * INDICE_RAME * n_par
+        voce("Linee elettriche", "Dorsale", True, f"Cavo dorsale {dz['cavo']}", f"{L:.0f} m x € {eur_m:.2f}", L * eur_m)
+        lp = P["linea_punto_eur_m"] / RICARICO_FORNITURA
+        voce("Linee elettriche", "Distribuzione", False, "Linee di punto (FG16OR16 4x10 + FS17 10 mm²), listino senza ricarico",
+             f"{l_linee:.0f} m x € {lp:.2f}", l_linee * lp)
+        if n_dc:
+            voce("Linee elettriche", "Distribuzione", False, "Maggiorazione linea DC (5G16)", f"{n_dc} a corpo", n_dc * P["maggiorazione_dc_eur"])
+        voce("Linee elettriche", "Distribuzione", False, "Cavo dati, uno per punto", f"{l_linee:.0f} m", l_linee * P["cavo_dati_eur_m"])
+        for parte, fissa, nome, o in [
+            ("Dorsale", True, "Posa dei 5 conduttori in dorsale e terminazioni",
+             5 * n_par * L * P["posa_dorsale_ore_m_conduttore"] + P["terminazioni_dorsale_ore"] * n_par),
+            ("Dorsale", True, "Quadretto: montaggio, cablaggio e collaudo" + (" e interfaccia DLM" if dlm else ""), q_ore),
+            ("Distribuzione", False, "Posa cavi di potenza e dati ai punti", 2 * l_linee * P["posa_punti_ore_m"]),
+        ]:
+            voce("Lavoro elettrico", parte, fissa, nome, f"{o:.1f} ore", o * h)
+        voce("Scavi e opere civili", "Dorsale", True, "Dorsale: scavo e rinterro", f"{L * P['scavo_ore_m']:.1f} ore", L * P["scavo_ore_m"] * h)
+        voce("Scavi e opere civili", "Dorsale", True, "Dorsale: noli, materiali e ripristino", f"{L:.0f} m", L * P["noli_ripristino_eur_m"])
+        voce("Scavi e opere civili", "Dorsale", True, "Dorsale: tubi (cavo e riserva) + DN50 dati e pozzetti", f"{L:.0f} m",
+             L * _a_soglia(P["tubi_dorsale_eur_m"], s) * (1 + 0.5 * (n_par - 1)))
+        voce("Scavi e opere civili", "Distribuzione", False, "Distribuzione in linea: noli, materiali e ripristino", f"{trincea:.1f} m",
+             trincea * P["noli_ripristino_eur_m"])
+        voce("Scavi e opere civili", "Distribuzione", False, "Distribuzione: tubi e pozzetti di derivazione", f"{trincea:.1f} m, {n} pozzetti",
+             trincea * P["tubi_distribuzione_eur_m"] + n * P["pozzetto_punto_eur"])
+        voce("Scavi e opere civili", "Distribuzione", False, "Distribuzione: scavo e rinterro", f"{trincea * P['scavo_ore_m']:.1f} ore",
+             trincea * P["scavo_ore_m"] * h)
+        P["ingegneria_eur"] = SEDE_PICCOLA["ingegneria_eur"]
+    else:
+        # QUADRI
+        voce("Quadri", "Dorsale", True, (f"Interruttore di partenza {dz['in_a']} A nel quadro esistente (spazio e potenza liberi)"
+                                         if quadro_capiente else
+                                         f"Quadro generale (scaricatore, differenziali, spie), interruttore {dz['in_a']} A"),
+             "1 a corpo", _a_soglia(P["quadro_generale_eur"], dz["in_a"]))
+        if dlm:
+            voce("Quadri", "Dorsale", True, "Misuratore e interfaccia per il DLM", "1 a corpo", P["misuratore_dlm_eur"])
+        voce("Quadri", "Distribuzione", True, "Quadro di campo IP55: carpenteria e generale con bobina di lancio",
+             "1 a corpo", P["quadro_campo_eur"])
+        voce("Quadri", "Distribuzione", True, "Armadio di consegna Enel ARE 30-200 kW", "1", P["armadio_consegna_eur"])
+        voce("Quadri", "Distribuzione", False, "Protezioni di punto (differenziale 4P 32 A tipo A" + (", sezionatore 63 A per il DC)" if n_dc else ")"),
+             f"{n_ac} AC" + (f" + {n_dc} DC" if n_dc else ""), n_ac * P["protezione_punto_ac_eur"] + n_dc * P["protezione_punto_dc_eur"])
+        voce("Quadri", "Distribuzione", True, "Pulsante di emergenza con vetro frangibile", "1", P["emergenza_eur"])
+        # LINEE ELETTRICHE
+        n_par = int(dz.get("paralleli") or 1)
+        rame = 4 * s + dz["pe_mm2"]
+        eur_m = (P["dorsale_a_eur_m"] + P["dorsale_b_eur_mm2_m"] * rame) * INDICE_RAME * n_par
+        voce("Linee elettriche", "Dorsale", True, f"Cavo dorsale {dz['cavo']}", f"{L:.0f} m x € {eur_m:.2f}", L * eur_m)
+        voce("Linee elettriche", "Distribuzione", False, "Linee di punto (FG16OR16 4x10 + FS17 10 mm²), una per punto",
+             f"{l_linee:.0f} m", l_linee * P["linea_punto_eur_m"])
+        if n_dc:
+            voce("Linee elettriche", "Distribuzione", False, "Maggiorazione linea DC (5G16)", f"{n_dc} a corpo", n_dc * P["maggiorazione_dc_eur"])
+        voce("Linee elettriche", "Distribuzione", False, "Cavo dati, uno per punto", f"{l_linee:.0f} m", l_linee * P["cavo_dati_eur_m"])
+        voce("Linee elettriche", "Dorsale", True, "Dispersori e collegamenti equipotenziali", "a corpo", P["dispersori_eur"])
+        # LAVORO ELETTRICO
+        ore = [
+            ("Dorsale", True, "Posa dei 5 conduttori in dorsale e terminazioni",
+             5 * n_par * L * P["posa_dorsale_ore_m_conduttore"] + P["terminazioni_dorsale_ore"] * n_par),
+            ("Dorsale", True, "Quadro generale: montaggio, cablaggio, collaudo" + (" e interfaccia DLM" if dlm else ""),
+             _a_soglia(P["quadro_generale_ore"], dz["in_a"])),
+            ("Distribuzione", True, "Quadro di campo: montaggio e cablaggio", P["quadro_campo_ore"]),
+            ("Distribuzione", False, "Posa cavi di potenza e dati ai punti", 2 * l_linee * P["posa_punti_ore_m"]),
+            ("Distribuzione", False, "Terminazioni linee e protezioni", n * P["terminazioni_punto_ore"]),
+            ("Distribuzione", False, "Collaudo per punto", n * P["collaudo_punto_ore"]),
+            ("Dorsale", True, "Dispersori", P["dispersori_ore"]),
+        ]
+        for parte, fissa, nome, o in ore:
+            voce("Lavoro elettrico", parte, fissa, nome, f"{o:.1f} ore", o * h)
+        # SCAVI E OPERE CIVILI
+        voce("Scavi e opere civili", "Dorsale", True, "Dorsale: scavo e rinterro", f"{L * P['scavo_ore_m']:.1f} ore", L * P["scavo_ore_m"] * h)
+        voce("Scavi e opere civili", "Dorsale", True, "Dorsale: noli, materiali e ripristino", f"{L:.0f} m", L * P["noli_ripristino_eur_m"])
+        voce("Scavi e opere civili", "Dorsale", True, "Dorsale: tubi (cavo e riserva) + DN50 dati e pozzetti", f"{L:.0f} m",
+             L * _a_soglia(P["tubi_dorsale_eur_m"], s) * (1 + 0.5 * (n_par - 1)))
+        voce("Scavi e opere civili", "Distribuzione", False, "Distribuzione in linea: noli, materiali e ripristino", f"{trincea:.1f} m",
+             trincea * P["noli_ripristino_eur_m"])
+        voce("Scavi e opere civili", "Distribuzione", False, "Distribuzione: tubi e pozzetti di derivazione", f"{trincea:.1f} m, {n} pozzetti",
+             trincea * P["tubi_distribuzione_eur_m"] + n * P["pozzetto_punto_eur"])
+        voce("Scavi e opere civili", "Distribuzione", False, "Distribuzione: scavo e rinterro", f"{trincea * P['scavo_ore_m']:.1f} ore",
+             trincea * P["scavo_ore_m"] * h)
+        voce("Scavi e opere civili", "Distribuzione", True, "Basamento del quadro di campo", "1", P["basamento_campo_eur"])
+        voce("Scavi e opere civili", "Distribuzione", False, "Basamenti dei punti", f"{n}", n * P["basamento_punto_eur"])
+        voce("Scavi e opere civili", "Distribuzione", False, "Segnaletica orizzontale e paracolpi", f"{n} x € {P['segnaletica_punto_eur']:.0f}",
+             n * P["segnaletica_punto_eur"])
 
     sottototale = sum(v["importo_eur"] for v in voci)
     sic = P["oneri_sicurezza_pct"] / 100.0
@@ -240,7 +292,7 @@ def costo_infrastruttura(n_ac: int, n_dc: int, potenza_dorsale_kw: float,
     return {
         "punti": n, "punti_ac": int(n_ac), "punti_dc": int(n_dc), "dlm": bool(dlm),
         "dorsale": dict(dz, lunghezza_m=L), "lunghezza_distribuzione_m": round(trincea, 1),
-        "tipo_scavo": tipo_scavo, "quadro_capiente": quadro_capiente,
+        "tipo_scavo": tipo_scavo, "quadro_capiente": quadro_capiente, "sede_piccola": bool(sede_piccola),
         "lunghezza_linee_punto_m": round(l_linee, 1),
         "voci": voci, "categorie": categorie,
         "sottototale_eur": round(sottototale, 2),
@@ -263,7 +315,7 @@ def _is_dc(nome: str) -> bool:
 def costo_infrastruttura_da_config(config: dict, catalogo: list, policy: Optional[dict] = None,
                                    lunghezza_dorsale_m: Optional[float] = None,
                                    punti: Optional[dict] = None, tipo_scavo: Optional[str] = None,
-                                   quadro_capiente: Optional[bool] = None) -> dict[str, Any]:
+                                   quadro_capiente: Optional[bool] = None, sede_piccola: bool = False) -> dict[str, Any]:
     """Dalla configurazione del motore: punti AC/DC (punti = solo i nuovi, se indicati), potenza di
     dorsale = limite DLM della sede (p_shaving, altrimenti p_rete) + potenza dei DC, senza superare
     la potenza nominale installata."""
@@ -282,4 +334,4 @@ def costo_infrastruttura_da_config(config: dict, catalogo: list, policy: Optiona
     ac_kw = max([kw.get(k, 22.0) for k, v in config.items() if v and not _is_dc(k)] or [22.0])
     return costo_infrastruttura(n_ac, n_dc, p_dorsale, lunghezza_dorsale_m,
                                 dlm=(p_ac > p_ac_dorsale + 1e-6) if n_ac else False, potenza_ac_kw=ac_kw,
-                                tipo_scavo=tipo_scavo, quadro_capiente=quadro_capiente)
+                                tipo_scavo=tipo_scavo, quadro_capiente=quadro_capiente, sede_piccola=sede_piccola)

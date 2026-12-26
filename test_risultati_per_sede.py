@@ -30,7 +30,7 @@ assert abs(sum(r["van_eur"] for r in ps) - g["business_case"]["van_eur"]) <= 2
 assert abs(sum(r["van_10_anni_eur"] for r in ps) - g["business_case"]["van_10_anni_eur"]) <= 2
 assert abs(sum(r["capex_eur"] for r in ps) - g["capex_eur"]) <= 2
 assert abs(sum(r["co2_netta_t_anno"] for r in ps) - g["co2_netta_t_anno"]) <= 0.05
-assert ps[2]["van_10_anni_eur"] < 0 and ps[2]["payback_mesi"] is None and ps[2]["payback_esteso_mesi"] > 60
+assert out["sedi"][2]["infrastruttura"]["sede_piccola"] and ps[2]["payback_esteso_mesi"] is not None
 
 # Calendario delle conversioni solo per la flotta: le sedi lo seguono e sommano al totale
 CAL = dict(profilo="Office", finestra_inizio="08:30", finestra_fine="16:30", notte_in_sede=False,
@@ -76,8 +76,19 @@ assert max(_lin[n + 1] - _lin[n] for n in range(1, 10)) < 6500, _lin          # 
 _v8 = _infrastruttura({_ac: 8}, {_ac: 8}, dict(_base, lunghezza_dorsale_m=30))["totale_eur"]
 assert abs(_lin[8] - _v8) < 1                                                   # da 8 in su: computo pieno
 _terra = _infrastruttura({_ac: 3}, {_ac: 3}, dict(_base, tipo_scavo="Terra"))
-assert _terra["metodo_linea"] == "voce per voce" and _terra["risposte_cantiere"]["tipo_scavo"] == "terra"
+assert _terra["metodo_linea"].startswith("voce per voce") and _terra["risposte_cantiere"]["tipo_scavo"] == "terra"
 _can = _infrastruttura({_ac: 8}, {_ac: 8}, dict(_base, tipo_scavo="canalina già presente"))["totale_eur"]
 _q = _infrastruttura({_ac: 8}, {_ac: 8}, dict(_base, quadro_capiente=True))["totale_eur"]
 assert _can < _v8 and _q < _v8
 print("linea graduale e domande sul cantiere OK")
+
+# Sede piccola con dati del cantiere: un quadretto, niente armadio Enel, terra e segnaletica esistenti,
+# niente voci gia' nell'installazione della colonnina
+_p4 = _infrastruttura({_ac: 4}, {_ac: 4}, dict(_base, lunghezza_dorsale_m=20, tipo_scavo="canalina"))
+_nomi = " ".join(v["voce"] for v in _p4["voci"])
+assert _p4["sede_piccola"] and 4000 < _p4["totale_eur"] < 7000, _p4["totale_eur"]
+for _x in ("Quadro di campo", "Armadio", "Dispersori", "Segnaletica", "Protezioni di punto", "Basamenti dei punti", "Collaudo"):
+    assert _x not in _nomi, _x
+_w = [_infrastruttura({_ac: n}, {_ac: n}, dict(_base, lunghezza_dorsale_m=20, tipo_scavo="canalina"))["totale_eur"] for n in range(1, 11)]
+assert all(b > a for a, b in zip(_w, _w[1:])) and max(b - a for a, b in zip(_w, _w[1:])) < 6000, _w
+print("sede piccola con dati del cantiere OK")
