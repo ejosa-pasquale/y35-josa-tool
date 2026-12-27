@@ -1022,6 +1022,152 @@ def _ipotesi_co2(economia: dict):
     return fuel, carbon_in
 
 
+def _cfg_breve(cfg: dict) -> str:
+    ac = sum(int(v) for k, v in cfg.items() if "DC" not in k.upper())
+    dc = sum(int(v) for k, v in cfg.items() if "DC" in k.upper())
+    return f"{ac} AC" + (f" + {dc} DC" if dc else "")
+
+
+def _copertura_base(ver: dict) -> float:
+    c = next((sc.get("copertura_media_pct") for sc in ver["scenari"] if sc["scenario"] == "Base"), None)
+    return 100.0 if c is None else float(c)
+
+
+def _parametri_costo_orario(economia: dict) -> tuple:
+    """(costo centrale, [estremi]): il costo del cliente se indicato, altrimenti 43 EUR/h (punto medio
+    Y35) con l'intervallo 35-51 EUR/h."""
+    voce = ipotesi_y35._voci().get("costo_orario_lavoro_eur_h") or {}
+    cli = economia.get("costo_orario_personale_eur")
+    if cli:
+        return float(cli), []
+    return float(voce.get("valore", 43)), [float(voce[k]) for k in ("min", "max") if voce.get(k) is not None]
+
+
+def _costo_5_anni(cand: dict, p: dict, economia: dict, catalogo, domanda_kwh: float, tasso: float,
+                  costi_orari: list) -> dict:
+    """Costo totale a 5 anni (valore attuale) di una configurazione: colonnine nuove e linea,
+    manutenzione, e l'energia che la sede non riesce a dare nelle settimane simulate, che si carica
+    su strada al prezzo pubblico con il tempo di lavoro perso a ogni sosta. Nei giorni oltre 250 km
+    una DC evita la sosta a chi riparte dalla sede dopo una sosta breve (quota indicata dal cliente)."""
+    cfg, ver = cand["cfg"], cand["ver"]
+    giorni = float(economia["giorni_lavorativi_anno"])
+    k_iva = float(economia.get("k_iva_non_detraibile") or 1.0)
+    p_sede = float(economia["prezzo_energia_aziendale_eur_kwh"])
+    p_pub = float(economia["prezzo_energia_pubblica_eur_kwh"])
+    minuti = float(ipotesi_y35.valore("minuti_persi_sosta_pubblica", 30))
+    kwh_sosta = float(ipotesi_y35.valore("kwh_sosta_pubblica", 32))
+    nuovi = _punti_nuovi(cfg, p)
+    hw = _capex_hw(nuovi, catalogo)
+    linea = _infrastruttura(cfg, nuovi, p)["totale_eur"]
+    manut_x = {h.nome: float(h.costo_manutenzione_eur_anno or 0) for h in catalogo}
+    manut = sum(manut_x.get(k, 0.0) * int(v) for k, v in cfg.items())
+    kwh_strada = (1 - _copertura_base(ver) / 100.0) * domanda_kwh * giorni
+    soste = kwh_strada / kwh_sosta
+    # giorni oltre 250 km: sosta evitata solo con almeno una DC
+    km_g = float(p.get("km_giornalieri") or 0)
+    g_lunghi = (float(ipotesi_y35.valore("giorni_oltre_250km_auto_anno", 25))
+                if km_g > float(ipotesi_y35.valore("km_medi_soglia_giorni_oltre_250km", 91)) else 0.0)
+    quota = economia.get("quota_partenze_brevi_pct")
+    n_senza_wb = int(p.get("n_bev") or 0) * (1 - float(p.get("pct_casa") or 0) / 100.0)
+    ha_dc = any("DC" in k.upper() and v for k, v in cfg.items())
+    soste_lunghe = 0.0 if ha_dc or quota is None else n_senza_wb * g_lunghi * float(quota) / 100.0
+    fa = sum(1 / (1 + tasso) ** t for t in range(1, 6))
+
+    def tot(eur_h):
+        sosta = kwh_sosta * (p_pub - p_sede) * k_iva + minuti / 60.0 * eur_h
+        anno = manut + (kwh_strada / kwh_sosta + soste_lunghe) * sosta
+        return hw + linea + anno * fa
+    return {"configurazione": cfg, "servizio_ok": _servizio_ok(ver), "verifica_superata": bool(ver["superata"]),
+            "scenari_non_superati": [sc["scenario"] for sc in ver["scenari"] if not _ok(sc)],
+            "copertura_base_pct": round(_copertura_base(ver), 1), "colonnine_eur": round(hw), "linea_eur": round(linea),
+            "manutenzione_eur_anno": round(manut), "kwh_su_strada_anno": round(kwh_strada),
+            "soste_su_strada_anno": round(soste + soste_lunghe, 1), "ore_perse_anno": round((soste + soste_lunghe) * minuti / 60.0, 1),
+            "totale_5_anni_eur": round(tot(costi_orari[0])),
+            "totale_5_anni_per_costo_orario": {f"{x:g}": round(tot(x)) for x in costi_orari},
+            "ha_dc": ha_dc, "giorni_lunghi_contati": quota is not None and g_lunghi > 0,
+            "giorni_lunghi_senza_dato": quota is None and g_lunghi > 0 and n_senza_wb > 0}
+
+
+def _scegli_mix_ac_dc(gruppi, catalogo, policy, energia, cfg_opt: dict, cfg: dict, ver: dict,
+                      tolleranza: float, budget: float, p: dict, economia: dict, tasso: float):
+    """Mix AC/DC della sede scelto confrontando i costi, non per ordine di arrivo.
+
+    Prima (ottimizzatore + verifica settimanale) una DC entrava come "un punto in piu'" quando
+    migliorava il servizio di un giorno simulato, e la verifica toglieva o aggiungeva solo AC: la DC
+    non veniva mai messa a confronto con le AC che avrebbe sostituito. Qui per ogni sede si
+    costruiscono le configurazioni ammissibili: solo AC, e 1 o 2 DC delle due taglie piu' piccole
+    (entro la potenza della sede) con le AC ridotte di nuovo al minimo che supera la stessa verifica.
+    Vince il costo totale piu' basso a 5 anni (colonnine, linea, manutenzione, energia caricata su
+    strada, ore di lavoro perse), tra quelle che servono la flotta negli scenari di servizio."""
+    ac = _nome_ac([h.model_dump() for h in catalogo])
+    dc_es = int(p.get("punti_dc_esistenti") or 0)
+    dcs = sorted((h for h in catalogo if "DC" in h.nome.upper() and h.potenza_kw <= policy.p_rete_kw),
+                 key=lambda h: h.potenza_kw)
+    if not any(g.accetta_ricarica_dc for g in gruppi) or not dcs:
+        return cfg, ver, None
+    n_dc_cfg = sum(int(v) for k, v in cfg.items() if "DC" in k.upper())
+    n_ac_cfg = int(cfg.get(ac, 0))
+    # punti DC gia' installati: restano in tutte le configurazioni (sulla taglia piu' piccola)
+    base_dc = {dcs[0].nome: dc_es} if dc_es else {}
+    candidati = {}
+
+    def prova(start: dict):
+        start = {k: v for k, v in start.items() if v > 0}
+        c, v = _config_minima_verificata(gruppi, catalogo, policy, energia, dict(start, **{ac: max(1, start.get(ac, 1))}),
+                                         tolleranza, budget)
+        candidati[tuple(sorted(c.items()))] = {"cfg": c, "ver": v}
+        return c
+    # configurazione attuale (ottimizzatore + verifica)
+    candidati[tuple(sorted(cfg.items()))] = {"cfg": cfg, "ver": ver}
+    # solo AC (oltre ai DC esistenti)
+    c_ac = prova(dict(base_dc, **{ac: n_ac_cfg + max(0, n_dc_cfg - dc_es)})) if n_dc_cfg > dc_es else cfg
+    n_ac_rif = int(c_ac.get(ac, 0))
+    # 1 o 2 DC nuove delle due taglie piu' piccole, con le AC ridotte di nuovo
+    for h in dcs[:2]:
+        for n in (1, 2):
+            start = dict(base_dc)
+            start[h.nome] = start.get(h.nome, 0) + n
+            start[ac] = max(1, n_ac_rif - 3 * n)
+            if tuple(sorted({k: v for k, v in start.items() if v > 0}.items())) in candidati:
+                continue
+            prova(start)
+    # domanda di energia in sede (giorno tipo): dalla configurazione attuale
+    sim = engine.run_simulate(schemas.SimulateRequest(gruppi=gruppi, catalogo_hardware=catalogo, policy=policy,
+                                                      energia=energia, configurazione=schemas.HardwareConfig(quantita=c_ac)))
+    k = sim["kpi"]
+    domanda = float(k.get("e_int", 0.0)) + float(k.get("e_ext", 0.0))
+    eur_h, estremi = _parametri_costo_orario(economia)
+    costi_orari = [eur_h] + estremi
+    valutati = [_costo_5_anni(c, p, economia, catalogo, domanda, tasso, costi_orari) for c in candidati.values()]
+    servono = [x for x in valutati if x["servizio_ok"]] or valutati
+
+    def migliore(lista, chiave=f"{eur_h:g}"):
+        return min(lista, key=lambda x: (x["totale_5_anni_per_costo_orario"][chiave], sum(x["configurazione"].values())), default=None)
+    scelta = migliore(servono)
+    def dc_nuove(x):
+        return sum(int(v) for k, v in x["configurazione"].items() if "DC" in k.upper()) - dc_es
+    solo_ac = migliore([x for x in servono if dc_nuove(x) <= 0])
+    con_dc = migliore([x for x in servono if dc_nuove(x) > 0])
+    vince_per_costo = {f"{x:g}": ("con DC" if dc_nuove(migliore(servono, f"{x:g}")) > 0 else "solo AC") for x in costi_orari}
+    diff = (con_dc["totale_5_anni_eur"] - solo_ac["totale_5_anni_eur"]) if (con_dc and solo_ac) else None
+    # cosa dovrebbe cambiare perche' vinca l'altra: soste su strada evitate in piu' all'anno
+    fa = sum(1 / (1 + tasso) ** t for t in range(1, 6))
+    sosta = float(ipotesi_y35.valore("kwh_sosta_pubblica", 32)) * (float(economia["prezzo_energia_pubblica_eur_kwh"])
+            - float(economia["prezzo_energia_aziendale_eur_kwh"])) * float(economia.get("k_iva_non_detraibile") or 1.0) \
+        + float(ipotesi_y35.valore("minuti_persi_sosta_pubblica", 30)) / 60.0 * eur_h
+    soste_pareggio = round(abs(diff) / fa / sosta) if diff else None
+    mix = {"candidati": sorted(valutati, key=lambda x: x["totale_5_anni_eur"]), "scelta": scelta["configurazione"],
+           "migliore_solo_ac": solo_ac, "migliore_con_dc": con_dc, "differenza_dc_meno_ac_eur": diff,
+           "vince": "con DC" if dc_nuove(scelta) > 0 else "solo AC", "vince_per_costo_orario": vince_per_costo,
+           "costo_orario_eur": eur_h, "costo_orario_del_cliente": not estremi, "valore_sosta_eur": round(sosta, 2),
+           "soste_anno_per_cambiare_esito": soste_pareggio, "configurazione_precedente": cfg,
+           "domanda_sede_kwh_giorno": round(domanda, 1), "p_rete_kw": float(policy.p_rete_kw),
+           "ore_finestra": round(max((g.tempo_disponibile_min or 0) for g in gruppi) / 60.0, 1),
+           "erogabile_finestra_kwh": round(float(policy.p_rete_kw) * max((g.tempo_disponibile_min or 0) for g in gruppi) / 60.0)}
+    c_sel = scelta["configurazione"]
+    return c_sel, candidati[tuple(sorted(c_sel.items()))]["ver"], mix
+
+
 def run_chat_analysis(profile: dict, catalogo: Optional[list] = None) -> dict:
     payload = profile_to_analysis_payload(profile, catalogo)
     economia, ipotesi = payload["economia"], list(payload["ipotesi"])
@@ -1044,6 +1190,8 @@ def run_chat_analysis(profile: dict, catalogo: Optional[list] = None) -> dict:
         cfg0 = top["config"] if top else {_nome_ac(p["catalogo_hardware"]): 1}
         cfg, ver = _config_minima_verificata(gruppi, cat, policy, energia, cfg0,
                                              tolleranza, p["budget_max_eur"])
+        cfg, ver, mix_ac_dc = _scegli_mix_ac_dc(gruppi, cat, policy, energia, cfg0, cfg, ver, tolleranza,
+                                                p["budget_max_eur"], p, economia, tasso)
         sim = engine.run_simulate(schemas.SimulateRequest(
             gruppi=gruppi, catalogo_hardware=cat, policy=policy, energia=energia,
             configurazione=schemas.HardwareConfig(quantita=cfg)))
@@ -1109,6 +1257,7 @@ def run_chat_analysis(profile: dict, catalogo: Optional[list] = None) -> dict:
             "km_giornalieri": p["km_giornalieri"], "mix_dichiarato": p["mix_dichiarato"],
             "finestra": p["finestra"], "notte_in_sede": p["notte_in_sede"],
             "configurazione_ottimizzatore": cfg0, "configurazione_raccomandata": cfg,
+            "mix_ac_dc": mix_ac_dc,
             "punti_esistenti": {"ac": p["punti_ac_esistenti"], "dc": p["punti_dc_esistenti"]},
             "punti_nuovi": nuovi,
             "energia_sede_kwh_giorno": round(float(sim["kpi"].get("e_int", 0.0)), 1),
@@ -1140,6 +1289,14 @@ def run_chat_analysis(profile: dict, catalogo: Optional[list] = None) -> dict:
                            "adeguamento della fornitura con il distributore non indicato: escluso, da verificare con il sopralluogo")
         if infra.get("ipotesi"):
             ipotesi.append(f"{p['nome']}: {infra['ipotesi']}")
+        if mix_ac_dc and mix_ac_dc["migliore_con_dc"] and mix_ac_dc["migliore_solo_ac"]:
+            a_, d_ = mix_ac_dc["migliore_solo_ac"], mix_ac_dc["migliore_con_dc"]
+            ipotesi.append(f"{p['nome']}: mix AC/DC scelto sul costo totale a 5 anni: solo AC {_cfg_breve(a_['configurazione'])} "
+                           f"{a_['totale_5_anni_eur']:,.0f} €, con DC {_cfg_breve(d_['configurazione'])} {d_['totale_5_anni_eur']:,.0f} € "
+                           f"(ore perse a {mix_ac_dc['costo_orario_eur']:.0f} €/h)".replace(",", "."))
+        if mix_ac_dc and any(x["giorni_lunghi_senza_dato"] for x in mix_ac_dc["candidati"]):
+            ipotesi.append(f"{p['nome']}: quota di partenze dalla sede dopo una sosta breve nei giorni oltre 250 km non indicata: "
+                           "nel confronto AC/DC i giorni lunghi non sono contati")
         if p.get("n_posti_auto") is None:
             ipotesi.append(f"{p['nome']}: posti auto non indicati, verifica del DM 28/10/2025 da fare")
         if p["notte_in_sede_ipotesi"]:

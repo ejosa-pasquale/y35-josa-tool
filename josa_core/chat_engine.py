@@ -53,6 +53,8 @@ OPTIONAL_FIELDS = [
     "spesa_carburante_eur_anno",                  # spesa reale dei veicoli da convertire (base del risparmio)
     "carburante_iva_inclusa",                     # False = prezzo e spesa carburante del cliente gia' senza IVA
     "iva_detraibile_pct",                         # IVA detraibile su carburante ed energia: 40 uso promiscuo (default), 100 strumentali
+    "quota_partenze_brevi_pct",                   # % dei giorni oltre 250 km in cui l'auto riparte dalla sede dopo una sosta breve (convenienza DC)
+    "costo_orario_personale_eur",                 # costo orario del personale per le ore perse alle colonnine pubbliche
     "conversioni_per_anno", "scadenze_nlt_mesi",  # calendario delle conversioni (rampa del risparmio)
     "quota_ricarica_pubblica_pct", "costo_wallbox_casa_eur", "quota_sede_con_wallbox_pct",
     "consumo_kwh_km_bev", "consumo_kwh_km_phev",  # consumi in elettrico, se noti
@@ -191,6 +193,8 @@ REGOLE:
   "spesa_carburante_eur_anno": null,
   "carburante_iva_inclusa": null,
   "iva_detraibile_pct": null,
+  "quota_partenze_brevi_pct": null,
+  "costo_orario_personale_eur": null,
   "conversioni_per_anno": null,
   "quota_ricarica_pubblica_pct": null,
   "costo_wallbox_casa_eur": null,
@@ -612,6 +616,8 @@ def parametri_economici(profile: dict) -> tuple[dict, list[str]]:
     det = _num(profile.get("iva_detraibile_pct"))
     det = 40.0 if det is None else max(0.0, min(100.0, det))
     out["iva_detraibile_pct"] = det
+    out["quota_partenze_brevi_pct"] = _num(profile.get("quota_partenze_brevi_pct"))
+    out["costo_orario_personale_eur"] = _num(profile.get("costo_orario_personale_eur"))
     out["k_iva_non_detraibile"] = 1.0 + IVA_CARBURANTE_PCT / 100.0 * (1.0 - det / 100.0)
     ipotesi.append(f"IVA su carburante ed energia di ricarica detraibile al {det:g}%"
                    + (" (auto aziendali a uso promiscuo, art. 19-bis1 DPR 633/1972; 100% se i veicoli sono strumentali)"
