@@ -774,6 +774,23 @@ def _scenari_sede(p, econ_par, econ, bc, manut, capex, tasso, piano, economia, c
         if nome == "base" or not phev:
             e, b = econ, bc
             co2 = float(sim["kpi"].get("co2", 0.0))
+            if phev and economia.get("quota_elettrica_phev_indicata"):
+                # quota elettrica delle PHEV indicata (non la batteria): la CO2 usa gli stessi km in
+                # elettrico del risparmio, km del giorno x quota
+                km_g = p["km_giornalieri_phev"] if p.get("km_per_gruppo") else p["km_giornalieri"]
+                km_el = float(km_g or 0) * float(economia["quota_elettrica_phev_pct"]) / 100.0
+                gco2 = [g.model_copy(update={"autonomia_elettrica_km": km_el}) if g.gruppo == "PHEV" else g
+                        for g in gruppi_co2]
+                # meno km in elettrico = meno kWh: l'energia della simulazione (ricarica piena ogni giorno)
+                # si scala sul rapporto tra i kWh dell'anno con la quota e quelli con la batteria piena
+                e_pieno = _risparmio_annuo(p, dict(econ_par, quota_elettrica_phev_indicata=False))
+                r = float(econ["kwh_anno"]) / float(e_pieno["kwh_anno"]) if e_pieno["kwh_anno"] else 1.0
+                kpi = dict(sim["kpi"])
+                for k_ in ("e_int", "e_home_private", "e_ext", "e_unserved"):
+                    if kpi.get(k_) is not None:
+                        kpi[k_] = float(kpi[k_]) * r
+                res = engine._carbon_from_kpi(kpi, gco2, fuel_co2, carbon_co2, sim.get("timeline_p_kw"))
+                co2 = float(res["riduzione_netta_tco2e_anno"])
         else:
             gr = [dict(g, autonomia_elettrica_km=km) if g["gruppo"] == "PHEV" else g for g in p["gruppi"]]
             e = _risparmio_annuo(dict(p, gruppi=gr), econ_par)

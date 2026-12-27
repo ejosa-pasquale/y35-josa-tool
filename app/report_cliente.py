@@ -949,9 +949,137 @@ def costo_per_luogo(sedi: list, extra_sedi: dict, econ: dict) -> Optional[dict]:
     return out
 
 
-def costruisci_report(analisi: dict, cliente: dict, grafici=None) -> Doc:
+def _profilo_tutte_elettriche(profilo: dict) -> Optional[dict]:
+    """Stesso profilo con le PHEV da convertire sostituite da auto elettriche (km medi pesati
+    della sede). Le plug-in gia' in flotta restano come sono. None se non ci sono PHEV."""
+    pr = copy.deepcopy(profilo)
+    sedi = pr.get("sedi") or [pr]
+    cambiate = False
+    for s in sedi:
+        n_p = int(s.get("n_phev") or (pr.get("n_phev") if s is not pr and not pr.get("sedi") else 0) or 0)
+        n_b = int(s.get("n_bev") or 0)
+        es = int(s.get("n_phev_esistenti") or 0)
+        conv = n_p - es
+        if conv <= 0:
+            continue
+        k_p = s.get("km_giornalieri_phev") or pr.get("km_giornalieri_phev") or s.get("km_giornalieri") or pr.get("km_giornalieri")
+        k_b = s.get("km_giornalieri_bev") or pr.get("km_giornalieri_bev") or s.get("km_giornalieri") or pr.get("km_giornalieri")
+        if not k_p:
+            return None
+        k_b = k_b or k_p
+        km = (float(k_b) * n_b + float(k_p) * conv) / (n_b + conv)
+        s.update(n_phev=es, n_bev=n_b + conv, km_giornalieri_bev=round(km, 1), km_giornalieri=round(km, 1))
+        if s.get("n_veicoli"):
+            s["n_veicoli"] = es + n_b + conv
+        if not es:
+            for k in ("km_giornalieri_phev", "autonomia_elettrica_km_phev"):
+                s.pop(k, None)
+        cambiate = True
+    if not cambiate:
+        return None
+    if pr.get("sedi"):
+        for k in ("km_giornalieri_phev", "autonomia_elettrica_km_phev"):
+            pr.pop(k, None)
+    pr.pop("quota_elettrica_phev_pct", None)
+    return pr
+
+
+def confronto_ibride_elettriche(analisi: dict) -> Optional[dict]:
+    """Ibride caricate ogni giorno (il piano) / ibride caricate come le auto aziendali reali (ICCT)
+    / tutte elettriche. Stessi prezzi, stessa IVA, stesse regole del piano. Le elettriche si
+    ridimensionano (colonnine, linea, verifica settimanale); le ibride reali tengono le colonnine
+    del piano e cambiano solo km, energia e carburante. Non include canone o prezzo delle auto."""
+    from app import chat_analysis as CA
+    from josa_core import ipotesi as ipotesi_y35
+    profilo = analisi.get("profilo_conversazionale") or {}
+    sedi = analisi.get("sedi") or []
+    if not profilo or not sedi or any(s.get("flotta_modelli") for s in sedi):
+        return None
+    if not any(int(s.get("n_phev") or 0) for s in sedi):
+        return None
+    pr_bev = _profilo_tutte_elettriche(profilo)
+    if pr_bev is None:
+        return None
+    cat = (sedi[0].get("payload_usato") or {}).get("catalogo_hardware")
+    g = analisi.get("gruppo") or sedi[0]
+    bc = g.get("business_case") or {}
+    econ0 = profile_to_analysis_payload(profilo, cat)["economia"]
+    tasso = float(econ0.get("tasso_sconto_pct") or 10) / 100.0
+    carb = _alimentazione_attuale(profilo)
+
+    def riga(nome, sedi_x, capex, rete, risp, bc_x, k_risp=1.0):
+        e = [s.get("economia") or {} for s in sedi_x]
+        v5 = _variante_bc(bc_x, capex, rete, risp, tasso, k_risp=k_risp)
+        v10 = _variante_bc(bc_x, capex, rete, risp, tasso, k_risp=k_risp, anni=VITA_UTILE_ANNI)
+        pb = v5["payback_mesi"] if k_risp != 1.0 else bc_x.get("payback_mesi")
+        pbx = v5["payback_esteso_mesi"] if k_risp != 1.0 else (bc_x.get("payback_esteso_mesi") or v5["payback_esteso_mesi"])
+        try:
+            co2 = (co2_metodologia(sedi_x, econ0, carb) or {}).get("netta_t")
+        except Exception:  # pragma: no cover
+            co2 = None
+        return {"caso": nome, "km_elettrici": sum(float(x.get("km_elettrici_anno") or 0) for x in e),
+                "km_carburante": sum(float(x.get("km_phev_a_carburante_anno") or 0) for x in e),
+                "risparmio": risp * k_risp, "capex": capex, "rientro": rientro_txt(pb, pbx),
+                "van5": v5["van_eur"] if k_risp != 1.0 else bc_x.get("van_eur", v5["van_eur"]), "van10": v10["van_eur"],
+                "co2": co2}
+
+    capex = float(g.get("capex_eur") or 0)
+    rete = float(g.get("adeguamento_rete_eur") or 0)
+    risp = float(g.get("risparmio_a_regime_eur") or 0)
+    if capex <= 0 or risp == 0:
+        return None
+    righe = [riga("Ibride caricate ogni giorno (piano)", sedi, capex, rete, risp, bc)]
+
+    # ibride come le auto aziendali reali: stesse colonnine, meno km in elettrico
+    q = float(ipotesi_y35.valore("phev_quota_elettrica_aziendale_reale_pct", 15))
+    pay = profile_to_analysis_payload(dict(profilo, quota_elettrica_phev_pct=q), cat)
+    sedi_q, risp_q = [], 0.0
+    for s, p in zip(sedi, pay["sedi"]):
+        e = CA._risparmio_annuo(p, pay["economia"])
+        manut = float((s.get("economia") or {}).get("risparmio_a_regime_eur") or 0) - \
+            float((s.get("economia") or {}).get("risparmio_energia_eur_anno") or 0)
+        risp_q += float(e["risparmio_energia_eur_anno"]) + manut
+        sedi_q.append(dict(s, economia=e))
+    righe.append(riga(f"Ibride caricate come le auto aziendali reali ({num(q)}% dei km in elettrico)",
+                      sedi_q, capex, rete, risp, bc, k_risp=risp_q / risp))
+
+    # tutte elettriche: nuovo dimensionamento
+    an = CA.run_chat_analysis(pr_bev, cat)
+    sedi_b = an.get("sedi") or []
+    g_b = an.get("gruppo") or sedi_b[0]
+    righe.append(riga("Tutte elettriche", sedi_b, float(g_b.get("capex_eur") or 0), float(g_b.get("adeguamento_rete_eur") or 0),
+                      float(g_b.get("risparmio_a_regime_eur") or 0), g_b.get("business_case") or {}))
+    punti = lambda ss: sum(int(v) for s in ss for v in (s.get("configurazione_raccomandata") or {}).values())
+    righe[0]["punti"] = righe[1]["punti"] = punti(sedi)
+    righe[2]["punti"] = punti(sedi_b)
+    righe[0]["cfg"] = righe[1]["cfg"] = _cfg_txt(_somma_cfg(sedi))
+    righe[2]["cfg"] = _cfg_txt(_somma_cfg(sedi_b))
+    non_servite = []
+    for s in sedi_b:
+        ver = s.get("verifica_settimanale") or {}
+        base = next((x for x in ver.get("scenari", []) if x.get("scenario") == "Base"), {})
+        if not ver.get("superata", True) or (base.get("veicoli_non_serviti_max") or 0) > 0:
+            non_servite.append({"nome": s["nome"], "veicoli_max": int(base.get("veicoli_non_serviti_max") or 0),
+                                "copertura_pct": base.get("copertura_media_pct"),
+                                "prove": ver.get("scenari_non_superati") or [],
+                                "p_rete_kw": ((s.get("payload_usato") or {}).get("policy") or {}).get("p_rete_kw")})
+    return {"righe": righe, "quota_reale_pct": q, "non_servite": non_servite,
+            "fonte_quota": "ICCT e Fraunhofer ISI, giugno 2022"}
+
+
+def _somma_cfg(sedi: list) -> dict:
+    tot = {}
+    for s in sedi:
+        for k, v in (s.get("configurazione_raccomandata") or {}).items():
+            tot[k] = tot.get(k, 0) + int(v)
+    return tot
+
+
+def costruisci_report(analisi: dict, cliente: dict, grafici=None, confronto: bool = False) -> Doc:
     """analisi: risposta di /api/v1/chat/analyze. cliente: ragione_sociale, referente,
-    data_emissione (AAAA-MM-GG), riferimento, emesso_da, note_team, messaggio_chiave."""
+    data_emissione (AAAA-MM-GG), riferimento, emesso_da, note_team, messaggio_chiave.
+    confronto=True aggiunge il confronto ibride / tutte elettriche (rifa' il dimensionamento con
+    le auto elettriche: richiede il tempo di una seconda analisi)."""
     sedi = analisi.get("sedi") or []
     if not sedi:
         raise ValueError("Analisi senza sedi: avvia prima l'analisi dell'infrastruttura.")
@@ -1730,6 +1858,56 @@ def costruisci_report(analisi: dict, cliente: dict, grafici=None) -> Doc:
         d.img(grafici.sensibilita([r[0] for r in righe], [_variante_bc(bc, capex, rete, risparmio, tasso, kc, kr)["van_eur"]
                                                           for _, kc, kr in varianti]),
               "VAN a 5 anni nelle prove di sensibilità", larghezza=0.8)
+    cfr = None
+    if confronto:
+        try:
+            cfr = confronto_ibride_elettriche(analisi)
+        except Exception:  # pragma: no cover - il report esce comunque, senza il confronto
+            cfr = None
+    if cfr:
+        d.sez("Ibride plug-in o tutte elettriche?")
+        r0, r1, r2 = cfr["righe"]
+        d.p("Il piano assume che le ibride plug-in si ricarichino ogni giorno e usino prima la batteria: con i km "
+            f"di questa flotta fanno così in elettrico {pct(100 * r0['km_elettrici'] / max(1, r0['km_elettrici'] + r0['km_carburante']))} "
+            "dei km. Nelle auto aziendali reali la quota è molto più bassa: per questo il confronto mostra anche le ibride "
+            f"caricate come la media delle auto aziendali europee ({num(cfr['quota_reale_pct'])}% dei km in elettrico, "
+            f"{cfr['fonte_quota']}) e la flotta tutta elettrica, ridimensionata con le stesse regole.")
+        rr = cfr["righe"]
+        d.tab("Ibride caricate ogni giorno, ibride reali e flotta tutta elettrica (valori senza IVA, stesso calcolo del piano)",
+              ["", "Ibride caricate ogni giorno (piano)",
+               f"Ibride come le auto aziendali reali ({num(cfr['quota_reale_pct'])}% km elettrici)", "Tutte elettriche"],
+              [["Punti di ricarica"] + [r["cfg"] for r in rr],
+               ["km in elettrico all'anno"] + [num(r["km_elettrici"]) for r in rr],
+               ["km a carburante all'anno"] + [num(r["km_carburante"]) for r in rr],
+               ["Risparmio annuo"] + [eur(r["risparmio"]) for r in rr],
+               ["Investimento"] + [eur(r["capex"]) for r in rr],
+               ["Rientro"] + [r["rientro"] for r in rr],
+               ["VAN a 5 anni"] + [eur(r["van5"]) for r in rr],
+               ["VAN a 10 anni"] + [eur(r["van10"]) for r in rr],
+               ["CO₂ evitata (t/anno)"] + [num(r["co2"], 1) if r["co2"] is not None else "–" for r in rr]],
+              larghezze=[3.4, 3.4, 3.4, 3.4])
+        d_risp = r2["risparmio"] - r0["risparmio"]
+        q_txt = (f"scende a {eur(r1['risparmio'])} l'anno" if r1["risparmio"] >= 0
+                 else f"diventa una perdita di {eur(-r1['risparmio'])} l'anno")
+        d.p(f"Da cosa dipende la differenza: con le ibride caricate ogni giorno restano a carburante solo "
+            f"{num(r0['km_carburante'])} km l'anno, quindi passare tutto all'elettrico aggiunge "
+            f"{eur(d_risp)} l'anno di risparmio, a fronte di {num(r2['punti'] - r0['punti'])} punti di ricarica e "
+            f"{eur(r2['capex'] - r0['capex'])} di investimento in più. Se invece le ibride si caricano come nella media "
+            f"aziendale, il risparmio del piano {q_txt} e la flotta tutta elettrica rende "
+            f"{eur(r2['risparmio'] - r1['risparmio'])} l'anno in più. Per questo la prima cosa da misurare, con i dati "
+            "delle colonnine, è quanto si caricano davvero le ibride.")
+
+        def _sede(n):
+            return "la " + n[0].lower() + n[1:] if n.lower().startswith("sede") else f"la sede {n}"
+        if cfr["non_servite"]:
+            d.p("Attenzione: con la flotta tutta elettrica " + "; ".join(
+                f"{_sede(x['nome'])} non supera la verifica settimanale con {num(x['p_rete_kw'])} kW"
+                + (f" (fino a {x['veicoli_max']} auto non caricat{'a' if x['veicoli_max'] == 1 else 'e'} in un giorno)"
+                   if x["veicoli_max"] else "")
+                for x in cfr["non_servite"]) + ". Il risparmio di quelle auto non è garantito senza più potenza o una "
+                "finestra di ricarica più lunga, e il costo dell'aumento di potenza non è incluso.")
+        d.p("Non sono inclusi: la differenza di canone o di prezzo tra auto elettriche e ibride, la manutenzione e "
+            "l'eventuale aumento della potenza contrattuale. Il confronto riguarda colonnine, linea, energia e carburante.")
     righe, nota = _righe_prezzo_energia(bc, capex, rete, risparmio, tasso, rientro, econ, profilo, sedi)
     if righe:
         d.sez("Sensibilità al prezzo dell'energia in azienda")

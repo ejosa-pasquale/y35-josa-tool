@@ -1273,7 +1273,7 @@ def report_cliente(req: schemas.ReportClienteRequest, x_access_token: str = Head
                 raise ValueError("Avvia prima l'analisi dell'infrastruttura.")
         cliente = req.cliente.model_dump()
         cliente["data_emissione"] = cliente["data_emissione"].isoformat() if cliente["data_emissione"] else ""
-        doc = costruisci_report(analisi, cliente, grafici)
+        doc = costruisci_report(analisi, cliente, grafici, confronto=True)
         dati = genera_pdf(doc) if req.formato == "pdf" else genera_docx(doc)
     except ValueError as e:
         raise HTTPException(status_code=422, detail=str(e))
