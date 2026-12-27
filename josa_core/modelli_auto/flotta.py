@@ -179,6 +179,9 @@ _COLONNE = {
     "litri_mese": ("carburante al mese litri", "litri al mese", "litri mese", "carburante al mese"),
     "spesa_mese": ("spesa carburante al mese", "spesa al mese", "spesa mese"),
     "carburante_oggi": ("carburante oggi", "carburante di oggi", "alimentazione oggi"),
+    # offerte di noleggio per la stessa auto: ibrida plug-in o elettrica (euro al mese, IVA esclusa)
+    "canone_phev_mese_eur": ("canone plug in", "canone ibrida", "canone ibrida plug in", "canone phev"),
+    "canone_bev_mese_eur": ("canone elettrica", "canone elettrico", "canone bev", "canone auto elettrica"),
 }
 
 
@@ -251,6 +254,8 @@ def _riga(testo: str, r: dict, n_riga: int) -> dict:
         "litri_mese": _num(r.get("litri_mese")), "spesa_mese": _num(r.get("spesa_mese")),
         "carburante_oggi": ("benzina" if "benzin" in _norm(r.get("carburante_oggi")) else
                             "gasolio" if r.get("carburante_oggi") not in (None, "") else None),
+        "canone_phev_mese_eur": _num(r.get("canone_phev_mese_eur")),
+        "canone_bev_mese_eur": _num(r.get("canone_bev_mese_eur")),
     }
 
 

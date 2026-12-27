@@ -77,6 +77,8 @@ AUTO = [
     ("Carburante oggi", "Gasolio / Benzina (standard gasolio)"),
     ("Anno", "Anno di immatricolazione o di arrivo, se già in flotta"),
     ("Già in flotta oggi?", "Sì se l'auto elettrica o plug-in c'è già: conta per le colonnine, non per il risparmio"),
+    ("Canone plug-in al mese (€)", "Facoltativo. Offerta di noleggio di UNA auto in versione ibrida plug-in, IVA esclusa"),
+    ("Canone elettrica al mese (€)", "Facoltativo. Offerta di noleggio di UNA auto in versione elettrica, IVA esclusa"),
 ]
 
 # Guida ai dati del foglio Leggimi: (foglio, dato, obbligatorio, perche' serve, dove trovarlo)
@@ -120,6 +122,10 @@ GUIDA = [
      "Report mensile della carta carburante, auto per auto. Per il totale di tutte le auto usa il foglio Sedi."),
     ("Auto", "Anno", "No", "Distingue generazioni diverse dello stesso modello.", "Libretto o contratto."),
     ("Auto", "Già in flotta oggi?", "No", "Le auto già elettriche contano per le colonnine ma non per il risparmio.", "Sì / No."),
+    ("Auto", "Canone plug-in e canone elettrica al mese", "No",
+     "Con le due offerte il report dice auto per auto se conviene l'elettrica o la plug-in, contando energia, "
+     "carburante e colonnine in più. Senza, il report dice fino a quanti euro al mese di canone in più l'elettrica conviene.",
+     "Offerte della società di noleggio per la stessa auto (o la più simile) nelle due versioni, IVA esclusa, stessa durata e stessi km."),
     ("Azienda", "Prezzi di energia (azienda, casa, colonnina pubblica)", "No",
      "Costo della ricarica nei tre posti.", "Bolletta elettrica (€/kWh totale, IVA esclusa se l'azienda la detrae)."),
     ("Azienda", "Prezzi di gasolio e benzina, consumo delle auto di oggi", "No",
@@ -139,8 +145,8 @@ ESEMPIO_SEDI = [
      "Commerciale (trasferte)", None],
 ]
 ESEMPIO_AUTO = [
-    ["Volkswagen Golf eHybrid", 6, "PHEV", "Milano", 28000, None, 340, "Gasolio", None, "No"],
-    ["BMW X1 xDrive30e", 4, "PHEV", "Milano", 32000, None, 390, "Gasolio", None, "No"],
+    ["Volkswagen Golf eHybrid", 6, "PHEV", "Milano", 28000, None, 340, "Gasolio", None, "No", 560, 610],
+    ["BMW X1 xDrive30e", 4, "PHEV", "Milano", 32000, None, 390, "Gasolio", None, "No", 720, 760],
     ["Mercedes GLC 300 de", 2, "PHEV", "Milano", 40000, None, None, None, 2024, "Sì"],
     ["Tesla Model Y", 5, "BEV", "Milano", None, 200, None, "Benzina", None, "No"],
     ["Peugeot e-208", 3, "BEV", "Bologna", None, None, None, None, None, "No"],
