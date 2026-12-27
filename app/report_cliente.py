@@ -1032,6 +1032,9 @@ def confronto_ibride_elettriche(analisi: dict) -> Optional[dict]:
         except Exception:  # pragma: no cover
             co2 = None
         return {"caso": nome, "energia": sum(float(x.get("risparmio_energia_eur_anno") or 0) for x in e),
+                "costo_oggi": sum(float(x.get("carburante_oggi_eur_anno") or 0) + float(x.get("energia_oggi_eur_anno") or 0)
+                                  for x in e),
+                "km_conv": sum(float(x.get("km_convertiti_anno") or 0) for x in e),
                 "km_elettrici": sum(float(x.get("km_elettrici_anno") or 0) for x in e),
                 "km_carburante": sum(float(x.get("km_phev_a_carburante_anno") or 0) for x in e),
                 "risparmio": risp * k_risp, "capex": capex, "rientro": rientro_txt(pb, pbx),
@@ -1112,6 +1115,19 @@ def soglie_canone(righe: list, n_conv: int, rampa: list, tasso: float, n_tot: in
         out["oggi"] = {"elettrica_eur_mese": round(bev, 2),
                        "plugin_piano_eur_mese": round(bev - out["piano"]["canone_in_piu_max_eur_mese"], 2),
                        "plugin_reale_eur_mese": round(bev - out["reale"]["canone_in_piu_max_eur_mese"], 2)}
+        # i passaggi di un'auto media per anno: stessi km e stessa auto di oggi per tutte e tre
+        nt = n_tot or n_conv
+        if r2.get("km_conv") and nt:
+            km, oggi = r2["km_conv"] / nt, r2.get("costo_oggi", 0.0) / nt
+            risp_b = r2["energia"] / nt
+            passi = {"km_anno": km, "costo_oggi": oggi}
+            for k, risp, resta in (("elettrica", risp_b, 12 * bev),
+                                   ("plugin_piano", risp_b - 12 * out["piano"]["energia_eur_mese"],
+                                    12 * out["oggi"]["plugin_piano_eur_mese"]),
+                                   ("plugin_reale", risp_b - 12 * out["reale"]["energia_eur_mese"],
+                                    12 * out["oggi"]["plugin_reale_eur_mese"])):
+                passi[k] = {"costo_dopo": oggi - risp, "risparmio": risp, "colonnine": risp - resta, "resta": resta}
+            out["passi"] = passi
     return out
 
 
@@ -1176,6 +1192,24 @@ def _verifica_canoni(d, cfr: dict, con_offerte: bool) -> None:
     oggi = cfr.get("auto_di_oggi") or "auto di oggi"
     q = num(cfr["quota_reale_pct"])
     d.sez("Verifica dei canoni: quanto resta al cliente")
+    pa = sc.get("passi")
+    if pa:
+        cols = ("elettrica", "plugin_piano", "plugin_reale")
+        d.tab(f"Un'auto media in un anno ({num(pa['km_anno'])} km), rispetto all'{oggi}, a canone uguale "
+              "(senza IVA, IVA non detraibile compresa)",
+              ["", "Elettrica", "Plug-in caricata ogni giorno", f"Plug-in caricata come le auto aziendali ({q}% km elettrici)"],
+              [["Carburante ed energia dell'auto di oggi"] + [eur(pa["costo_oggi"])] * 3,
+               ["Ricarica e carburante dell'auto nuova"] + [eur(pa[c]["costo_dopo"]) for c in cols],
+               ["Risparmio"] + [eur(pa[c]["risparmio"]) for c in cols],
+               ["Colonnine, linea e wallbox ripagate in 5 anni (quota dell'auto, manutenzione compresa)"] +
+               [eur(-pa[c]["colonnine"]) for c in cols],
+               ["Resta al cliente"] + [_eur_segno(pa[c]["resta"]) for c in cols]],
+              allinea="lrrr", larghezze=[3.6, 1.5, 1.7, 2.2])
+        d.p(f"Il guadagno è al netto delle colonnine: dal risparmio di carburante ed energia di un'auto (che fa "
+            f"{num(pa['km_anno'])} km l'anno, la media delle auto da convertire, weekend e trasferte compresi) si toglie "
+            "la sua quota di colonnine, linea elettrica e wallbox, ripagate in 5 anni con la stessa rampa di arrivo "
+            "delle auto e il tasso di sconto del piano. Quello che resta è il guadagno per auto all'anno con lo stesso "
+            "canone di oggi. Le plug-in hanno bisogno di meno colonnine delle elettriche, per questo la loro quota è più bassa.")
     righe = []
     for p_ in AUMENTI_CANONE_PCT:
         extra = 12 * base * p_ / 100.0
