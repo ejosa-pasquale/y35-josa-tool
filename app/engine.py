@@ -538,7 +538,7 @@ def run_simulate(req: "schemas.SimulateRequest", seed: int = 42, giorno: Optiona
             "La potenza installata delle colonnine non è un vincolo: il DLM la limita dinamicamente."
         )
     k = res["kpi"]
-    _attach_carbon(k, req.gruppi, req.fuel, req.carbon, res.get("timeline_p"), req.policy.p_rete_kw, req.energia)
+    _carbon = _attach_carbon(k, req.gruppi, req.fuel, req.carbon, res.get("timeline_p"), req.policy.p_rete_kw, req.energia)
     if getattr(req, "gantt_settimanale", False):
         gantt_veicoli = _build_gantt_settimanale(req, req.configurazione.quantita)
         gantt_orizzonte_h = 168.0
@@ -552,6 +552,7 @@ def run_simulate(req: "schemas.SimulateRequest", seed: int = 42, giorno: Optiona
         giornata = _build_giornata(events, vehicles_map, res, req, engine_cfg, hw_db)
     return {
         "giornata": giornata,
+        "carbon": _carbon,
         "config": res["config"],
         "kpi": k,
         "veicoli_totali": int(k.get("veh_total", 0)),
