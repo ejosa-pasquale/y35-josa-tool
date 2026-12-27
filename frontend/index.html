@@ -7104,7 +7104,11 @@ function _chatSummaryHtml(d) {
     (sedi.length > 1 ? schedaEco('Totale gruppo', g.capex_eur, g.risparmio_a_regime_eur, bc, g.co2_netta_t_anno, true) : '');
   const tco = (d.tco_modelli || []).map(t => `<li>${_chatEsc(t.modello)}: ICE ${t.ice_mese_eur != null ? eur(t.ice_mese_eur) : '–'} · PHEV ${t.phev_mese_eur != null ? eur(t.phev_mese_eur) : '–'} · BEV ${t.bev_mese_eur != null ? eur(t.bev_mese_eur) : '–'} al mese — ${_chatEsc(t.raccomandazione)}</li>`).join('');
   const ipotesi = (d.ipotesi || []).map(x => `<li>${_chatEsc(x)}</li>`).join('');
+  // sedi dove il progetto non serve davvero le auto: lo si dice prima dei numeri
+  const nonFatt = (g.sedi_non_fattibili || []).map(x => `<li><b>${_chatEsc(x.nome)}</b>: ${(x.motivi || []).map(_chatEsc).join(' ')}</li>`).join('');
   const html = `<b>Analisi calibrata (metodologia Y35)</b>` +
+    (nonFatt ? `<div style="margin:8px 0;padding:8px 10px;border:1px solid #c0392b;border-radius:6px;background:#fdecea;color:#8e1b10;font-size:12px;">` +
+      `<b>Attenzione: progetto non fattibile così com'è</b><ul style="margin:4px 0 0 16px;">${nonFatt}</ul></div>` : '') +
     `<div style="overflow-x:auto;"><table style="width:100%;font-size:11px;border-collapse:collapse;margin:8px 0;"><tr style="text-align:left;color:var(--text-dim);">` +
     `<th>Sede</th><th>Veicoli</th><th>Configurazione</th><th>Energia in sede</th><th>Verifica settimanale</th><th></th></tr>` +
     righe + totale + `</table></div>` +

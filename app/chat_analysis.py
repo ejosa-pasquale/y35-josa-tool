@@ -76,10 +76,18 @@ def _nome_ac(catalogo: list) -> str:
     return next(h["nome"] for h in catalogo if "DC" not in h["nome"].upper())
 
 
+def _settimane(gruppi) -> int:
+    """Settimane simulate nella verifica: 8 fino a 100 veicoli; con flotte grandi ogni settimana ha gia'
+    molti piu' giorni-auto (150 auto x 5 giorni), quindi bastano meno settimane e il calcolo resta
+    nei tempi (con 8 settimane 150-400 auto richiedevano oltre 15 minuti)."""
+    n = sum(int(g.n_veicoli or 0) for g in gruppi)
+    return 8 if n <= 100 else 4 if n <= 200 else 2
+
+
 def _verifica(gruppi, catalogo, policy, energia, config: dict, tolleranza: float) -> dict:
     return engine.run_weekly_check(schemas.WeeklyCheckRequest(
         gruppi=gruppi, catalogo_hardware=catalogo, policy=policy, energia=energia,
-        configurazione=schemas.HardwareConfig(quantita=config), tolleranza_min=tolleranza, settimane=8))
+        configurazione=schemas.HardwareConfig(quantita=config), tolleranza_min=tolleranza, settimane=_settimane(gruppi)))
 
 
 # Scenari che dipendono dal numero di punti. "Km +50%" e "Potenza -25%" dipendono
@@ -116,44 +124,89 @@ def _config_minima_verificata(gruppi, catalogo, policy, energia, config, tollera
     ver = _verifica(gruppi, catalogo, policy, energia, cfg, tolleranza)
     provate = [(cfg, ver)]
     if ver["superata"]:
-        # togli punti AC finche' la verifica resta superata
-        while cfg[ac] > 1:
-            prova = dict(cfg, **{ac: cfg[ac] - 1})
+        # il minimo numero di punti AC che supera la verifica: prima si prova un punto in meno (il caso
+        # piu' comune), poi si cerca per bisezione (con 100-400 auto un punto alla volta richiede
+        # decine di verifiche settimanali e il calcolo non finisce in tempi utili)
+        lo, hi = 0, cfg[ac]
+        if hi > 1:
+            prova = dict(cfg, **{ac: hi - 1})
             v = _verifica(gruppi, catalogo, policy, energia, prova, tolleranza)
-            if not v["superata"]:
+            if v["superata"]:
+                hi, cfg, ver = hi - 1, prova, v
+            else:
+                lo = hi - 1
+        while hi - lo > 1:
+            mid = (lo + hi) // 2
+            if mid < 1:
                 break
-            cfg, ver = prova, v
+            prova = dict(cfg, **{ac: mid})
+            v = _verifica(gruppi, catalogo, policy, energia, prova, tolleranza)
+            if v["superata"]:
+                hi, cfg, ver = mid, prova, v
+            else:
+                lo = mid
     else:
         # Prima verso il basso: oltre il limite di kW o di finestra meno punti servono
         # lo stesso (es. 50 kW per 30 auto: 8 punti valgono quanto 18).
         giu, v_giu = cfg, ver
         while giu[ac] > 1:
-            prova = dict(giu, **{ac: giu[ac] - 1})
+            # con flotte grandi si scende a passi del 10% dei punti (un punto alla volta cambia il
+            # servizio meno della soglia e la discesa richiedeva decine di verifiche)
+            prova = dict(giu, **{ac: max(1, giu[ac] - max(1, sum(int(x) for x in giu.values()) // 10))})
             v = _verifica(gruppi, catalogo, policy, energia, prova, tolleranza)
-            if _peggiore(v, True) < max(_peggiore(x, True) for _, x in provate) - 2.0 and not _servizio_ok(v):
+            # ci si ferma quando togliere un punto peggiora il servizio: nei giorni peggiori o in media
+            # (con soste brevi i giorni peggiori possono essere a 0 per ogni numero di punti)
+            if not _servizio_ok(v) and (_peggiore(v, True) < max(_peggiore(x, True) for _, x in provate) - 2.0
+                                         or _servizio_base(v) < max(_servizio_base(x) for _, x in provate) - 2.0):
                 break
             giu, v_giu = prova, v
             provate.append((giu, v_giu))
         fermo_tutti = fermo_servizio = 0
-        for _ in range(MAX_PUNTI_AC_AGGIUNTI):
-            prova = dict(cfg, **{ac: cfg[ac] + 1})
+        aggiunti = 0
+        while aggiunti < MAX_PUNTI_AC_AGGIUNTI * max(1, sum(int(x) for x in cfg.values()) // 10):
+            # con flotte grandi si sale a passi del 10% dei punti, poi si torna giu' per bisezione
+            passo = max(1, sum(int(x) for x in cfg.values()) // 10)
+            aggiunti += passo
+            prova = dict(cfg, **{ac: cfg[ac] + passo})
             if _capex_hw(prova, catalogo) > budget:
                 break
             v = _verifica(gruppi, catalogo, policy, energia, prova, tolleranza)
-            fermo_tutti = fermo_tutti + 1 if _peggiore(v) < _peggiore(ver) + 0.3 else 0
-            fermo_servizio = fermo_servizio + 1 if _peggiore(v, True) < _peggiore(ver, True) + 0.3 else 0
+            meglio_media = _servizio_base(v) >= _servizio_base(ver) + 0.3
+            fermo_tutti = fermo_tutti + 1 if _peggiore(v) < _peggiore(ver) + 0.3 and not meglio_media else 0
+            fermo_servizio = fermo_servizio + 1 if _peggiore(v, True) < _peggiore(ver, True) + 0.3 and not meglio_media else 0
             cfg, ver = prova, v
             provate.append((cfg, ver))
             if ver["superata"] or fermo_tutti >= 3 and (_servizio_ok(ver) or fermo_servizio >= 3):
                 break
+        if ver["superata"]:
+            cfg, ver = _bisezione(gruppi, catalogo, policy, energia, tolleranza, ac, provate, cfg, ver,
+                                  lambda v: v["superata"])
         if not ver["superata"]:
             servizio = [(c, v) for c, v in provate if _servizio_ok(v)]
             if servizio:
                 cfg, ver = min(servizio, key=lambda cv: cv[0][ac])
+                cfg, ver = _bisezione(gruppi, catalogo, policy, energia, tolleranza, ac, provate, cfg, ver, _servizio_ok)
             else:
                 cfg, ver = _arresto_c5(gruppi, catalogo, policy, energia, provate, ac, tolleranza, budget)
     ver = dict(ver, scenari_non_superati=[sc["scenario"] for sc in ver["scenari"] if not _ok(sc)])
     return {k: v for k, v in cfg.items() if v > 0}, ver
+
+
+def _bisezione(gruppi, catalogo, policy, energia, tolleranza, ac, provate, cfg, ver, ok):
+    """Il minimo numero di punti AC che soddisfa ok(), tra il piu' grande provato che non lo soddisfa
+    (sotto cfg) e cfg; serve quando si e' saliti a passi di piu' punti."""
+    sotto = [c[ac] for c, v in provate if c[ac] < cfg[ac] and not ok(v)]
+    lo, hi = (max(sotto) if sotto else cfg[ac] - 1), cfg[ac]
+    while hi - lo > 1:
+        mid = (lo + hi) // 2
+        prova = dict(cfg, **{ac: mid})
+        v = _verifica(gruppi, catalogo, policy, energia, prova, tolleranza)
+        provate.append((prova, v))
+        if ok(v):
+            hi, cfg, ver = mid, prova, v
+        else:
+            lo = mid
+    return cfg, ver
 
 
 PASSO_C5_PUNTI = 4        # criterio C5 dei report Y35: quattro punti in piu'...
@@ -205,7 +258,7 @@ def _verifica_base(gruppi, catalogo, policy, energia, config: dict, tolleranza: 
     v = engine.run_weekly_check(schemas.WeeklyCheckRequest(
         gruppi=gruppi, catalogo_hardware=catalogo, policy=policy, energia=energia,
         configurazione=schemas.HardwareConfig(quantita=config), tolleranza_min=tolleranza,
-        settimane=8, scenari=scenari))
+        settimane=_settimane(gruppi), scenari=scenari))
     base = v["scenari"][0]
     # stessi scenari di servizio del dimensionamento: media nel giorno normale (C1),
     # robustezza (C5) anche con presenza piena e con un punto AC guasto
@@ -386,8 +439,24 @@ def _gt_gruppo(p: dict, tipo: str, giorni: int) -> list:
     else:
         km_g, reale = p["km_giornalieri"], p.get("km_anno_reale")
     if p.get("km_totali_da_spesa"):
-        reale = km_g * giorni      # la spesa reale di carburante comprende gia' tutti i km dell'anno
+        # la spesa reale di carburante comprende gia' tutti i km dell'anno: i km del giorno tipo,
+        # o di piu' se la spesa e' troppo alta per quei km (fattore dalla spesa, chat_engine.km_dalla_spesa)
+        f = float(p.get("fattore_km_spesa") or 1.0)
+        reale = km_g * giorni * f
+        if f > 1.0:
+            return uso_auto.giorni_tipo(p.get("uso_auto") or "casa_lavoro", km_g, giorni, reale)
+        return uso_auto.giorni_tipo("casa_lavoro", km_g, giorni, reale)
     return uso_auto.giorni_tipo(p.get("uso_auto") or "casa_lavoro", km_g, giorni, reale)
+
+
+def _economia_con_energia_non_servita(economia: dict) -> dict:
+    """La parte dell'energia di sede che la sede non riesce a dare (quota_non_servita_sede) si carica
+    alla colonnina pubblica: si somma alla quota pubblica, come nel confronto AC/DC."""
+    u = float(economia.get("quota_non_servita_sede") or 0.0)
+    if u <= 0:
+        return economia
+    q = float(economia["quota_ricarica_pubblica_pct"]) / 100.0
+    return dict(economia, quota_ricarica_pubblica_pct=100.0 * (q + (1.0 - q) * u))
 
 
 def _risparmio_annuo(p: dict, economia: dict) -> dict:
@@ -410,6 +479,7 @@ def _risparmio_annuo(p: dict, economia: dict) -> dict:
     quota_ind = (economia["quota_elettrica_phev_pct"] / 100.0
                  if economia.get("quota_elettrica_phev_indicata") else None)
     p_en = _prezzo_energia(p["pct_casa"], economia)
+    econ_bev = _economia_con_energia_non_servita(economia)
     w = max(0.0, min(1.0, p["pct_casa"] / 100.0))
     tot = {t: dict(km=0.0, km_el=0.0, km_carb=0.0, kwh=0.0, eur_kwh=0.0, kwh_veloce=0.0, soste=0.0, km_wk=0.0)
            for t in ("BEV", "PHEV")}
@@ -422,7 +492,10 @@ def _risparmio_annuo(p: dict, economia: dict) -> dict:
         for con_wb, quota in ((True, w), (False, 1.0 - w)):
             if quota <= 0:
                 continue
-            a = _anno_auto(tipo, gt, g, con_wb, quota_ind, p_en, economia)
+            if tipo == "BEV":
+                a = _anno_auto(tipo, gt, g, con_wb, quota_ind, _prezzo_energia(p["pct_casa"], econ_bev), econ_bev)
+            else:
+                a = _anno_auto(tipo, gt, g, con_wb, quota_ind, p_en, economia)
             for k_ in media:
                 media[k_] += quota * a[k_]
         for k_ in media:
@@ -435,23 +508,44 @@ def _risparmio_annuo(p: dict, economia: dict) -> dict:
     kwh = tot["BEV"]["kwh"] + tot["PHEV"]["kwh"]
     eur_kwh = tot["BEV"]["eur_kwh"] + tot["PHEV"]["eur_kwh"]
     km_phev = tot["PHEV"]["km"]
+    # Energia che la sede non riesce a dare (potenza, finestra, punti): le BEV la caricano su strada al
+    # prezzo pubblico (gia' nel prezzo, vedi _economia_con_energia_non_servita), le PHEV senza wallbox
+    # fanno quei km a carburante.
+    u = float(economia.get("quota_non_servita_sede") or 0.0)
+    if u > 0 and tot["PHEV"]["km_el"] > 0:
+        corr = u * (1.0 - w) * tot["PHEV"]["km_el"]
+        cons_p = float(phev["consumo_kwh_km"]) if phev else 0.17
+        prezzo_p = tot["PHEV"]["eur_kwh"] / tot["PHEV"]["kwh"] if tot["PHEV"]["kwh"] else p_en
+        tot["PHEV"]["km_el"] -= corr
+        tot["PHEV"]["km_carb"] += corr
+        tot["PHEV"]["kwh"] -= corr * cons_p
+        tot["PHEV"]["eur_kwh"] -= corr * cons_p * prezzo_p
+        kwh -= corr * cons_p
+        eur_kwh -= corr * cons_p * prezzo_p
     quota = tot["PHEV"]["km_el"] / km_phev if km_phev else (
         (quota_ind if quota_ind is not None else 1.0))
     # litri evitati dal PHEV: il suo consumo a carburante (dichiarato o standard OBFCM)
     l100_phev = float(phev.get("consumo_benzina_l100km") or 7.4) if phev else 7.4
     p_carb = economia["prezzo_carburante_eur_l"]
     # carburante delle PHEV a batteria scarica: benzina, o gasolio per le PHEV diesel
-    p_benz = p_carb if p.get("alimentazione_phev") == "diesel" else float(economia.get("prezzo_benzina_eur_l") or p_carb)
+    p_benz = p_carb if p.get("alimentazione_phev") == "diesel" else float(
+        (p.get("oggi") or {}).get("prezzo_benzina_eur_l") or economia.get("prezzo_benzina_eur_l") or p_carb)
     spesa = p.get("spesa_carburante_eur_anno")
     if spesa and economia.get("carburante_iva_scorporata"):
         spesa = float(spesa) / 1.22        # spesa del cliente IVA inclusa: confronto senza IVA (vedi ipotesi)
-    # Oggi: tutti i km dei veicoli da convertire con l'auto attuale (spesa reale, se indicata)
+    # Oggi: tutti i km dei veicoli da convertire con l'auto di oggi (gasolio, benzina o ibride plug-in
+    # che caricano poco; spesa reale, se indicata)
+    oggi = p.get("oggi") or {"tipo": "diesel", "l100km": economia["consumo_carburante_l100km"], "prezzo_eur_l": p_carb,
+                             "quota_elettrica": 0.0, "consumo_kwh_km": 0.17, "prezzo_energia_eur_kwh": 0.0}
+    q_oggi = float(oggi["quota_elettrica"])
+    kwh_oggi = km_conv * q_oggi * float(oggi["consumo_kwh_km"])
+    energia_oggi = kwh_oggi * float(oggi["prezzo_energia_eur_kwh"])
     if spesa and km_conv > 0:
         carburante_oggi = float(spesa)
-        litri_oggi = carburante_oggi / p_carb
+        litri_oggi = carburante_oggi / float(oggi["prezzo_eur_l"])
     else:
-        litri_oggi = km_conv * economia["consumo_carburante_l100km"] / 100.0
-        carburante_oggi = litri_oggi * p_carb
+        litri_oggi = km_conv * (1.0 - q_oggi) * float(oggi["l100km"]) / 100.0
+        carburante_oggi = litri_oggi * float(oggi["prezzo_eur_l"])
     # Dopo: le PHEV fanno prima i km in batteria, il resto a benzina al loro consumo reale
     km_phev_carb = tot["PHEV"]["km_carb"]
     litri_phev = km_phev_carb * l100_phev / 100.0
@@ -461,8 +555,9 @@ def _risparmio_annuo(p: dict, economia: dict) -> dict:
     k_iva = float(economia.get("k_iva_non_detraibile") or 1.0)
     carburante_oggi *= k_iva
     benzina_phev *= k_iva
+    energia_oggi *= k_iva
     carburante_evitato = carburante_oggi - benzina_phev
-    risparmio = carburante_evitato - eur_kwh * k_iva
+    risparmio = carburante_evitato - (eur_kwh - energia_oggi / k_iva) * k_iva
     soste = tot["BEV"]["soste"]
     return {"kwh_anno": round(kwh), "litri_evitati_anno": round(litri_evitati),
             "carburante_evitato_eur_anno": round(carburante_evitato),
@@ -470,6 +565,10 @@ def _risparmio_annuo(p: dict, economia: dict) -> dict:
             "km_phev_a_carburante_anno": round(km_phev_carb),
             "km_convertiti_anno": round(km_conv), "km_elettrici_anno": round(tot["BEV"]["km_el"] + tot["PHEV"]["km_el"]),
             "litri_oggi_anno": round(litri_oggi), "litri_phev_anno": round(litri_phev),
+            "flotta_oggi": oggi.get("tipo", "diesel"), "quota_elettrica_oggi_pct": round(q_oggi * 100, 1),
+            "kwh_oggi_anno": round(kwh_oggi), "energia_oggi_eur_anno": round(energia_oggi),
+            "combustibile_oggi": oggi.get("combustibile", "diesel"),
+            "quota_non_servita_sede_pct": round(u * 100, 1),
             "quota_elettrica_phev_pct": round(quota * 100, 1),
             "veicoli_nel_risparmio": n_bev + n_phev,
             "base_carburante": "spesa reale" if spesa else "km x consumo",
@@ -873,22 +972,52 @@ def _co2_da_economia(p, econ_par, e, sim, gruppi_co2, fuel_co2, carbon_co2) -> f
     piatto = _risparmio_annuo(dict(p, uso_auto="casa_lavoro"), dict(econ_par, quota_elettrica_phev_indicata=False))
     r = float(e["kwh_anno"]) / float(piatto["kwh_anno"]) if piatto["kwh_anno"] else 1.0
     per_auto = e.get("per_auto") or {}
-    gco2 = []
+    # Baseline = i veicoli di oggi da sostituire: stessi litri del risparmio (spesa reale o km x consumo),
+    # gasolio o benzina; le plug-in gia' in flotta restano fuori (come nel risparmio).
+    km_conv = float(e.get("km_convertiti_anno") or 0.0)
+    litri = float(e.get("litri_oggi_anno") or 0.0)
+    km_l_oggi = km_conv / litri if litri > 0 and km_conv > 0 else None
+    comb = e.get("combustibile_oggi") or "diesel"
+    esist = {"PHEV": int(p.get("n_phev_esistenti") or 0), "BEV": int(p.get("n_bev_esistenti") or 0)}
+    gco2, kwh_tutti, kwh_conv = [], 0.0, 0.0
     for g in gruppi_co2:
         a = per_auto.get("PHEV" if g.gruppo == "PHEV" else "BEV" if g.gruppo == "BEV" else "")
+        kwh_g = float(g.n_veicoli) * float(g.km_per_giro or 0) * float(g.consumo_kwh_km or 0)
+        kwh_tutti += kwh_g
         if not a:
             gco2.append(g)
+            kwh_conv += kwh_g
             continue
-        upd = {"km_per_giro": a["km_anno"] / giorni}
+        n_conv = max(0, int(g.n_veicoli) - esist.get(g.gruppo, 0))
+        kwh_conv += kwh_g * n_conv / max(1, int(g.n_veicoli))
+        if n_conv <= 0:
+            continue
+        upd = {"km_per_giro": a["km_anno"] / giorni, "n_veicoli": n_conv, "baseline_combustibile": comb}
+        if km_l_oggi:
+            upd["baseline_km_l"] = km_l_oggi
         if g.gruppo == "PHEV":
             upd["autonomia_elettrica_km"] = a["km_elettrici_anno"] / giorni
         gco2.append(g.model_copy(update=upd))
+    if not gco2:
+        return 0.0
+    quota_conv = kwh_conv / kwh_tutti if kwh_tutti > 0 else 1.0
     kpi = dict(sim["kpi"])
     for k_ in ("e_int", "e_home_private", "e_ext", "e_unserved"):
         if kpi.get(k_) is not None:
-            kpi[k_] = float(kpi[k_]) * r
+            kpi[k_] = float(kpi[k_]) * r * quota_conv
     res = engine._carbon_from_kpi(kpi, gco2, fuel_co2, carbon_co2, sim.get("timeline_p_kw"))
-    return float(res["riduzione_netta_tco2e_anno"])
+    netta = float(res["riduzione_netta_tco2e_anno"])
+    # ibride plug-in di oggi: l'energia che caricano gia' oggi e' emessa anche nella baseline
+    kwh_oggi = float(e.get("kwh_oggi_anno") or 0.0)
+    if kwh_oggi > 0:
+        en = res.get("energia_kwh") or {}
+        pf = res.get("progetto_per_fonte_tco2e") or {}
+        kwh_el = sum(float(en.get(x, 0.0)) for x in ("deposito_rete", "deposito_go", "deposito_fv", "domestica", "pubblica"))
+        t_el = sum(float(pf.get(x, 0.0)) for x in ("deposito", "domestica", "pubblica"))
+        fe = t_el / kwh_el if kwh_el > 0 else 0.0
+        sconto = float((res.get("incertezza") or {}).get("sconto_applicato_pct") or 0.0)
+        netta -= kwh_oggi * fe * (1.0 - sconto / 100.0)
+    return netta
 
 
 def _scenari_sede(p, econ_par, econ, bc, manut, capex, tasso, piano, economia, cfg, sim,
@@ -899,7 +1028,8 @@ def _scenari_sede(p, econ_par, econ, bc, manut, capex, tasso, piano, economia, c
     aut_base = float(phev["autonomia_elettrica_km"]) if phev else None
     punti = int(sum(int(v) for v in cfg.values()))
     out = {}
-    nuovo_calcolo = economia.get("quota_elettrica_phev_indicata") or (p.get("uso_auto") or "casa_lavoro") != "casa_lavoro"
+    # CO2 sempre con gli stessi km e litri dell'economia (veicoli di oggi, spesa reale, plug-in gia' in flotta esclusi)
+    nuovo_calcolo = True
     for nome, km in _scenari_km(aut_base).items():
         if nome == "base" or not phev:
             e, b = econ, bc
@@ -1043,6 +1173,14 @@ def _parametri_costo_orario(economia: dict) -> tuple:
     return float(voce.get("valore", 43)), [float(voce[k]) for k in ("min", "max") if voce.get(k) is not None]
 
 
+def _fuori_sede(k: dict) -> float:
+    """Energia del giorno che la sede non da' (su strada o non caricata), senza contarla due volte:
+    senza ricarica a casa e_ext comprende gia' la parte non servita, con la ricarica a casa no."""
+    e_ext = float(k.get("e_ext", 0.0) or 0.0)
+    rec = float(k.get("e_ext_recorded", e_ext) or 0.0)
+    return max(e_ext, rec + float(k.get("e_unserved", 0.0) or 0.0))
+
+
 def _costo_5_anni(cand: dict, p: dict, economia: dict, catalogo, domanda_kwh: float, tasso: float,
                   costi_orari: list) -> dict:
     """Costo totale a 5 anni (valore attuale) di una configurazione: colonnine nuove e linea,
@@ -1064,7 +1202,7 @@ def _costo_5_anni(cand: dict, p: dict, economia: dict, catalogo, domanda_kwh: fl
     # energia che la sede non da' (giorno tipo simulato per questa configurazione: caricata fuori
     # sede o non caricata), mai meno di quella che manca nelle settimane della verifica
     k_sim = cand.get("kpi") or {}
-    fuori_giorno = float(k_sim.get("e_ext", 0.0) or 0.0) + float(k_sim.get("e_unserved", 0.0) or 0.0)
+    fuori_giorno = _fuori_sede(k_sim)
     kwh_strada = max((1 - _copertura_base(ver) / 100.0) * domanda_kwh, fuori_giorno) * giorni
     soste = kwh_strada / kwh_sosta
     # giorni oltre 250 km: sosta evitata solo con almeno una DC
@@ -1125,7 +1263,11 @@ def _scegli_mix_ac_dc(gruppi, catalogo, policy, energia, cfg_opt: dict, cfg: dic
     # configurazione attuale (ottimizzatore + verifica)
     candidati[tuple(sorted(cfg.items()))] = {"cfg": cfg, "ver": ver}
     # solo AC (oltre ai DC esistenti)
-    c_ac = prova(dict(base_dc, **{ac: n_ac_cfg + max(0, n_dc_cfg - dc_es)})) if n_dc_cfg > dc_es else cfg
+    # punto di partenza delle sole AC: le DC sostituite una per una, ma non meno di un punto ogni
+    # max_ac_veicoli_per_punto auto presenti (l'ottimizzatore con flotte grandi propone molte DC)
+    presenti = sum(int(g.n_veicoli or 0) * float(g.probabilita_utilizzo_pct or 100) / 100.0 for g in gruppi)
+    n_ac_min = math.ceil(presenti / max(1, int(policy.max_ac_veicoli_per_punto or 4)))
+    c_ac = prova(dict(base_dc, **{ac: max(n_ac_cfg + max(0, n_dc_cfg - dc_es), n_ac_min)})) if n_dc_cfg > dc_es else cfg
     n_ac_rif = int(c_ac.get(ac, 0))
     # 1 o 2 DC nuove delle due taglie piu' piccole, con le AC ridotte di nuovo
     for h in dcs[:2]:
@@ -1187,6 +1329,69 @@ def _scegli_mix_ac_dc(gruppi, catalogo, policy, energia, cfg_opt: dict, cfg: dic
     return c_sel, candidati[tuple(sorted(c_sel.items()))]["ver"], mix
 
 
+def _con_dc_esistenti(cfg: dict, catalogo, gruppi, p: dict) -> dict:
+    """I punti DC gia' installati restano nella configurazione (sulla taglia DC piu' piccola), cosi' la
+    verifica e il confronto AC/DC li contano e servono meno AC nuove."""
+    dc_es = int(p.get("punti_dc_esistenti") or 0)
+    dcs = sorted((h for h in catalogo if "DC" in h.nome.upper()), key=lambda h: h.potenza_kw)
+    if not dc_es or not dcs or not any(g.accetta_ricarica_dc for g in gruppi):
+        return cfg
+    n_dc = sum(int(v) for k, v in cfg.items() if "DC" in k.upper())
+    if n_dc >= dc_es:
+        return cfg
+    out = dict(cfg)
+    out[dcs[0].nome] = int(out.get(dcs[0].nome, 0)) + dc_es - n_dc
+    return out
+
+
+# La sede e' fattibile se supera gli scenari di servizio della verifica settimanale e da' almeno
+# questa quota dell'energia richiesta in sede (il resto va su strada o a carburante).
+SOGLIA_NON_SERVITA = 0.05
+MARGINE_POTENZA = 0.75     # energia richiesta oltre il 75% di potenza x ore: la potenza e' il limite
+
+
+def _fattibilita(p: dict, ver: dict, sim: dict, policy, gruppi) -> dict:
+    """Se il progetto serve davvero le auto, e se no perche': potenza, sosta troppo breve, km oltre
+    l'autonomia di un'auto elettrica. Nessun costo inventato per la potenza in piu': solo i kW che
+    servirebbero."""
+    k = sim["kpi"]
+    e_int = float(k.get("e_int", 0.0) or 0.0)
+    fuori = _fuori_sede(k)
+    dom = e_int + fuori
+    cop = _copertura_base(ver)
+    u = max(0.0, 1.0 - cop / 100.0, fuori / dom if dom > 0 else 0.0)
+    if u < 0.01:
+        u = 0.0
+    servizio = _servizio_ok(ver)
+    motivi, kw_serve = [], None
+    ore = max((g.tempo_disponibile_min or 0) for g in gruppi) / 60.0
+    if not p.get("notte_in_sede") and ore > 0:
+        if dom > MARGINE_POTENZA * float(policy.p_rete_kw) * ore:
+            kw_serve = math.ceil(dom / (MARGINE_POTENZA * ore) / 5.0) * 5
+            motivi.append(f"Potenza insufficiente: servono {dom:,.0f} kWh al giorno in {ore:g} ore, con {policy.p_rete_kw:g} kW "
+                          f"disponibili; servirebbero circa {kw_serve:g} kW (stima con margine per i cambi auto).".replace(",", "."))
+    for g in gruppi:
+        if g.gruppo == "BEV" and g.batteria_kwh and g.consumo_kwh_km:
+            aut = float(g.batteria_kwh) * 0.7 / float(g.consumo_kwh_km)
+            if float(g.km_per_giro or 0) * float(g.giri_per_veicolo_giorno or 1) > aut:
+                motivi.append(f"Km oltre l'autonomia: {g.km_per_giro:g} km al giorno con una batteria di {g.batteria_kwh:g} kWh "
+                              f"(circa {aut:,.0f} km utili): serve una ricarica in viaggio.".replace(",", "."))
+        if g.gruppo in ("BEV", "PHEV") and not p.get("notte_in_sede"):
+            kwh_auto = float(g.km_per_giro or 0) * float(g.consumo_kwh_km or 0)
+            p_ac = float(g.potenza_max_ricarica_ac_kw or 7.4)
+            if kwh_auto > 0 and (g.tempo_disponibile_min or 0) / 60.0 < kwh_auto / p_ac:
+                motivi.append(f"Sosta troppo breve: {((g.tempo_disponibile_min or 0) / 60.0):g} ore in sede, a {p_ac:g} kW in AC "
+                              f"servono {kwh_auto / p_ac:.1f} ore per {kwh_auto:.0f} kWh.")
+    fattibile = servizio and u <= SOGLIA_NON_SERVITA
+    if not fattibile:
+        motivi.insert(0, f"La sede da' il {100 * (1 - u):.0f}% dell'energia richiesta"
+                      + ("" if servizio else " e la verifica settimanale non e' superata")
+                      + ": il resto e' caricato su strada al prezzo pubblico (le ibride plug-in lo fanno a carburante), "
+                        "ed e' gia' tolto dal risparmio.")
+    return {"fattibile": fattibile, "quota_non_servita": round(u, 4), "copertura_pct": round(100 * (1 - u), 1),
+            "servizio_ok": servizio, "potenza_necessaria_kw": kw_serve, "motivi": motivi}
+
+
 def run_chat_analysis(profile: dict, catalogo: Optional[list] = None) -> dict:
     payload = profile_to_analysis_payload(profile, catalogo)
     economia, ipotesi = payload["economia"], list(payload["ipotesi"])
@@ -1207,6 +1412,7 @@ def run_chat_analysis(profile: dict, catalogo: Optional[list] = None) -> dict:
             beam_size=p["beam_size"], patience=p["patience"], max_steps=p["max_steps"]))
         top = (opt.get("soluzioni") or [None])[0]
         cfg0 = top["config"] if top else {_nome_ac(p["catalogo_hardware"]): 1}
+        cfg0 = _con_dc_esistenti(cfg0, cat, gruppi, p)
         cfg, ver = _config_minima_verificata(gruppi, cat, policy, energia, cfg0,
                                              tolleranza, p["budget_max_eur"])
         cfg, ver, mix_ac_dc = _scegli_mix_ac_dc(gruppi, cat, policy, energia, cfg0, cfg, ver, tolleranza,
@@ -1254,6 +1460,11 @@ def run_chat_analysis(profile: dict, catalogo: Optional[list] = None) -> dict:
         # simulata di questa sede; senza fasce resta il prezzo in azienda (invariato).
         econ_par = (dict(economia, prezzo_energia_aziendale_eur_kwh=flex["prezzo_medio_sede_eur_kwh"])
                     if flex.get("attiva") else economia)
+        # Energia che la sede non riesce a dare: nel risparmio si carica su strada (o a carburante per le
+        # PHEV), come nel confronto AC/DC; la sede si segnala come non fattibile con il motivo.
+        fatt = _fattibilita(p, ver, sim, policy, gruppi)
+        if fatt["quota_non_servita"] > 0:
+            econ_par = dict(econ_par, quota_non_servita_sede=fatt["quota_non_servita"])
         econ = _risparmio_annuo(p, econ_par)
         manut = economia["risparmio_manutenzione_eur_anno"] * (p["n_phev"] + p["n_bev"]) / max(
             1, sum(s["n_phev"] + s["n_bev"] for s in payload["sedi"]))
@@ -1283,6 +1494,7 @@ def run_chat_analysis(profile: dict, catalogo: Optional[list] = None) -> dict:
             "copertura_pct": round(raccomandata["copertura_pct"], 1),
             "picco_kw": raccomandata["picco_kw"],
             "verifica_settimanale": ver,
+            "fattibilita": fatt,
             "stress_wallbox_non_usata": stress_wb,
             "flessibilita": flex,
             "capex_hardware_eur": capex_hw, "n_wallbox_casa": n_wallbox, "capex_wallbox_casa_eur": capex_wallbox,
@@ -1316,6 +1528,25 @@ def run_chat_analysis(profile: dict, catalogo: Optional[list] = None) -> dict:
         if mix_ac_dc and any(x["giorni_lunghi_senza_dato"] for x in mix_ac_dc["candidati"]):
             ipotesi.append(f"{p['nome']}: quota di partenze dalla sede dopo una sosta breve nei giorni oltre 250 km non indicata: "
                            "nel confronto AC/DC i giorni lunghi non sono contati")
+        if not fatt["fattibile"]:
+            ipotesi.insert(0, f"ATTENZIONE {p['nome']}: progetto non fattibile cosi' com'e'. " + " ".join(fatt["motivi"]))
+        if p.get("spesa_km") and p["spesa_km"]["esito"] != "coerente":
+            sk = p["spesa_km"]
+            ipotesi.append(f"{p['nome']}: la spesa di carburante ({sk['spesa_senza_iva_eur']:,.0f} € senza IVA, {sk['litri_anno']:,.0f} litri) ".replace(",", ".")
+                           + (f"corrisponde a {sk['l100km_implicito']:.1f} l/100 km sui km del giorno tipo, troppo per un'auto: comprende altri km "
+                              f"(weekend, trasferte). Km dell'anno ricavati dai litri al consumo di {sk['l100km_riferimento']:g} l/100 km: "
+                              f"{sk['km_anno']:,.0f} invece di {sk['km_giorno_tipo_anno']:,.0f}".replace(",", ".")
+                              if sk["esito"] == "piu_km" else
+                              f"corrisponde a soli {sk['l100km_implicito']:.1f} l/100 km sui km indicati: da verificare spesa o km"))
+        if p.get("oggi") and p["oggi"]["tipo"] != "diesel":
+            o = p["oggi"]
+            ipotesi.append(f"{p['nome']}: auto di oggi " + (
+                f"ibride plug-in che oggi fanno il {o['quota_elettrica'] * 100:g}% dei km in elettrico"
+                + (" (indicato dal cliente)" if o["quota_elettrica_indicata"] else " (auto aziendali, ICCT e Fraunhofer ISI 2022)")
+                + f", il resto a benzina a {o['l100km']:g} l/100 km: il risparmio e' solo quello in piu' rispetto a oggi"
+                if o["tipo"] == "phev" else f"a benzina, {o['l100km']:g} l/100 km" + (" (cliente)" if o["l100km_cliente"] else " (OBFCM)")))
+        elif p.get("oggi") and not p["oggi"]["indicato"]:
+            ipotesi.append(f"{p['nome']}: auto di oggi non indicate: considerate a gasolio")
         if p.get("n_posti_auto") is None:
             ipotesi.append(f"{p['nome']}: posti auto non indicati, verifica del DM 28/10/2025 da fare")
         if p["notte_in_sede_ipotesi"]:
@@ -1357,6 +1588,8 @@ def run_chat_analysis(profile: dict, catalogo: Optional[list] = None) -> dict:
         "risparmio_a_regime_eur": risp_tot,
         "business_case": _business_case_gruppo(sedi_out, profile, capex_tot, risp_tot, tasso),
         "tutte_verificate": all(s["verifica_settimanale"]["superata"] for s in sedi_out),
+        "tutte_fattibili": all(s["fattibilita"]["fattibile"] for s in sedi_out),
+        "sedi_non_fattibili": [{"nome": s["nome"], "motivi": s["fattibilita"]["motivi"]} for s in sedi_out if not s["fattibilita"]["fattibile"]],
         "stress_wallbox_non_usata": _stress_gruppo(sedi_out),
         "flessibilita": _flessibilita_gruppo(sedi_out),
         "scenari": _scenari_gruppo(sedi_out, profile, tasso),

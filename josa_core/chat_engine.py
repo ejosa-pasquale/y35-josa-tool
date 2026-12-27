@@ -779,17 +779,22 @@ def payload_sede(sede: dict, economia: dict, catalogo: Optional[list] = None) ->
         "company_buffer_pct": economia["quota_sede_con_wallbox_pct"] if casa else 100,
         "sim_days": 1, "allow_oversizing": False,
     }
+    # Flotta di oggi (base del risparmio e della CO2) e km dell'anno dalla spesa reale di carburante
+    oggi = flotta_di_oggi(sede, economia, pct_casa)
+    km_da_spesa = bool(_num(sede.get("spesa_carburante_eur_anno"))) and not km_anno_reale
+    spesa_km = km_dalla_spesa(sede, economia, oggi, gruppi, n_phev - int(min(n_phev, _num(sede.get("n_phev_esistenti")) or 0)),
+                              n_bev - int(min(n_bev, _num(sede.get("n_bev_esistenti")) or 0))) if km_da_spesa else None
+    f_spesa = spesa_km["fattore_km"] if spesa_km else 1.0
     # Giorni diversi dal giorno tipo, nella stessa verifica settimanale (permanenza e bilanciamento):
     # il lunedi' le auto senza wallbox ricaricano in sede anche i km del weekend; nell'uso
     # commerciale ogni giorno una quota rientra da una trasferta.
     giorni = economia["giorni_lavorativi_anno"]
     # la spesa reale di carburante dell'anno comprende gia' tutti i km (weekend e trasferte):
     # senza km annui indicati, i km del giorno per i giorni lavorativi sono il totale
-    km_da_spesa = bool(_num(sede.get("spesa_carburante_eur_anno"))) and not km_anno_reale
     speciali = {}
     for g in gruppi:
         km_g = g["km_per_giro"]
-        reale = km_g * giorni if km_da_spesa else (None if (km_bev_g or km_phev_g) else km_anno_reale)
+        reale = km_g * giorni * f_spesa if km_da_spesa else (None if (km_bev_g or km_phev_g) else km_anno_reale)
         gt = _uso.giorni_tipo(uso, km_g, giorni, reale)
         sp = _uso.giorni_speciali(uso, gt)
         if sp:
@@ -804,7 +809,7 @@ def payload_sede(sede: dict, economia: dict, catalogo: Optional[list] = None) ->
     if adeg is None:
         adeg = (STANDARD_Y35["adeguamento_rete_sede_minore_eur"] if n_tot < STANDARD_Y35["soglia_sede_minore_veicoli"]
                 else STANDARD_Y35["adeguamento_rete_eur"])
-    km_anno_veicolo = km_anno_reale or km_raw * economia["giorni_lavorativi_anno"]
+    km_anno_veicolo = km_anno_reale or km_raw * economia["giorni_lavorativi_anno"] * f_spesa
     n_bev_es = int(min(n_bev, _num(sede.get("n_bev_esistenti")) or 0))
     n_phev_es = int(min(n_phev, _num(sede.get("n_phev_esistenti")) or 0))
     return {
@@ -819,7 +824,8 @@ def payload_sede(sede: dict, economia: dict, catalogo: Optional[list] = None) ->
         "n_phev": n_phev, "n_bev": n_bev, "mix_dichiarato": mix_dichiarato,
         "pct_casa": pct_casa, "km_giornalieri": km_raw, "km_anno_veicolo": km_anno_veicolo,
         "uso_auto": uso, "km_anno_reale": km_anno_reale, "km_giorno_indicato": km_giorno_indicato,
-        "km_totali_da_spesa": km_da_spesa,
+        "km_totali_da_spesa": km_da_spesa, "spesa_km": spesa_km, "fattore_km_spesa": f_spesa,
+        "oggi": oggi,
         "km_giornalieri_bev": km_bev_g or km_raw, "km_giornalieri_phev": km_phev_g or km_raw,
         "km_per_gruppo": bool(km_bev_g or km_phev_g),
         "n_bev_esistenti": n_bev_es, "n_phev_esistenti": n_phev_es,
@@ -844,6 +850,80 @@ def payload_sede(sede: dict, economia: dict, catalogo: Optional[list] = None) ->
         # Modelli reali dall'elenco flotta (None = medie standard)
         "flotta_modelli": flotta_modelli,
     }
+
+
+def flotta_di_oggi(sede: dict, economia: dict, pct_casa: float) -> dict:
+    """Veicoli di oggi da sostituire: la base del risparmio e della CO2.
+
+    gasolio (standard), benzina, oppure ibride plug-in gia' in uso che oggi caricano poco
+    ("quota_elettrica_oggi_pct", standard: auto aziendali ICCT 2022). Consumo del cliente se
+    indicato, altrimenti dalla tabella delle ipotesi (OBFCM). L'energia che le plug-in di oggi
+    caricano costa il prezzo di casa: le plug-in aziendali che caricano poco lo fanno quasi sempre a
+    casa, anche con una presa normale (oggi in sede non ci sono colonnine per loro)."""
+    a = str(sede.get("alimentazione_attuale") or "").strip().lower()
+    tipo = ("phev" if any(x in a for x in ("phev", "plug")) else
+            "benzina" if any(x in a for x in ("benzin", "ibrid", "hybrid", "gpl", "metano")) else "diesel")
+    l100_cli = _num(sede.get("consumo_carburante_l100km"))
+    l100_std = {"diesel": float(_ip.valore("auto_diesel_l100km", 6.9)),
+                "benzina": float(_ip.valore("auto_benzina_l100km", 7.9)),
+                "phev": float(_ip.valore("phev_consumo_benzina_l100km", 7.4))}[tipo]
+    # un solo prezzo del carburante dal cliente e auto di oggi a benzina o plug-in: e' il prezzo di
+    # quello che compra oggi, quindi vale per la benzina (anche per la benzina delle PHEV del piano)
+    prezzo_unico = (tipo != "diesel" and economia.get("prezzo_carburante_eur_l_cliente") is not None
+                    and economia.get("prezzo_benzina_eur_l_cliente") is None)
+    prezzo = economia["prezzo_carburante_eur_l"] if (tipo == "diesel" or prezzo_unico) else \
+        float(economia.get("prezzo_benzina_eur_l") or economia["prezzo_carburante_eur_l"])
+    q = 0.0
+    q_ind = None
+    if tipo == "phev":
+        q_ind = _num(sede.get("quota_elettrica_oggi_pct"))
+        q = (q_ind if q_ind is not None else float(_ip.valore("phev_quota_elettrica_aziendale_reale_pct", 15))) / 100.0
+    # le plug-in aziendali di oggi caricano poco e quasi sempre a casa (anche con una presa normale)
+    p_el = economia["prezzo_energia_domestica_eur_kwh"]
+    return {"prezzo_benzina_eur_l": float(prezzo) if prezzo_unico else None, "tipo": tipo, "indicato": bool(a), "l100km": l100_cli or l100_std, "l100km_std": l100_std,
+            "l100km_cliente": l100_cli is not None, "prezzo_eur_l": float(prezzo),
+            "combustibile": "diesel" if tipo == "diesel" else "benzina",
+            "quota_elettrica": q, "quota_elettrica_indicata": q_ind is not None,
+            "consumo_kwh_km": _num(sede.get("consumo_kwh_km_phev")) or PHEV_STD["consumo_kwh_km"],
+            "prezzo_energia_eur_kwh": round(p_el, 4)}
+
+
+# Spesa di carburante coerente con i km: consumo implicito entro questa fascia attorno allo
+# standard (o al consumo del cliente) = i km del cliente sono giusti; sopra = la spesa comprende
+# altri km (weekend, trasferte), che si ricavano dai litri al consumo standard.
+FASCIA_CONSUMO_IMPLICITO = (0.7, 1.3)
+
+
+def km_dalla_spesa(sede: dict, economia: dict, oggi: dict, gruppi: list, n_phev_conv: int, n_bev_conv: int) -> Optional[dict]:
+    """Km dell'anno quando il cliente da' la spesa di carburante ma non i km annui.
+
+    La spesa comprende tutti i km dell'anno: litri = spesa / prezzo. Se con i km del giorno tipo
+    x giorni lavorativi il consumo che ne esce e' plausibile, i km restano quelli e la CO2 usa i
+    litri veri; se e' troppo alto la spesa comprende altri km e i km dell'anno si ricavano dai
+    litri al consumo standard (fattore_km > 1); se e' troppo basso si segnala."""
+    spesa = _num(sede.get("spesa_carburante_eur_anno"))
+    if not spesa:
+        return None
+    if economia.get("carburante_iva_scorporata"):
+        spesa = spesa / (1.0 + IVA_CARBURANTE_PCT / 100.0)
+    giorni = economia["giorni_lavorativi_anno"]
+    n = {"PHEV": n_phev_conv, "BEV": n_bev_conv}
+    km_base = sum(n.get(g["gruppo"], 0) * g["km_per_giro"] * giorni for g in gruppi)
+    if km_base <= 0:
+        return None
+    litri = spesa / oggi["prezzo_eur_l"]
+    km_carb = km_base * (1.0 - oggi["quota_elettrica"])
+    l100_impl = litri * 100.0 / km_carb if km_carb > 0 else 0.0
+    rif = oggi["l100km"]
+    lo, hi = FASCIA_CONSUMO_IMPLICITO
+    f, esito = 1.0, "coerente"
+    if l100_impl > hi * rif:
+        f, esito = l100_impl / rif, "piu_km"
+    elif l100_impl < lo * rif:
+        esito = "spesa_bassa"
+    return {"spesa_senza_iva_eur": round(spesa, 2), "litri_anno": round(litri), "km_giorno_tipo_anno": round(km_base),
+            "km_anno": round(km_base * f), "l100km_implicito": round(l100_impl, 2), "l100km_riferimento": rif,
+            "fattore_km": round(f, 4), "esito": esito}
 
 
 def _tipo_intervento(tipo_edificio) -> str:

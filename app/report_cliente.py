@@ -248,8 +248,11 @@ def co2_metodologia(sedi: list, econ: dict, carburante: str) -> Optional[dict]:
                 gruppi.append(GroupActivity(gruppo=s["nome"], n_veicoli=int(s.get("n_bev") or 0) + int(s.get("n_phev") or 0),
                                             km=km_tot, km_termici_phev=km_term,
                                             l100km_benzina_phev=(100 * l_phev / km_term) if km_term else consumo,
-                                            baseline_km_l=km_tot / l_oggi))
-                kwh += float(e.get("kwh_anno") or 0)
+                                            baseline_km_l=km_tot / l_oggi,
+                                            baseline_combustibile=e.get("combustibile_oggi") or
+                                            ("benzina" if carburante == "benzina" else "diesel")))
+                # ibride plug-in di oggi: l'energia che caricano gia' oggi non e' una emissione in piu'
+                kwh += float(e.get("kwh_anno") or 0) - float(e.get("kwh_oggi_anno") or 0)
             continue
         litri = float(e.get("litri_evitati_anno") or 0)
         qe = float(e.get("quota_elettrica_phev_pct") or 70) / 100.0
@@ -344,7 +347,7 @@ def _testo_per_sede(per_sede: list) -> str:
 
 def _alimentazione_attuale(profilo: dict) -> str:
     a = str(profilo.get("alimentazione_attuale") or "").lower()
-    return "benzina" if "benz" in a else "gasolio"
+    return "benzina" if any(x in a for x in ("benz", "phev", "plug", "ibrid", "hybrid")) else "gasolio"
 
 
 # ── analisi di approfondimento (come nei report su misura) ────────────────
@@ -1193,6 +1196,9 @@ def costruisci_report(analisi: dict, cliente: dict, grafici=None, confronto: boo
                   f"Il piano richiede {inv_txt} e genera un risparmio di {eur(risparmio)} l'anno a regime: "
                   f"rientro in {rientro} e VAN a 5 anni di {eur(van)} (sconto {num(tasso * 100)}%).")
     d.chiave(chiave)
+    for x in g.get("sedi_non_fattibili") or []:
+        # un progetto che non serve davvero le auto non si presenta come se le servisse
+        d.p(f"Attenzione, {x['nome']}: progetto non fattibile così com'è. " + " ".join(x.get("motivi") or []))
     d.tab("Il verdetto in sintesi", ["Domanda", "Risposta"], _verdetto(
         van, van10, rientro, par, capex, risparmio, co2, n_veicoli, g.get("scenari")), allinea="ll", larghezze=[2.6, 6.6])
     per_sede = risultati_per_sede(sedi, tasso, econ, carb) if multi else []

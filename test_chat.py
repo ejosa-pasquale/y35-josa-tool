@@ -154,7 +154,9 @@ assert g["n_wallbox_casa"] == 22 and g["capex_hardware_eur"] + g["capex_wallbox_
 assert g["infrastruttura_eur"] > 0
 assert abs(g["capex_eur"] - (g["capex_hardware_eur"] + g["capex_wallbox_casa_eur"] + g["infrastruttura_eur"])) < 1
 assert abs(g["risparmio_a_regime_eur"] - 71128) / 71128 <= 0.10
-assert s1["economia"]["quota_elettrica_phev_pct"] == 75.0  # 12 kWh / 0,20 = 60 km su 80
+# 12 kWh / 0,20 = 60 km su 80 (75%), meno i km che la sede non riesce a caricare a chi non ha la wallbox
+u = s1["fattibilita"]["quota_non_servita"]
+assert abs(s1["economia"]["quota_elettrica_phev_pct"] - 75.0 * (1 - u * 0.5)) <= 0.1
 assert s1["economia"]["base_carburante"] == "spesa reale"
 assert s1["economia"]["veicoli_nel_risparmio"] == 35       # i 3 plug-in gia' in flotta restano fuori
 assert bc["da_calendario_nlt"] and bc["rampa_adozione"][0] < 0.30 and len(bc["capex_per_anno_eur"]) > 1
