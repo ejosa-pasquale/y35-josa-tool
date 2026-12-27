@@ -1209,7 +1209,7 @@ def _verifica_canoni(d, cfr: dict, con_offerte: bool) -> None:
             f"{num(pa['km_anno'])} km l'anno, la media delle auto da convertire, weekend e trasferte compresi) si toglie "
             "la sua quota di colonnine, linea elettrica e wallbox, ripagate in 5 anni con la stessa rampa di arrivo "
             "delle auto e il tasso di sconto del piano. Quello che resta è il guadagno per auto all'anno con lo stesso "
-            "canone di oggi. Le plug-in hanno bisogno di meno colonnine delle elettriche, per questo la loro quota è più bassa.")
+            "canone di oggi.")
     righe = []
     for p_ in AUMENTI_CANONE_PCT:
         extra = 12 * base * p_ / 100.0
