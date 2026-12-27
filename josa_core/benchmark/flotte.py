@@ -28,7 +28,10 @@ def profilo_riferimento(n_ev: int, km: int = KM_RIFERIMENTO, pct_casa: int = PCT
     sede = dict(nome="Sede", n_bev=n_ev, n_phev=0, km_giornalieri_bev=km, km_giornalieri_phev=km,
                 pct_casa=pct_casa, p_rete_kw=10000)
     return dict(profilo="Office", finestra_inizio="08:30", finestra_fine="17:30", notte_in_sede=False,
-                presenza_pct=90, budget_chiesto=True, prezzi_chiesti=True, sedi=[sede])
+                presenza_pct=90, budget_chiesto=True, prezzi_chiesti=True, sedi=[sede],
+                # profilo di riferimento del benchmark (Pasquale, 24/11/2026): tutte le auto a 80 km al
+                # giorno, senza la distribuzione dei km tra le auto (test_km_tra_auto.py la prova a parte)
+                km_dispersione_cv=0)
 
 
 def punti_y35(n_ev: int, km: int = KM_RIFERIMENTO, pct_casa: int = PCT_CASA_RIFERIMENTO) -> tuple:

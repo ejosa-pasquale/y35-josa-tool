@@ -48,7 +48,14 @@ SEDI = [
     ("Metri dal quadro elettrico al parcheggio", "lunghezza_dorsale_m", "Distanza indicativa; se non la sai lascia vuoto (30 m)"),
     ("Scavo per la linea", "tipo_scavo", "Asfalto / Terra / Canalina già presente / Non lo so"),
     ("Il quadro elettrico ha spazio e potenza libera?", "quadro_capiente", "Sì / No / Non lo so"),
+    ("Come usano l'auto i conducenti", "uso_auto",
+     "Solo casa-lavoro / Promiscuo (anche weekend e ferie) / Commerciale (trasferte). Standard: promiscuo"),
+    ("Km/anno medi per auto", "km_anno",
+     "Totale dell'anno di UNA auto, weekend e trasferte compresi (contratto di noleggio o contachilometri). "
+     "Se c'è il dato auto per auto, mettilo nel foglio Auto"),
 ]
+
+USI_EXCEL = ("Solo casa-lavoro", "Promiscuo (anche weekend e ferie)", "Commerciale (trasferte)")
 
 # Orario tipico della sede: (inizio, fine, le auto restano di notte)
 ORARI = {
@@ -87,6 +94,13 @@ GUIDA = [
      "Dai litri ricaviamo i km che le auto fanno davvero: servono per dimensionare le colonnine e per il risparmio.",
      "Report mensile della carta carburante (totale della sede). Se c'è il dato per auto, mettilo nel foglio Auto."),
     ("Sedi", "Km medi al giorno per auto", "No", "Solo se mancano sia i km sia il carburante.", "Fleet manager."),
+    ("Sedi", "Come usano l'auto i conducenti", "No",
+     "Con l'uso promiscuo l'auto fa anche weekend e ferie; con l'uso commerciale fa trasferte lunghe. Le plug-in in quei "
+     "km vanno spesso a carburante, le elettriche no; il lunedì chi non ha la wallbox ricarica in sede anche il weekend.",
+     "Policy auto aziendale. Standard: promiscuo."),
+    ("Sedi", "Km/anno medi per auto", "No",
+     "Il totale dell'anno, weekend e trasferte compresi: è la base di spesa e CO2. Non si aggiunge niente sopra.",
+     "Contratto di noleggio o fleet manager. Meglio ancora i km di ogni auto nel foglio Auto: le auto non fanno tutte gli stessi km."),
     ("Sedi", "Colonnine AC e DC già installate", "No", "Si contano e non si ricomprano.", "Responsabile della sede."),
     ("Sedi", "Posti auto del parcheggio", "No", "Per verificare l'obbligo di colonnine del DM 28/10/2025.", "Planimetria o conteggio sul posto."),
     ("Sedi", "Metri dal quadro, scavo, spazio nel quadro", "No",
@@ -119,8 +133,10 @@ _PROFILI = {"auto dei dipendenti": "Office", "auto in pool": "Pool Car", "furgon
 ESEMPIO_AZIENDA = {"Ragione sociale": "Alfa Logistica S.p.A. (esempio)", "Prezzo dell'energia in azienda": 0.27,
                    "Le wallbox a casa le paga l'azienda?": "No"}
 ESEMPIO_SEDI = [
-    ["Milano", 120, "Ufficio (8:30-17:30)", "Auto dei dipendenti", 40, None, None, "Gasolio", None, 2, 0, 180, 40, "Asfalto", "Sì"],
-    ["Bologna", 60, "Giornata lunga (8:00-19:00)", "Auto dei dipendenti", 20, 1350, None, "Gasolio", None, 0, 0, 60, None, "Non lo so", "Non lo so"],
+    ["Milano", 120, "Ufficio (8:30-17:30)", "Auto dei dipendenti", 40, None, None, "Gasolio", None, 2, 0, 180, 40, "Asfalto", "Sì",
+     "Promiscuo (anche weekend e ferie)", None],
+    ["Bologna", 60, "Giornata lunga (8:00-19:00)", "Auto dei dipendenti", 20, 1350, None, "Gasolio", None, 0, 0, 60, None, "Non lo so", "Non lo so",
+     "Commerciale (trasferte)", None],
 ]
 ESEMPIO_AUTO = [
     ["Volkswagen Golf eHybrid", 6, "PHEV", "Milano", 28000, None, 340, "Gasolio", None, "No"],
@@ -224,6 +240,10 @@ def genera_modello(esempio: bool = False) -> bytes:
     se.add_data_validation(v_quadro)
     v_scavo.add("N2:N200")
     v_quadro.add("O2:O200")
+    v_uso_auto = DataValidation(type="list", formula1='"' + ",".join(USI_EXCEL) + '"', allow_blank=True)
+    se.add_data_validation(v_uso_auto)
+    v_uso_auto.add("P2:P200")
+    se.column_dimensions["P"].width = 30
     se.column_dimensions["C"].width = 30
     if esempio:
         for r in ESEMPIO_SEDI:
@@ -352,8 +372,11 @@ def leggi_modello(dati: bytes) -> dict:
             v = str(r[1]).strip() if tipo == "testo" else _si(r[1]) if tipo == "sino" else _num(r[1])
             if v is not None:
                 profilo[k] = v
-    prezzo = {"gasolio": profilo.get("prezzo_carburante_eur_l") or STANDARD_Y35["prezzo_carburante_eur_l"],
-              "benzina": profilo.get("prezzo_benzina_eur_l") or STANDARD_Y35["prezzo_benzina_eur_l"]}
+    # litri -> spesa al prezzo alla pompa (IVA inclusa, come la spesa del cliente): il calcolo poi
+    # toglie l'IVA una volta sola. Lo standard Y35 e' senza IVA, quindi qui si rimette (x 1,22).
+    iva = 1.0 + float(_ip("iva_carburante_pct", 22.0)) / 100.0
+    prezzo = {"gasolio": profilo.get("prezzo_carburante_eur_l") or STANDARD_Y35["prezzo_carburante_eur_l"] * iva,
+              "benzina": profilo.get("prezzo_benzina_eur_l") or STANDARD_Y35["prezzo_benzina_eur_l"] * iva}
     l100 = {"gasolio": profilo.get("consumo_carburante_l100km") or float(_ip("auto_diesel_l100km", 6.9)),
             "benzina": profilo.get("consumo_carburante_l100km") or float(_ip("auto_benzina_l100km", 7.9))}
     giorni = float(_ip("giorni_lavorativi_anno", 220))
@@ -388,7 +411,12 @@ def leggi_modello(dati: bytes) -> dict:
             avvisi.append(f"{s['nome']}: orario '{g('orario')}' non letto, uso l'orario d'ufficio")
         if g("profilo"):
             s["profilo"] = _PROFILI.get(_norm(g("profilo")), str(g("profilo")))
-        for k in ("pct_casa", "km_giornalieri", "punti_ac_esistenti", "punti_dc_esistenti", "n_posti_auto",
+        from josa_core.uso_auto import normalizza as _uso_norm
+        if _uso_norm(g("uso_auto")):
+            s["uso_auto"] = _uso_norm(g("uso_auto"))
+        elif g("uso_auto") not in (None, ""):
+            avvisi.append(f"{s['nome']}: uso dell'auto '{g('uso_auto')}' non letto, uso lo standard (promiscuo)")
+        for k in ("pct_casa", "km_giornalieri", "km_anno", "punti_ac_esistenti", "punti_dc_esistenti", "n_posti_auto",
                   "lunghezza_dorsale_m"):
             v = _num(g(k))
             if v is not None:

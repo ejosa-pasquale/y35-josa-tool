@@ -84,6 +84,9 @@
       "data": "2026-01-15", "url": "https://heise.de/-11149567"},
     "prezzo_ricarica_veloce_eur_kwh": {"descrizione": "Ricarica veloce in autostrada, a consumo, senza IVA", "valore": 0.656, "unita": "EUR/kWh",
       "fonte": "Stima Y35: 0,80 EUR/kWh IVA inclusa / 1,22. Listini a consumo febbraio 2026: Enel X 0,75-0,85, Ionity 0,85-0,89, Free To X 0,65-0,79 (auto.it). Da aggiornare ogni 3 mesi",
-      "data": "2026-02-03", "url": "https://www.auto.it/news/attualita/caro-benzina-costi-carburante/2026/02/03-8619489/ricariche_elettriche_chi_vince_la_sfida_dei_costi_la_nostra_inchiesta_completa", "iva_inclusa": false}
+      "data": "2026-02-03", "url": "https://www.auto.it/news/attualita/caro-benzina-costi-carburante/2026/02/03-8619489/ricariche_elettriche_chi_vince_la_sfida_dei_costi_la_nostra_inchiesta_completa", "iva_inclusa": false},
+    "km_dispersione_tra_auto_cv": {"descrizione": "Km diversi tra le auto di uno stesso gruppo, quando il cliente da' solo la media: scarto tipo / media dei km annui (distribuzione lognormale, 5 fasce di auto, stesso totale)", "valore": 0.47, "unita": "",
+      "fonte": "Plotz, Funke, Jochem 2015 (Fraunhofer ISI, Working Paper S 1/2015), Tab. 2: 1.831 Chevrolet Volt, km annui media 17.422, scarto tipo 8.269 (0,47); Prius PHEV 0,56, Outlander 0,57, Volvo V60 0,39. Y35 usa 0,47 anche per le auto aziendali (stima)",
+      "data": "2015-01-01", "url": "https://www.isi.fraunhofer.de/content/dam/isi/dokumente/sustainability-innovation/2015/WP01-2015_Real-world-fuel-economy-and-CO2-emissions-of-PHEV_Ploetz-Funke-Jochem-Patrick.pdf"}
   }
 }

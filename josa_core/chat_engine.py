@@ -46,7 +46,7 @@ OPTIONAL_FIELDS = [
     "prezzo_energia_aziendale_eur_kwh", "prezzo_energia_domestica_eur_kwh",
     "prezzo_energia_pubblica_eur_kwh", "prezzo_carburante_eur_l", "prezzo_benzina_eur_l",
     "prezzo_energia_f1_eur_kwh", "prezzo_energia_f2_eur_kwh", "prezzo_energia_f3_eur_kwh",  # prezzi per fascia oraria in sede
-    "consumo_carburante_l100km", "km_anno", "uso_auto",
+    "consumo_carburante_l100km", "km_anno", "uso_auto", "km_dispersione_cv",
     "adeguamento_rete_eur", "risparmio_manutenzione_eur_anno",
     "km_giornalieri_bev", "km_giornalieri_phev",  # km per gruppo (se diversi tra BEV e PHEV)
     "n_bev_esistenti", "n_phev_esistenti",        # plug-in gia' in flotta: nel dimensionamento, non nel risparmio
@@ -648,6 +648,12 @@ def parametri_economici(profile: dict) -> tuple[dict, list[str]]:
                        + f". Ai km del casa-lavoro si aggiungono circa {_uso.km_extra_promiscuo():,.0f} km l'anno ".replace(",", ".")
                        + "di weekend e ferie per auto (dati europei, Oeko-Institut 2025), solo se il cliente non da' i km annui; "
                        "il lunedi' le auto senza wallbox ricaricano in sede anche i km del weekend")
+    cv = _num(profile.get("km_dispersione_cv"))
+    out["km_dispersione_cv"] = max(0.0, cv) if cv is not None else _uso.cv_km_standard()
+    if cv is None and out["km_dispersione_cv"] > 0:
+        ipotesi.append("km diversi tra le auto: dove non ci sono i km di ogni auto, le auto di un gruppo si dividono "
+                       f"in fasce intorno alla media (scarto tipo {out['km_dispersione_cv'] * 100:.0f}% della media, "
+                       "dati europei sulle plug-in, Plotz 2015), con lo stesso totale di km")
     q_phev = _num(profile.get("quota_elettrica_phev_pct"))
     out["quota_elettrica_phev_pct"] = q_phev if q_phev is not None else STANDARD_Y35["quota_elettrica_phev_pct"]
     out["quota_elettrica_phev_indicata"] = q_phev is not None
@@ -792,15 +798,43 @@ def payload_sede(sede: dict, economia: dict, catalogo: Optional[list] = None) ->
     # la spesa reale di carburante dell'anno comprende gia' tutti i km (weekend e trasferte):
     # senza km annui indicati, i km del giorno per i giorni lavorativi sono il totale
     speciali = {}
+    fasce_km = {}
     for g in gruppi:
         km_g = g["km_per_giro"]
         reale = km_g * giorni * f_spesa if km_da_spesa else (None if (km_bev_g or km_phev_g) else km_anno_reale)
-        gt = _uso.giorni_tipo(uso, km_g, giorni, reale)
-        sp = _uso.giorni_speciali(uso, gt)
-        if sp:
-            speciali[g["gruppo"]] = sp
+        # fasce di km solo per le auto aziendali (profilo Office): la fonte e' sulle auto; furgoni,
+        # consegne e auto in pool restano con i km per giro indicati
+        fasce = (_fasce_km_gruppo(g, uso, giorni, reale, km_da_spesa, flotta_modelli, economia, f_spesa) if profilo == "Office"
+                 else [{"n": int(g["n_veicoli"]), "km_giorno": km_g, "gt": _uso.giorni_tipo(uso, km_g, giorni, reale),
+                        "autonomia_km": g.get("autonomia_elettrica_km"), "fattore": 1.0, "origine": "uguali"}])
+        fasce_km[g["gruppo"]] = fasce
+        if len(fasce) > 1:
+            # l'energia per auto della simulazione: ogni fascia con i suoi km (e autonomia PHEV)
+            # elettriche: in sede al massimo i km senza sosta, il resto e' ricarica per strada
+            g["classi_km"] = [[fa["n"], round(fa["km_giorno"] if g["gruppo"] == "PHEV" else _uso.km_in_sede_bev(fa["km_giorno"]), 2)] + (
+                [round(fa["autonomia_km"], 2)] if g["gruppo"] == "PHEV" and fa.get("autonomia_km") else [])
+                for fa in fasce]
+            km_media = sum(fa["n"] * fa["km_giorno"] for fa in fasce) / max(1, g["n_veicoli"])
+            if fasce[0]["origine"] == "elenco" and abs(km_media - km_g) > 0.05:
+                g["km_per_giro"] = round(km_media, 2)    # giorno tipo dai km annui delle singole auto
+        for i, fa in enumerate(fasce):
+            sp = _uso.giorni_speciali(uso, fa["gt"])
+            if sp and g["gruppo"] == "BEV":
+                sp = _uso.speciali_bev(sp)
+            elif sp and g["gruppo"] == "PHEV":
+                sp = _uso.speciali_phev(sp, fa.get("autonomia_km") or g.get("autonomia_elettrica_km"))
+            if sp:
+                speciali[f"{g['gruppo']}|{i + 1}" if len(fasce) > 1 else g["gruppo"]] = sp
     if speciali:
         policy["giorni_speciali"] = speciali
+    if any(fa["origine"] == "elenco" for ff in fasce_km.values() for fa in ff):
+        # km dalle singole auto: i km del giorno tipo per gruppo vengono dalle fasce
+        for g in gruppi:
+            if g["gruppo"] == "BEV":
+                km_bev_g = g["km_per_giro"]
+            elif g["gruppo"] == "PHEV":
+                km_phev_g = g["km_per_giro"]
+        km_raw = sum(g["km_per_giro"] * g["n_veicoli"] for g in gruppi) / max(1, n_phev + n_bev)
     budget = _num(sede.get("budget_eur"))
     catalogo_sede = _catalogo_sede(catalogo)
     n_tot = n_phev + n_bev
@@ -849,6 +883,8 @@ def payload_sede(sede: dict, economia: dict, catalogo: Optional[list] = None) ->
         "costo_infrastruttura_eur": _num(sede.get("costo_infrastruttura_eur")),
         # Modelli reali dall'elenco flotta (None = medie standard)
         "flotta_modelli": flotta_modelli,
+        # km diversi tra le auto: fasce per gruppo (elenco del cliente o distribuzione standard)
+        "fasce_km": fasce_km,
     }
 
 
@@ -924,6 +960,44 @@ def km_dalla_spesa(sede: dict, economia: dict, oggi: dict, gruppi: list, n_phev_
     return {"spesa_senza_iva_eur": round(spesa, 2), "litri_anno": round(litri), "km_giorno_tipo_anno": round(km_base),
             "km_anno": round(km_base * f), "l100km_implicito": round(l100_impl, 2), "l100km_riferimento": rif,
             "fattore_km": round(f, 4), "esito": esito}
+
+
+def _fasce_km_gruppo(g: dict, uso: str, giorni: int, reale: Optional[float], km_da_spesa: bool,
+                     flotta_modelli: Optional[dict], economia: dict, f_spesa: float = 1.0) -> list:
+    """Fasce di auto del gruppo con i loro km: [{n, km_giorno, gt, autonomia_km, fattore, origine}].
+
+    Con l'elenco auto del cliente (km di ogni auto) le fasce sono le sue auto ordinate per km;
+    altrimenti una distribuzione standard intorno alla media (stesso totale, fonte in
+    ipotesi_y35.json). gt = i giorni dell'anno di un'auto della fascia (josa_core.uso_auto):
+    le fasce variano le auto, l'uso dell'auto varia i giorni, una sola volta ciascuno."""
+    tipo, n = g["gruppo"], int(g["n_veicoli"])
+    km_g = float(g["km_per_giro"])
+    aut = g.get("autonomia_elettrica_km")
+    righe = [r for r in ((flotta_modelli or {}).get("righe") or [])
+             if r.get("alimentazione") == tipo and r.get("km_indicato")]
+    if righe and sum(int(r.get("n") or 1) for r in righe) == n and n > 1:
+        auto = [{"n": int(r.get("n") or 1), "km_anno": r.get("km_anno") if r.get("km_anno") else None,
+                 "km_giorno": None if r.get("km_anno") else r.get("km_giorno"),
+                 "autonomia": r.get("autonomia_scenario_km") if tipo == "PHEV" else None} for r in righe]
+        out = []
+        for fa in _uso.fasce_da_elenco(auto):
+            if fa["km_anno"]:
+                ka = fa["km_anno"]
+                # il km annuo della singola auto e' il totale reale: il giorno tipo si ricava dall'uso
+                kg = _uso.km_giorno_da_anno(uso, ka, giorni)
+                re_ = ka
+            else:
+                kg = float(fa["km_giorno"] or km_g)
+                re_ = kg * giorni * f_spesa if km_da_spesa else None
+            a_f = fa["autonomia"] if fa.get("autonomia") else aut
+            out.append({"n": fa["n"], "km_giorno": kg, "gt": _uso.giorni_tipo(uso, kg, giorni, re_),
+                        "autonomia_km": a_f, "fattore": None, "origine": "elenco"})
+        if sum(fa["n"] for fa in out) == n:
+            return out
+    gt = _uso.giorni_tipo(uso, km_g, giorni, reale)
+    return [{"n": c, "km_giorno": km_g * f, "gt": _uso.scala(gt, f), "autonomia_km": aut,
+             "fattore": f, "origine": "standard" if c < n else "uguali"}
+            for c, f in _uso.fasce_standard(n, economia.get("km_dispersione_cv"))]
 
 
 def _tipo_intervento(tipo_edificio) -> str:

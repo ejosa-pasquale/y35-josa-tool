@@ -105,8 +105,10 @@ def compute_business_report(
     rb_costo_kwh_mix = (rb_coverage_pct / 100.0 * c_pri_medio) + ((1.0 - rb_coverage_pct / 100.0) * c_pub)
 
     # TCO
-    rb_tco_diesel_tot = (c_acq_die * fleet_nv * tco_period) + (rb_ops_diesel_y * tco_period / 12.0)
-    rb_tco_ev_tot = float(k.get("c_cap", 0.0)) + (c_acq_ev * fleet_nv * tco_period) + (rb_ops_ev_y * tco_period / 12.0)
+    # prezzo d'acquisto dei veicoli una volta sola (prima era moltiplicato per i mesi del periodo:
+    # 20 auto diesel davano un TCO di 18,2 milioni)
+    rb_tco_diesel_tot = (c_acq_die * fleet_nv) + (rb_ops_diesel_y * tco_period / 12.0)
+    rb_tco_ev_tot = float(k.get("c_cap", 0.0)) + (c_acq_ev * fleet_nv) + (rb_ops_ev_y * tco_period / 12.0)
     rb_risparmio_tco = rb_tco_diesel_tot - rb_tco_ev_tot
 
     # Cashflow e NPV
