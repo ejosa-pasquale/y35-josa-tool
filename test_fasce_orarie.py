@@ -83,6 +83,9 @@ atteso = sum(fl3["kwh_giorno_per_fascia"][f] * fl3["prezzi_eur_kwh"][f] for f in
 assert abs(k["prezzo_sede_eur_kwh"] - atteso) < 0.002, (k["prezzo_sede_eur_kwh"], atteso)
 # il risparmio annuo cambia esattamente della differenza di costo dell'energia in sede
 d_costo = k["e_int"] * (k["prezzo_sede_eur_kwh"] - base["kpi"]["prezzo_sede_eur_kwh"]) * GIORNI_ANNO  # giorni lavorativi (tabella ipotesi)
+# come la chat: il 10% standard dell'energia si carica comunque alla colonnina pubblica e il 60%
+# dell'IVA non e' detraibile (k_iva_non_detraibile)
+d_costo *= (1 - schemas.EnergyCosts().quota_ricarica_pubblica_pct / 100.0) * k["k_iva_non_detraibile"]
 assert abs((base["kpi"]["risp"] - k["risp"]) - d_costo) < 1.0
 assert fl3["risparmio_potenziale_spostamento_eur_anno"] >= 0
 print(f"[fasce] F1 0.30 / F2 0.25 / F3 0.15: prezzo medio sede {k['prezzo_sede_eur_kwh']:.3f}, "

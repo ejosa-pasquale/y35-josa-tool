@@ -1975,16 +1975,16 @@
       <details class="advanced">
         <summary>Avanzato (manutenzione, valore residuo, orizzonte)</summary>
         <div class="row tight">
-          <div><label>Manutenzione Diesel (€/anno)</label><input type="number" id="fin_mnt_diesel" value="800"></div>
-          <div><label>Manutenzione EV (€/anno)</label><input type="number" id="fin_mnt_ev" value="504"></div>
+          <div><label>Manutenzione Diesel (€/anno)</label><input type="number" id="fin_mnt_diesel" value="0"></div>
+          <div><label>Manutenzione EV (€/anno)</label><input type="number" id="fin_mnt_ev" value="0"></div>
         </div>
         <div class="row tight">
           <div><label>Valore residuo Diesel 5y (%)</label><input type="number" id="fin_residuo_diesel" value="37.2"></div>
           <div><label>Valore residuo EV 5y (%)</label><input type="number" id="fin_residuo_ev" value="46.1"></div>
         </div>
         <div class="row tight">
-          <div><label>Orizzonte analisi (anni)</label><input type="number" id="fin_orizzonte" value="10"></div>
-          <div><label>Tasso di sconto (%)</label><input type="number" id="fin_tasso_sconto" value="8"></div>
+          <div><label>Orizzonte analisi (anni)</label><input type="number" id="fin_orizzonte" value="5"></div>
+          <div><label>Tasso di sconto (%)</label><input type="number" id="fin_tasso_sconto" value="10"></div>
           <div><label>Prezzo energia domestica (€/kWh)</label><input type="number" step="0.01" id="fin_prezzo_domestico" placeholder="= prezzo privato se vuoto"></div>
         </div>
       </details>
@@ -5000,13 +5000,13 @@ async function runFullAnalysis() {
         // vuoti = valori della tabella ipotesi lato server (consumo reale OBFCM, gasolio MIMIT)
         km_l: parseFloat(document.getElementById('t_kml')?.value || '') || undefined,
         e_l: parseFloat(document.getElementById('t_el')?.value || '') || undefined,
-        c_mnt_die: parseFloat(document.getElementById('t_mntdie')?.value || '0.08'),
-        c_mnt_ev: parseFloat(document.getElementById('t_mntev')?.value || '0.03'),
+        c_mnt_die: parseFloat(document.getElementById('t_mntdie')?.value || '0'),
+        c_mnt_ev: parseFloat(document.getElementById('t_mntev')?.value || '0'),
         c_acq_die: parseFloat(document.getElementById('t_acqdie')?.value || '25000'),
         c_acq_ev: parseFloat(document.getElementById('t_acqev')?.value || '35000'),
         tco_period: parseInt(document.getElementById('t_period')?.value || '36'),
         fin_horizon_years: 10,
-        fin_discount_rate: (parseFloat(document.getElementById('fin_tasso_sconto')?.value) || 8) / 100,
+        fin_discount_rate: (parseFloat(document.getElementById('fin_tasso_sconto')?.value) || 10) / 100,
       }
     };
   }

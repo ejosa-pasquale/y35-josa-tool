@@ -113,3 +113,23 @@ assert k["uso_auto_annuo"]["gruppi"][0]["km_anno_per_auto"] > 60 * 220 and k["ri
 g0, _ = engine.applica_uso_auto([gg.model_copy(update={"uso_auto": None})], pol)
 assert g0[0].classi_km is None          # senza uso dell'auto il percorso guidato resta com'era
 print("percorso guidato: uso dell'auto e km annui OK")
+
+# 8. Stessa azienda da chat e da percorso guidato, stesse colonnine: stesso risparmio annuo (IVA non
+#    detraibile, 10% di ricarica pubblica, niente manutenzione auto, ore perse fuori). Resta solo la
+#    manutenzione delle colonnine, che il percorso guidato toglie e la chat no.
+from app.chat_analysis import run_chat_analysis, _energia
+from josa_core.chat_engine import CATALOGO_SEDE_STD
+prof = dict(n_bev=20, n_phev=0, km_giornalieri=60, profilo="Office", finestra_inizio="08:00", finestra_fine="17:00",
+            pct_casa=0, p_rete_kw=100, uso_auto="promiscuo")
+out = run_chat_analysis(prof, CATALOGO_SEDE_STD)
+cfg = out["sedi"][0]["configurazione_raccomandata"]
+pay = profile_to_analysis_payload(prof, CATALOGO_SEDE_STD)
+ps = pay["sedi"][0]
+gr = [schemas.FleetGroup(**{**{k: v for k, v in d.items() if k != "classi_km"}, "uso_auto": "promiscuo"}) for d in ps["gruppi"]]
+pol = schemas.EnginePolicy(**{k: v for k, v in ps["policy"].items() if k != "giorni_speciali"})
+r = engine.run_simulate(schemas.SimulateRequest(gruppi=gr, catalogo_hardware=[schemas.HardwareSpec(**h) for h in ps["catalogo_hardware"]],
+                                                policy=pol, energia=_energia(pay["economia"]),
+                                                configurazione=schemas.HardwareConfig(quantita=cfg)))
+chat_r, guid_r = out["gruppo"]["risparmio_a_regime_eur"], r["kpi"]["risp"] + r["kpi"]["mnt"]
+assert abs(guid_r - chat_r) <= 0.02 * chat_r, (chat_r, guid_r)
+print(f"chat {chat_r} EUR/anno, percorso guidato {guid_r:.0f} prima della manutenzione colonnine ({r['kpi']['mnt']:.0f}) OK")

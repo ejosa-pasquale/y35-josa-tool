@@ -964,8 +964,11 @@ def _tco_from_kpi(k: dict, fleet_km_day_total: float, req_fuel, req_energia, veh
         prezzo_energia_pubblico_eur_kwh=req_energia.prezzo_pubblico_eur_kwh,
         infra_capex_eur=float(k.get("c_cap", 0.0)),
         infra_om_annuo_eur=float(k.get("mnt", 0.0)),
-        staff_ext_annuo_eur=float(k.get("staff_ext", 0.0)),
+        # ore perse fuori dal risparmio, come la chat (contano solo per giustificare una DC)
+        staff_ext_annuo_eur=0.0,
         vehicle_costs=vc, financial=fin,
+        k_iva=float(k.get("k_iva_non_detraibile", 1.0)),
+        risparmio_extra_annuo_eur=float(k.get("differenza_uso_auto_eur_anno", 0.0)),
         e_home_kwh_g=float(k.get("e_home_private", 0.0)),
         carburante_phev_annuo_eur=float(k.get("costo_carburante_phev_anno", 0.0)),
         # senza tariffa domestica la casa paga il prezzo privato unico, non quello per fasce della sede
@@ -1052,6 +1055,7 @@ def _breakeven_from_tco(raw_tco_result, k: dict, req_energia, financial_in) -> d
         prezzo_energia_privato_eur_kwh=_prezzo_sede(k, req_energia),
         prezzo_energia_pubblico_eur_kwh=req_energia.prezzo_pubblico_eur_kwh,
         orizzonte_anni=financial_in.orizzonte_anni,
+        k_iva=float(k.get("k_iva_non_detraibile", 1.0)),
     )
     return {
         "stato": be.stato,
@@ -1362,7 +1366,16 @@ def _carburante_phev(kpi: dict, gruppi, fuel_in) -> None:
     della flotta elettrificata. Prima il risparmio la ignorava (tutti i km come evitati)."""
     if "costo_carburante_phev_anno" in kpi:
         return
-    groups = carbon.activities_from_groups(gruppi, fuel_in.diesel_km_l)
+    # fascia per fascia, come la simulazione: un'auto da 90 km con 60 km di batteria fa 30 km a
+    # benzina anche se la media del gruppo sta dentro la batteria
+    espansi = []
+    for g in gruppi:
+        if (g.uso_auto or g.km_anno) and not g.classi_km and float(g.giri_per_veicolo_giorno or 1) <= 1 and g.n_veicoli > 0:
+            fasce, _ = _fasce_uso(g)
+            if len(fasce) > 1:
+                g = g.model_copy(update={"classi_km": [[c, k] for c, k, _ in fasce]})
+        espansi.extend(_espandi_fasce(g))
+    groups = carbon.activities_from_groups(espansi, fuel_in.diesel_km_l)
     prezzo = float(getattr(fuel_in, "benzina_eur_l", None) or fuel_in.diesel_eur_l)
     litri_g = sum(g.km_termici_phev * g.l100km_benzina_phev / 100.0 for g in groups)
     costo = litri_g * prezzo * simulation_mod.GIORNI_ANNO
@@ -1431,7 +1444,10 @@ def _uso_annuo(kpi: dict, gruppi, fuel_in, energia) -> tuple:
     econ = {"prezzo_energia_domestica_eur_kwh": float(energia.prezzo_domestico_eur_kwh or p_sede),
             "prezzo_energia_aziendale_eur_kwh": p_sede,
             "prezzo_energia_pubblica_eur_kwh": float(energia.prezzo_pubblico_eur_kwh),
-            "quota_ricarica_pubblica_pct": 0.0}
+            "quota_ricarica_pubblica_pct": float(getattr(energia, "quota_ricarica_pubblica_pct", 0.0) or 0.0)}
+    q_pub = econ["quota_ricarica_pubblica_pct"] / 100.0
+    p_mix = (1.0 - q_pub) * p_sede + q_pub * float(energia.prezzo_pubblico_eur_kwh)
+    p_casa_wb = (1.0 - q_pub) * econ["prezzo_energia_domestica_eur_kwh"] + q_pub * float(energia.prezzo_pubblico_eur_kwh)
     l_km = 1.0 / float(fuel_in.diesel_km_l)
     p_benz = float(getattr(fuel_in, "benzina_eur_l", None) or fuel_in.diesel_eur_l)
     delta, kwh_anno, kwh_piatto, det = 0.0, 0.0, 0.0, []
@@ -1450,8 +1466,8 @@ def _uso_annuo(kpi: dict, gruppi, fuel_in, energia) -> tuple:
             for con_wb, q in ((True, w), (False, 1.0 - w)):
                 if q <= 0:
                     continue
-                a = _ua.anno_auto(tipo, gt, gd, con_wb, None, p_sede, econ)
-                b = _ua.anno_auto(tipo, [(k, giorni, "lavoro")], gd, con_wb, None, p_sede, econ)
+                a = _ua.anno_auto(tipo, gt, gd, con_wb, None, p_mix if not con_wb else p_casa_wb, econ)
+                b = _ua.anno_auto(tipo, [(k, giorni, "lavoro")], gd, con_wb, None, p_mix if not con_wb else p_casa_wb, econ)
                 d_carb = (a["km"] - b["km"]) * l_km * float(fuel_in.diesel_eur_l)
                 d_phev = (a["km_carb"] - b["km_carb"]) * l100_b / 100.0 * p_benz
                 delta += c * q * (d_carb - (a["eur_kwh"] - b["eur_kwh"]) - d_phev)
@@ -1469,13 +1485,48 @@ def _uso_annuo(kpi: dict, gruppi, fuel_in, energia) -> tuple:
     kpi["risp"] = float(kpi.get("risp", 0.0)) + delta
     if "risp_teorico" in kpi:
         kpi["risp_teorico"] = float(kpi["risp_teorico"]) + delta
-    kpi["uso_auto_annuo"] = {"differenza_risparmio_eur_anno": round(delta), "gruppi": det}
+    kpi["uso_auto_annuo"] = {"differenza_risparmio_eur_anno": round(delta), "gruppi": det, "_delta": delta}
     k_co2 = dict(kpi)
     r = kwh_anno / kwh_piatto if kwh_piatto else 1.0
     for x in ("e_int", "e_home_private", "e_ext", "e_unserved"):
         if k_co2.get(x) is not None:
             k_co2[x] = float(k_co2[x]) * r
     return nuovi, k_co2
+
+
+def _allinea_risparmio(kpi: dict, fuel_in, energia) -> None:
+    """Percorso guidato: risparmio con le stesse regole della chat (app.chat_analysis._risparmio_annuo).
+    - IVA non detraibile su carburante ed energia (default 60% dell'IVA, auto a uso promiscuo);
+    - energia caricata a casa al prezzo domestico (prima era gratis);
+    - energia non servita dalla sede alla ricarica pubblica (e_ext gia' la comprende);
+    - ore perse fuori dal risparmio: contano solo per giustificare una DC (regola Pasquale);
+    - manutenzione delle colonnine dentro, manutenzione delle auto fuori (come la chat)."""
+    if energia is None or "k_iva_non_detraibile" in kpi or "costo_carburante_anno" not in kpi:
+        return
+    det = float(getattr(fuel_in, "iva_detraibile_pct", 40.0))
+    k_iva = 1.0 + 0.22 * (1.0 - det / 100.0)
+    giorni = float(simulation_mod.GIORNI_ANNO)
+    p_dom = float(energia.prezzo_domestico_eur_kwh if energia.prezzo_domestico_eur_kwh is not None
+                  else energia.prezzo_privato_eur_kwh)
+    q_pub = float(getattr(energia, "quota_ricarica_pubblica_pct", 0.0) or 0.0) / 100.0
+    p_mix = (1.0 - q_pub) * _prezzo_sede(kpi, energia) + q_pub * float(energia.prezzo_pubblico_eur_kwh)
+    energia_y = (float(kpi.get("e_int", 0.0)) * p_mix
+                 + float(kpi.get("e_ext", 0.0)) * float(energia.prezzo_pubblico_eur_kwh)
+                 + float(kpi.get("e_home_private", 0.0)) * ((1.0 - q_pub) * p_dom + q_pub * float(energia.prezzo_pubblico_eur_kwh))) * giorni
+    energia_y += float(kpi.get("costo_carburante_phev_anno", 0.0))
+    d_uso = float((kpi.get("uso_auto_annuo") or {}).get("_delta", 0.0))
+    carb = float(kpi["costo_carburante_anno"])
+    nuovo = (carb - energia_y + d_uso) * k_iva - float(kpi.get("mnt", 0.0))
+    diff = nuovo - float(kpi.get("risp", 0.0))
+    kpi["risp"] = nuovo
+    if "risp_teorico" in kpi:
+        kpi["risp_teorico"] = float(kpi["risp_teorico"]) + diff
+    kpi["costo_carburante_anno"] = carb * k_iva
+    kpi["costo_ev_anno"] = energia_y * k_iva + float(kpi.get("mnt", 0.0))
+    kpi["k_iva_non_detraibile"] = k_iva
+    kpi["iva_detraibile_pct"] = det
+    kpi["prezzo_domestico_eur_kwh"] = p_dom
+    kpi["differenza_uso_auto_eur_anno"] = d_uso * k_iva
 
 
 def _attach_carbon(kpi: dict, gruppi, fuel_in, carbon_in, timeline_p_kw=None, p_rete_kw=None, energia=None) -> dict:
@@ -1485,6 +1536,7 @@ def _attach_carbon(kpi: dict, gruppi, fuel_in, carbon_in, timeline_p_kw=None, p_
     'co2_lorda_scarico' per confronto. Aggiunge 'sustainability' (score 0-100,
     blocco separato). Restituisce la sintesi carbon."""
     gruppi_co2, kpi_co2 = _uso_annuo(kpi, gruppi, fuel_in, energia)
+    _allinea_risparmio(kpi, fuel_in, energia)
     res = _carbon_from_kpi(kpi_co2, gruppi_co2, fuel_in, carbon_in, timeline_p_kw)
     try:
         kpi["sustainability"] = _sustainability_from(kpi, res, gruppi, fuel_in, timeline_p_kw, p_rete_kw)
