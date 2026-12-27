@@ -890,7 +890,7 @@ def _righe_prezzo_energia(bc: dict, capex: float, rete: float, risparmio: float,
     v0 = _variante_bc(bc, capex, rete, risparmio, tasso)
     pb0 = bc.get("payback_esteso_mesi") or bc.get("payback_mesi")
     for lab, p in prove:
-        r_p = risparmio - (p - p0) * kwh
+        r_p = risparmio - (p - p0) * kwh * float(econ.get("k_iva_non_detraibile") or 1.0)
         v = _variante_bc(bc, capex, rete, risparmio, tasso, k_risp=r_p / risparmio)
         if lab == "Prezzo del piano":
             rient = rientro
@@ -1193,9 +1193,15 @@ def costruisci_report(analisi: dict, cliente: dict, grafici=None) -> Doc:
             righe.append([lab, fmt(econ[k]), origine])
     if righe:
         d.tab("Prezzi usati nel calcolo", ["Voce", "Valore", "Origine"], righe, allinea="lrl", larghezze=[3, 2.4, 3.6])
-        nota_iva = ("Nota sull'IVA: valori senza IVA. L'effetto dell'IVA non detraibile va valutato con il commercialista "
-                    "del cliente. Tutti i prezzi, i costi e i risparmi dello studio sono senza IVA, per confrontare carburante "
-                    "ed elettricità alla pari. I costi standard Y35 di colonnine, wallbox domestiche e quota della linea nelle "
+        det = float(econ.get("iva_detraibile_pct", 100) if econ.get("k_iva_non_detraibile") else 100)
+        nota_iva = ("Nota sull'IVA: prezzi e investimento sono senza IVA. "
+                    + (f"Nel risparmio si conta anche l'IVA che l'azienda non recupera su carburante ed energia di ricarica: "
+                       f"è detraibile al {num(det)}%"
+                       + (" (auto aziendali a uso promiscuo, art. 19-bis1 DPR 633/1972)" if det == 40 else "")
+                       + f", quindi il {num(100 - det)}% dell'IVA è un costo per entrambi. " if det < 100 else
+                       "Carburante ed energia sono con IVA detraibile al 100% (veicoli strumentali). ")
+                    + "La verifica finale va fatta con il commercialista del cliente. "
+                    "I costi standard Y35 di colonnine, wallbox domestiche e quota della linea nelle "
                     "sedi piccole sono listini IVA inclusa divisi per 1,22 (colonnina AC 2.500 € → 2.049 €, wallbox domestica 2.000 € → 1.639 €); wallbox domestica "
                     "e quota della linea valgono entro 10 m dal contatore. I preventivi del cliente valgono come indicati.")
         if econ.get("carburante_iva_scorporata"):

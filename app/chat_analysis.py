@@ -365,8 +365,12 @@ def _risparmio_annuo(p: dict, economia: dict) -> dict:
     litri_phev = km_phev_carb * l100_phev / 100.0
     benzina_phev = litri_phev * p_benz
     litri_evitati = litri_oggi - litri_phev
+    # IVA non detraibile su carburante ed energia (uso promiscuo: 60% dell'IVA) e' un costo vero
+    k_iva = float(economia.get("k_iva_non_detraibile") or 1.0)
+    carburante_oggi *= k_iva
+    benzina_phev *= k_iva
     carburante_evitato = carburante_oggi - benzina_phev
-    risparmio = carburante_evitato - kwh * p_en
+    risparmio = carburante_evitato - kwh * p_en * k_iva
     return {"kwh_anno": round(kwh), "litri_evitati_anno": round(litri_evitati),
             "carburante_evitato_eur_anno": round(carburante_evitato),
             "carburante_oggi_eur_anno": round(carburante_oggi), "benzina_phev_eur_anno": round(benzina_phev),

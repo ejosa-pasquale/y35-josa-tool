@@ -52,6 +52,7 @@ OPTIONAL_FIELDS = [
     "n_bev_esistenti", "n_phev_esistenti",        # plug-in gia' in flotta: nel dimensionamento, non nel risparmio
     "spesa_carburante_eur_anno",                  # spesa reale dei veicoli da convertire (base del risparmio)
     "carburante_iva_inclusa",                     # False = prezzo e spesa carburante del cliente gia' senza IVA
+    "iva_detraibile_pct",                         # IVA detraibile su carburante ed energia: 40 uso promiscuo (default), 100 strumentali
     "conversioni_per_anno", "scadenze_nlt_mesi",  # calendario delle conversioni (rampa del risparmio)
     "quota_ricarica_pubblica_pct", "costo_wallbox_casa_eur", "quota_sede_con_wallbox_pct",
     "consumo_kwh_km_bev", "consumo_kwh_km_phev",  # consumi in elettrico, se noti
@@ -187,6 +188,7 @@ REGOLE:
   "n_phev_esistenti": null,
   "spesa_carburante_eur_anno": null,
   "carburante_iva_inclusa": null,
+  "iva_detraibile_pct": null,
   "conversioni_per_anno": null,
   "quota_ricarica_pubblica_pct": null,
   "costo_wallbox_casa_eur": null,
@@ -280,6 +282,8 @@ DATI DI DETTAGLIO (facoltativi, salvali se l'utente li ha, non insistere):
 - IVA del carburante: se l'utente dice che prezzo o spesa del carburante sono SENZA IVA (es. "1,55 + IVA",
   "imponibile") imposta "carburante_iva_inclusa": false; se dice IVA inclusa true; se non lo dice null
   (si considera IVA inclusa, come il prezzo alla pompa, e lo studio lo dichiara).
+- IVA detraibile su carburante e ricarica: se l'utente dice che le auto sono usate solo per lavoro (veicoli
+  strumentali) imposta "iva_detraibile_pct": 100; se dice uso promiscuo 40; se non lo dice null (40%).
 - calendario delle conversioni (scadenze dei noleggi): "conversioni_per_anno" (es. [12, 14, 6, 7]) oppure
   "scadenze_nlt_mesi" (un mese per veicolo). Il risparmio e l'investimento seguono le scadenze.
 - quota di ricarica pubblica "quota_ricarica_pubblica_pct", costo della wallbox domestica "costo_wallbox_casa_eur".
@@ -596,6 +600,18 @@ def parametri_economici(profile: dict) -> tuple[dict, list[str]]:
     if scorpora and _spesa_indicata(profile):
         out["carburante_iva_scorporata"] = True
         tolti.append("spesa carburante annua divisa per 1,22")
+    # IVA non recuperabile su carburante ed energia di ricarica: e' un costo vero. Auto aziendali a uso
+    # promiscuo: detraibile al 40% (art. 19-bis1, c. 1, lett. c, DPR 633/1972), quindi il 60% dell'IVA
+    # si aggiunge al costo; veicoli strumentali: 100% detraibile, nessun costo in piu'.
+    det = _num(profile.get("iva_detraibile_pct"))
+    det = 40.0 if det is None else max(0.0, min(100.0, det))
+    out["iva_detraibile_pct"] = det
+    out["k_iva_non_detraibile"] = 1.0 + IVA_CARBURANTE_PCT / 100.0 * (1.0 - det / 100.0)
+    ipotesi.append(f"IVA su carburante ed energia di ricarica detraibile al {det:g}%"
+                   + (" (auto aziendali a uso promiscuo, art. 19-bis1 DPR 633/1972; 100% se i veicoli sono strumentali)"
+                      if profile.get("iva_detraibile_pct") is None else " (indicato dal cliente)")
+                   + f": la quota non detraibile ({IVA_CARBURANTE_PCT * (1 - det / 100):.1f}% del prezzo senza IVA) "
+                     "e' un costo e si conta nel risparmio")
     if tolti:
         out["carburante_iva_scorporata"] = True
         ipotesi.append("IVA sul carburante del cliente: lo studio confronta tutti i costi senza IVA. "

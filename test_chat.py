@@ -133,7 +133,7 @@ CAT_C = [{"nome": "Colonnina AC trifase", "potenza_kw": 22.0, "costo_acquisto_eu
          {"nome": "DC 30kW", "potenza_kw": 30.0, "costo_acquisto_eur": 11000.0, "costo_installazione_eur": 6000.0,
           "costo_manutenzione_eur_anno": 0.0}]
 # carburante_iva_inclusa=False: confronto alla pari con il report del caso C, che usa spesa e prezzo cosi' come sono
-caso_c = dict(carburante_iva_inclusa=False, costo_wallbox_casa_eur=1500, profilo="Office", finestra_inizio="08:30", finestra_fine="16:30", notte_in_sede=False,
+caso_c = dict(carburante_iva_inclusa=False, iva_detraibile_pct=100, costo_wallbox_casa_eur=1500, profilo="Office", finestra_inizio="08:30", finestra_fine="16:30", notte_in_sede=False,
               prezzo_energia_aziendale_eur_kwh=0.25, prezzo_energia_domestica_eur_kwh=0.25,
               prezzo_energia_pubblica_eur_kwh=0.65, prezzo_carburante_eur_l=2.20, presenza_pct=90,
               consumo_kwh_km_bev=0.20, consumo_kwh_km_phev=0.20, quota_ricarica_pubblica_pct=10,
@@ -192,3 +192,11 @@ assert e["prezzo_carburante_eur_l"] == 1.557 and not e["carburante_iva_scorporat
 e, ip = parametri_economici(dict(sedi=[dict(spesa_carburante_eur_anno=12200)]))
 assert e["carburante_iva_scorporata"] and e["prezzo_carburante_eur_l"] == STANDARD_Y35["prezzo_carburante_eur_l"]
 print("OK: IVA sul carburante del cliente")
+
+# IVA non detraibile su carburante ed energia: 40% detraibile (uso promiscuo) per default, 100% se strumentali
+e, ip = parametri_economici({})
+assert e["iva_detraibile_pct"] == 40 and abs(e["k_iva_non_detraibile"] - 1.132) < 1e-9
+assert any("detraibile al 40%" in x for x in ip)
+e, ip = parametri_economici(dict(iva_detraibile_pct=100))
+assert e["k_iva_non_detraibile"] == 1.0
+print("OK: IVA non detraibile")
