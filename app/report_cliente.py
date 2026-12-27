@@ -1083,10 +1083,11 @@ def confronto_ibride_elettriche(analisi: dict) -> Optional[dict]:
     rampa = list(bc.get("rampa_adozione") or [0.3, 0.9, 1.0])
     return {"righe": righe, "quota_reale_pct": q, "non_servite": non_servite,
             "fonte_quota": "ICCT e Fraunhofer ISI, giugno 2022",
-            "soglie_canone": soglie_canone(righe, conv, rampa, tasso)}
+            "soglie_canone": soglie_canone(righe, conv, rampa, tasso,
+                                           sum(int((x.get("economia") or {}).get("veicoli_nel_risparmio") or 0) for x in sedi_b))}
 
 
-def soglie_canone(righe: list, n_conv: int, rampa: list, tasso: float) -> Optional[dict]:
+def soglie_canone(righe: list, n_conv: int, rampa: list, tasso: float, n_tot: int = 0) -> Optional[dict]:
     """Canone in piu' al mese che un'auto elettrica puo' costare rispetto alla plug-in restando in
     pari a 5 anni (VAN della flotta tutta elettrica = VAN con le plug-in), per le n_conv auto che
     passano da plug-in a elettrica, con la stessa rampa del piano. Si divide in: carburante ed
@@ -1104,6 +1105,13 @@ def soglie_canone(righe: list, n_conv: int, rampa: list, tasso: float) -> Option
         energia = (r2["energia"] - rif["energia"]) / 12.0 / n_conv
         out[chiave] = {"energia_eur_mese": round(energia, 2), "colonnine_eur_mese": round(tot - energia, 2),
                        "canone_in_piu_max_eur_mese": round(tot, 2)}
+    # contro l'auto di oggi: elettrica dalla flotta tutta elettrica (tutte le auto convertite);
+    # plug-in = elettrica meno la soglia elettrica/plug-in, cosi' la differenza torna per costruzione
+    bev = premio_canone(r2["van5"], rampa, n_tot or n_conv, tasso)
+    if bev is not None:
+        out["oggi"] = {"elettrica_eur_mese": round(bev, 2),
+                       "plugin_piano_eur_mese": round(bev - out["piano"]["canone_in_piu_max_eur_mese"], 2),
+                       "plugin_reale_eur_mese": round(bev - out["reale"]["canone_in_piu_max_eur_mese"], 2)}
     return out
 
 
@@ -1138,52 +1146,45 @@ def _eur_segno(v) -> str:
     return "–" if v is None else ("+\u00a0" if v > 0 else "") + eur(v)
 
 
-def base_canone_plugin(profilo: dict, canoni: Optional[dict]) -> tuple:
-    """Canone della plug-in su cui si calcola la percentuale: media (per numero di auto) delle offerte
-    plug-in del cliente; senza offerte il canone medio di mercato (Dataforce, IVA esclusa)."""
-    righe = [(float(r["canone_plugin_eur_mese"]), int(r.get("n") or 1)) for r in ((canoni or {}).get("righe") or [])]
-    if not righe:
-        righe = [(float(m["canone_phev_mese_eur"]), int(m.get("n") or 1)) for m in (profilo.get("modelli") or [])
-                 if isinstance(m, dict) and m.get("canone_phev_mese_eur")]
-    if righe:
-        n = sum(k for _, k in righe)
-        return sum(v * k for v, k in righe) / n, "canone medio delle offerte plug-in del cliente"
+def base_canone_oggi(profilo: dict) -> tuple:
+    """Canone annuo dell'auto di oggi su cui si calcola la percentuale: quello indicato dal cliente
+    (canone_ice dei modelli), altrimenti il canone medio di mercato (Dataforce, IVA esclusa)."""
+    v = [float(m["canone_ice_mese_eur"]) for m in (profilo.get("modelli") or [])
+         if isinstance(m, dict) and m.get("canone_ice_mese_eur")]
+    if v:
+        return sum(v) / len(v), "canone indicato dal cliente"
     return CANONE_RIFERIMENTO_EUR, "canone medio di mercato di un'auto a noleggio, Dataforce 4° trim. 2025"
 
 
-def _pct_canone(v: float, base: float) -> str:
-    return pct(100.0 * abs(v) / base) if base else "–"
+def auto_di_oggi_txt(profilo: dict) -> str:
+    a = str(profilo.get("alimentazione_attuale") or "").lower()
+    if any(x in a for x in ("phev", "plug", "ibrid", "hybrid")):
+        return "ibrida plug-in a benzina di oggi, caricata poco"
+    return "auto a benzina di oggi" if "benz" in a else "auto a gasolio di oggi"
 
 
-def _soglia_anno(t_mese: float, base: float) -> dict:
-    """Soglia per anno nei due sensi: l'elettrica puo' costare al massimo t in piu' della plug-in
-    (% sul canone plug-in); cioe' la plug-in conviene solo se costa almeno t in meno della
-    elettrica (% sul canone elettrica = base + t)."""
-    t = 12.0 * t_mese
-    b = 12.0 * base
-    return {"eur_anno": t, "pct_elettrica": 100.0 * t / b if b else None,
-            "pct_ibrida": 100.0 * t / (b + t) if b + t > 0 else None}
+def _anno_pct(t_mese: float, base_mese: float) -> str:
+    return f"{_eur_segno(12 * t_mese)} ({_pct_segno(100 * t_mese / base_mese, 0)})" if base_mese else _eur_segno(12 * t_mese)
 
 
 def frase_soglia_canone(cfr: Optional[dict]) -> Optional[str]:
     sc = (cfr or {}).get("soglie_canone")
-    if not sc:
+    if not sc or not sc.get("oggi"):
         return None
     base, fonte = cfr.get("base_canone") or (CANONE_RIFERIMENTO_EUR, "canone medio di mercato di un'auto a noleggio, Dataforce 4° trim. 2025")
+    oggi = cfr.get("auto_di_oggi") or "auto di oggi"
+    o = sc["oggi"]
 
     def quanto(v):
-        x = _soglia_anno(v, base)
-        if v >= 0:
-            return (f"l'elettrica conviene se il suo canone costa al massimo il {pct(x['pct_elettrica'])} in più "
-                    f"della plug-in ({eur(x['eur_anno'])} l'anno); la plug-in conviene solo se costa almeno il "
-                    f"{pct(x['pct_ibrida'])} in meno dell'elettrica")
-        return (f"l'elettrica conviene solo se il suo canone costa almeno il {pct(-x['pct_elettrica'])} in meno "
-                f"della plug-in ({eur(-x['eur_anno'])} l'anno); altrimenti conviene la plug-in")
-    return (f"Canone, per auto e per anno: con le plug-in caricate ogni giorno, come nel piano, "
-            f"{quanto(sc['piano']['canone_in_piu_max_eur_mese'])}. Con le plug-in caricate come la media delle auto "
-            f"aziendali ({num(cfr['quota_reale_pct'])}% dei km in elettrico), "
-            f"{quanto(sc['reale']['canone_in_piu_max_eur_mese'])}. Canone plug-in di riferimento {eur(12 * base)} l'anno "
-            f"({fonte}); senza IVA, colonnine in più comprese.")
+        return (f"fino a {eur(12 * v)} l'anno in più ({pct(100 * v / base)})" if v >= 0 else
+                f"almeno {eur(-12 * v)} l'anno in meno ({pct(-100 * v / base)})")
+    d_ = sc["piano"]["canone_in_piu_max_eur_mese"]
+    return (f"Canone, per auto e per anno, rispetto all'{oggi}: l'elettrica si ripaga se il suo canone costa "
+            f"{quanto(o['elettrica_eur_mese'])}; la plug-in caricata ogni giorno {quanto(o['plugin_piano_eur_mese'])}; "
+            f"la plug-in caricata come la media delle auto aziendali ({num(cfr['quota_reale_pct'])}% dei km in elettrico) "
+            f"{quanto(o['plugin_reale_eur_mese'])}. Quindi l'elettrica può costare fino a {eur(12 * d_)} l'anno più della "
+            f"plug-in caricata ogni giorno. Percentuali sul canone dell'{oggi}: {eur(12 * base)} l'anno ({fonte}); "
+            "senza IVA, colonnine comprese, in pari a 5 anni.")
 
 
 def _sezione_canoni(d, canoni: dict, cfr: Optional[dict], multi: bool) -> None:
@@ -1343,7 +1344,8 @@ def costruisci_report(analisi: dict, cliente: dict, grafici=None, confronto: boo
             cfr = None
     canoni = confronto_canoni(analisi, cfr)
     if cfr:
-        cfr["base_canone"] = base_canone_plugin(profilo, canoni)
+        cfr["base_canone"] = base_canone_oggi(profilo)
+        cfr["auto_di_oggi"] = auto_di_oggi_txt(profilo)
 
     # ── Executive Summary ──
     d.h1("Executive Summary")
@@ -2171,22 +2173,26 @@ def costruisci_report(analisi: dict, cliente: dict, grafici=None, confronto: boo
         if sc:
             d.sez("Fino a quanto può costare di più il canone dell'elettrica")
             bc_ = cfr["base_canone"][0]
-
-            def _riga_soglia(lab, x):
-                a = _soglia_anno(x["canone_in_piu_max_eur_mese"], bc_)
-                return [lab, _eur_segno(12 * x["energia_eur_mese"]), _eur_segno(12 * x["colonnine_eur_mese"]),
-                        _eur_segno(a["eur_anno"]), _pct_segno(a["pct_elettrica"], 0),
-                        _pct_segno(-a["pct_ibrida"], 0) if a["pct_ibrida"] is not None else "–"]
-            d.tab("Canone in più all'anno che un'auto elettrica può costare rispetto alla plug-in, restando in pari a 5 anni "
-                  f"(per auto, senza IVA; canone plug-in di riferimento {eur(12 * bc_)} l'anno)",
-                  ["Rispetto a", "Carburante ed energia", "Colonnine in più", "Elettrica: canone in più massimo",
-                   "Elettrica: % in più sul canone plug-in", "Plug-in: % in meno sul canone elettrica"],
-                  [_riga_soglia("Plug-in caricate ogni giorno (piano)", sc["piano"]),
-                   _riga_soglia(f"Plug-in come le auto aziendali reali ({num(cfr['quota_reale_pct'])}% km elettrici)", sc["reale"])],
-                  allinea="lrrrrr", larghezze=[3.2, 1.4, 1.3, 1.5, 1.5, 1.5])
-            d.p(frase_soglia_canone(cfr) + f" Vale per le {num(sc['auto_convertite'])} auto che passerebbero da plug-in a "
-                "elettrica, con la stessa rampa di arrivo del piano: il VAN a 5 anni della flotta tutta elettrica, pagando "
-                "quel canone in più, è uguale a quello con le plug-in. Carburante ed energia è il risparmio in più a regime "
+            o = sc.get("oggi") or {}
+            if o:
+                d.tab(f"Canone in più all'anno che ogni auto può costare rispetto all'{cfr['auto_di_oggi']}, restando in pari "
+                      f"a 5 anni (per auto, senza IVA, colonnine comprese; % sul canone di oggi, {eur(12 * bc_)} l'anno)",
+                      ["Auto", "Canone in più all'anno (%)"],
+                      [["Elettrica", _anno_pct(o["elettrica_eur_mese"], bc_)],
+                       ["Plug-in caricata ogni giorno (piano)", _anno_pct(o["plugin_piano_eur_mese"], bc_)],
+                       [f"Plug-in caricata come le auto aziendali reali ({num(cfr['quota_reale_pct'])}% km elettrici)",
+                        _anno_pct(o["plugin_reale_eur_mese"], bc_)]],
+                      allinea="lr", larghezze=[5.6, 3.0])
+            d.tab("Da dove viene la differenza tra elettrica e plug-in (per auto e per anno, senza IVA)",
+                  ["Elettrica rispetto a", "Carburante ed energia", "Colonnine in più", "Elettrica può costare in più"],
+                  [[lab, _eur_segno(12 * x["energia_eur_mese"]), _eur_segno(12 * x["colonnine_eur_mese"]),
+                    _eur_segno(12 * x["canone_in_piu_max_eur_mese"])]
+                   for lab, x in (("Plug-in caricata ogni giorno (piano)", sc["piano"]),
+                                  (f"Plug-in come le auto aziendali reali ({num(cfr['quota_reale_pct'])}% km elettrici)", sc["reale"]))],
+                  allinea="lrrr", larghezze=[3.8, 1.6, 1.5, 1.7])
+            d.p((frase_soglia_canone(cfr) or "") + " L'elettrica vale per tutte le auto da convertire, pagando quel canone in più il VAN "
+                "a 5 anni della flotta tutta elettrica va a zero; la differenza con la plug-in vale per le "
+                f"{num(sc['auto_convertite'])} auto che passerebbero da plug-in a elettrica. Carburante ed energia è il risparmio in più a regime "
                 "di un'auto all'anno; colonnine in più è la loro quota di investimento, linea e manutenzione. È il numero da "
                 "portare alla società di noleggio: un'offerta elettrica che costa meno di così in più della plug-in conviene.")
             if cfr["non_servite"]:

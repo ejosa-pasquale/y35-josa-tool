@@ -22,6 +22,11 @@ for k, rif in (("piano", righe[0]), ("reale", righe[1])):
 assert sc["piano"]["energia_eur_mese"] == round((47000 - 25000) / 12 / 40, 2)
 assert sc["reale"]["canone_in_piu_max_eur_mese"] > sc["piano"]["canone_in_piu_max_eur_mese"]
 assert R.soglie_canone(righe, 0, rampa, tasso) is None
+# contro l'auto di oggi: elettrica - plug-in = soglia elettrica/plug-in
+sc2 = R.soglie_canone(righe, n, rampa, tasso, n_tot=50)
+o = sc2["oggi"]
+assert abs(o["elettrica_eur_mese"] * 50 / 40 * fatt - 70000) < fatt / 100 * 50 / 40
+assert abs(o["elettrica_eur_mese"] - o["plugin_piano_eur_mese"] - sc2["piano"]["canone_in_piu_max_eur_mese"]) < 0.02
 print("soglia: carburante ed energia + colonnine = canone massimo, VAN in pari OK")
 
 # 2. Canoni dalla chat: due offerte, una con pochi km e una con tanti
@@ -65,8 +70,8 @@ print("esito auto per auto OK", [(r["auto"], r["margine_eur_mese"], r["margine_r
 doc = R.costruisci_report(an, dict(ragione_sociale="Prova", data_emissione="2026-12-27"), confronto=True)
 testi = [b.get("testo") or "" for b in doc.blocchi if b["t"] == "p"]
 didas = [b.get("didascalia") or "" for b in doc.blocchi if b["t"] == "tab"]
-assert sum(t.startswith("Canone, per auto e per anno: ") for t in testi) == 2          # sommario e sezione
-assert any(t.startswith("Canone, per auto e per anno: ") and "Vale per le 4 auto" in t for t in testi)
+assert sum(t.startswith("Canone, per auto e per anno") for t in testi) == 2          # sommario e sezione
+assert any(t.startswith("Canone, per auto e per anno") and "4 auto che passerebbero" in t for t in testi)
 assert any("Canone in più all'anno" in t for t in didas) and any("Canoni offerti al cliente" in t for t in didas)
 print("report: soglia e offerte OK")
 
