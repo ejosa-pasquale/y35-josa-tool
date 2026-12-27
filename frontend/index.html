@@ -4934,6 +4934,8 @@ async function runFullAnalysis() {
     },
     tipi_hardware_da_esplorare: catalogo.map(h => h.nome),
     budget_max_eur: budget, beam_size: 3, patience: 4, max_steps: 20,
+    // colonnine scelte come nella chat (verifica settimanale + confronto AC/DC a 5 anni)
+    scelta_come_chat: true,
   };
   const prezziFasce = collectPrezziFasce();
   if (prezziFasce) optBody.energia = { prezzi_fasce: prezziFasce };
@@ -5205,6 +5207,7 @@ function renderResult(ctx) {
       <div class="eyebrow">Il tuo progetto di elettrificazione</div>
       <h2>Con <b>${cfgDescConCasa}</b>, ${top.ammissibile === false ? 'la migliore opzione trovata copre' : 'copri'} il <b>${top.copertura_pct.toFixed(0)}%</b> del fabbisogno della tua flotta
       con un investimento di <b id="rrInvest">${fmtEur(capexTotale)}</b><span id="rrInvestDett">${nWallboxCasa > 0 ? ` (colonnine ${fmtEur(top.capex_eur)} + wallbox casa ${fmtEur(costoWallboxCasa)})` : ''}</span>.</h2>
+      ${optData.scelta_colonnine ? `<div style="font-size:12px;color:var(--text-dim);margin:6px 0;">${String(optData.scelta_colonnine.nota || '').replace(/</g,'&lt;')}${optData.scelta_colonnine.verifica_superata === false ? ' La verifica settimanale non è superata in: ' + (optData.scelta_colonnine.scenari_non_superati || []).join(', ').replace(/</g,'&lt;') + '.' : ''}</div>` : ''}
       <button type="button" class="gs-open" onclick="apriGiornataSede()">▶ Rivedi la giornata in sede</button>
       <button type="button" class="gs-open oe-open" onclick="apriOrchestrazione()">⚡ Orchestrazione energetica 30 giorni</button>
     </div>

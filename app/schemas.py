@@ -539,6 +539,9 @@ class OptimizeRequest(BaseModel):
     patience: int = Field(default=8, ge=1, le=50)
     max_steps: int = Field(default=100, ge=1, le=1000)
     carbon: CarbonAssumptionsIn = Field(default_factory=CarbonAssumptionsIn)
+    scelta_come_chat: bool = Field(default=False, description=(
+        "True: dopo l'ottimizzatore le colonnine si scelgono come nella chat (minimo che supera la "
+        "verifica settimanale, poi confronto a 5 anni solo AC / con DC). Usato dal percorso guidato."))
 
 
 class RankedSolution(BaseModel):
@@ -555,6 +558,7 @@ class OptimizeResponse(BaseModel):
     soluzioni: list[RankedSolution]
     nodi_esplorati: int
     ammissibili_trovate: int
+    scelta_colonnine: Optional[dict] = Field(default=None, description="Con scelta_come_chat: come si e' arrivati alla configurazione consigliata")
 
 
 class VehicleCostAssumptionsIn(BaseModel):

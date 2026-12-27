@@ -1239,6 +1239,61 @@ def _scegli_mix_ac_dc(gruppi, catalogo, policy, energia, cfg_opt: dict, cfg: dic
     return c_sel, candidati[tuple(sorted(c_sel.items()))]["ver"], mix
 
 
+def scelta_colonnine_come_chat(req: "schemas.OptimizeRequest", opt: dict) -> dict:
+    """Percorso guidato: le colonnine si scelgono con la stessa procedura della chat. Dalla migliore
+    configurazione dell'ottimizzatore: minimo numero di AC che supera la verifica settimanale
+    (_config_minima_verificata), poi confronto a 5 anni tra solo AC e 1-2 DC (_scegli_mix_ac_dc).
+    La configurazione scelta diventa la prima soluzione; le altre restano come alternative.
+    Restano gli ingressi del percorso guidato (policy, prezzi, catalogo): se sono diversi da quelli
+    della chat, anche il numero di colonnine puo' esserlo."""
+    from josa_core.chat_engine import STANDARD_Y35
+    gruppi, policy = engine.applica_uso_auto(req.gruppi, req.policy)
+    cat = req.catalogo_hardware
+    cat_d = [h.model_dump() for h in cat]
+    sol = opt.get("soluzioni") or []
+    cfg0 = dict(sol[0]["config"]) if sol else {_nome_ac(cat_d): 1}
+    tolleranza = float(STANDARD_Y35["tolleranza_tra_veicoli_min"])
+    budget = float(req.budget_max_eur)
+    det = float(getattr(req.fuel, "iva_detraibile_pct", 40.0))
+    economia = {"giorni_lavorativi_anno": float(engine.simulation_mod.GIORNI_ANNO),
+                "prezzo_energia_aziendale_eur_kwh": float(req.energia.prezzo_privato_eur_kwh),
+                "prezzo_energia_pubblica_eur_kwh": float(req.energia.prezzo_pubblico_eur_kwh),
+                "k_iva_non_detraibile": 1.0 + 0.22 * (1.0 - det / 100.0),
+                "quota_partenze_brevi_pct": None, "costo_orario_personale_eur": None}
+    n_bev = sum(int(g.n_veicoli) for g in gruppi if g.autonomia_elettrica_km is None)
+    n_tot = max(1, sum(int(g.n_veicoli) for g in gruppi))
+    casa = sum(int(g.n_veicoli) * float(g.pct_veicoli_con_casa or 0) / 100.0 for g in gruppi if g.ricarica_domestica)
+    km = sum(float(g.km_per_giro) * float(g.giri_per_veicolo_giorno or 1) * int(g.n_veicoli) for g in gruppi) / n_tot
+    p = {"catalogo_hardware": cat_d, "policy": policy.model_dump(), "km_giornalieri": km, "n_bev": n_bev,
+         "pct_casa": 100.0 * casa / n_tot}
+    tasso = float(STANDARD_Y35["tasso_sconto_pct"]) / 100.0
+    cfg, ver = _config_minima_verificata(gruppi, cat, policy, req.energia, cfg0, tolleranza, budget)
+    cfg, ver, mix = _scegli_mix_ac_dc(gruppi, cat, policy, req.energia, cfg0, cfg, ver, tolleranza, budget, p, economia, tasso)
+    cfg = {k: int(v) for k, v in cfg.items() if int(v) > 0}
+    sim = engine.run_simulate(schemas.SimulateRequest(
+        gruppi=req.gruppi, catalogo_hardware=cat, policy=req.policy, fuel=req.fuel, energia=req.energia,
+        carbon=req.carbon, configurazione=schemas.HardwareConfig(quantita=cfg)))
+    k = sim["kpi"]
+    tl = sim.get("timeline_p_kw") or []
+    prima = {"config": cfg, "kpi": k, "carbon": sim.get("carbon"), "capex_eur": float(sim["capex_eur"]),
+             "copertura_pct": float(sim["copertura_pct"]), "ammissibile": True, "gap_kwh_da_coprire": None,
+             "timeline_p_kw": tl, "picco_kw": round(float(max(tl)), 1) if tl else 0.0}
+    altre = [s for s in sol if {a: int(b) for a, b in s["config"].items() if int(b) > 0} != cfg]
+    out = dict(opt)
+    out["soluzioni"] = [prima] + altre
+    out["scelta_colonnine"] = {
+        "come_chat": True, "configurazione_ottimizzatore": cfg0, "configurazione_consigliata": cfg,
+        "verifica_superata": bool(ver.get("superata")),
+        "scenari_non_superati": [sc["scenario"] for sc in ver.get("scenari", []) if not _ok(sc)],
+        "mix_ac_dc": None if mix is None else {x: mix.get(x) for x in (
+            "vince", "differenza_dc_meno_ac_eur", "soste_anno_per_cambiare_esito", "costo_orario_eur")},
+        "nota": ("Colonnine scelte come nella chat: minimo che supera la verifica settimanale, poi confronto "
+                 "a 5 anni tra solo AC e con DC. Con gli stessi dati la chat da' lo stesso numero; se i dati "
+                 "del percorso guidato sono diversi (presenza, auto per punto, prezzi) il numero e' indicativo."),
+    }
+    return out
+
+
 def run_chat_analysis(profile: dict, catalogo: Optional[list] = None) -> dict:
     payload = profile_to_analysis_payload(profile, catalogo)
     economia, ipotesi = payload["economia"], list(payload["ipotesi"])

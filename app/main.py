@@ -208,7 +208,11 @@ def optimize(req: schemas.OptimizeRequest, _=Depends(auth.richiede_password)):
     E' il motore del wizard manuale: serve il token della password (o del team),
     il token dell'email non basta. La chat usa l'ottimizzatore lato server."""
     try:
-        return engine.run_optimize(req)
+        out = engine.run_optimize(req)
+        if req.scelta_come_chat:
+            from app.chat_analysis import scelta_colonnine_come_chat
+            out = scelta_colonnine_come_chat(req, out)
+        return out
     except ValueError as e:
         raise HTTPException(status_code=422, detail=str(e))
 

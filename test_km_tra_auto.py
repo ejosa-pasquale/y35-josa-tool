@@ -133,3 +133,14 @@ r = engine.run_simulate(schemas.SimulateRequest(gruppi=gr, catalogo_hardware=[sc
 chat_r, guid_r = out["gruppo"]["risparmio_a_regime_eur"], r["kpi"]["risp"] + r["kpi"]["mnt"]
 assert abs(guid_r - chat_r) <= 0.02 * chat_r, (chat_r, guid_r)
 print(f"chat {chat_r} EUR/anno, percorso guidato {guid_r:.0f} prima della manutenzione colonnine ({r['kpi']['mnt']:.0f}) OK")
+
+# 9. Stessa azienda, stessi dati: il percorso guidato sceglie le colonnine come la chat
+from app.chat_analysis import scelta_colonnine_come_chat
+oreq = schemas.OptimizeRequest(gruppi=gr, catalogo_hardware=[schemas.HardwareSpec(**h) for h in ps["catalogo_hardware"]],
+                               policy=pol, energia=_energia(pay["economia"]), budget_max_eur=ps["budget_max_eur"],
+                               tipi_hardware_da_esplorare=ps["tipi_hardware_da_esplorare"], beam_size=ps["beam_size"],
+                               patience=ps["patience"], max_steps=ps["max_steps"], scelta_come_chat=True)
+og = scelta_colonnine_come_chat(oreq, engine.run_optimize(oreq))
+assert og["soluzioni"][0]["config"] == {k: v for k, v in cfg.items() if v}, (og["soluzioni"][0]["config"], cfg)
+assert og["scelta_colonnine"]["come_chat"] and schemas.OptimizeResponse(**og)
+print("percorso guidato: stesse colonnine della chat", cfg, "OK")
