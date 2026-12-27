@@ -1087,44 +1087,65 @@ def _costo_per_auto(p: dict, econ_par: dict, econ: Optional[dict] = None) -> lis
 KM_GIORNO_FASCIA = (30, 50, 80, 110, 150, 200, 250, 300)
 
 
-def _fascia_elettrica_plugin(p: dict, econ_par: dict) -> dict:
-    """Quale auto conviene secondo i km: costo dell'anno (carburante + energia, IVA non detraibile
-    compresa) di un'auto di oggi, plug-in ed elettrica per km del giorno in sede, con l'uso
-    dell'auto, i prezzi e le wallbox della sede. Solo energia: il canone delle auto non c'e', per
-    questo si dice oltre quanti km l'elettrica ripaga ogni 50 EUR/mese di canone in piu'."""
-    giorni = econ_par["giorni_lavorativi_anno"]
-    uso = p.get("uso_auto") or "casa_lavoro"
+def _gruppi_plugin_elettrica(p: dict) -> tuple:
+    """Gruppi PHEV e BEV della sede (o i valori standard Y35 se la sede non li ha)."""
     phev = next((g for g in p["gruppi"] if g["gruppo"] == "PHEV"), None) or {
         "gruppo": "PHEV", "consumo_kwh_km": chat_engine_PHEV("consumo_kwh_km"),
         "autonomia_elettrica_km": chat_engine_PHEV("autonomia_elettrica_km"),
         "consumo_benzina_l100km": chat_engine_PHEV("consumo_l100km")}
     bev = next((g for g in p["gruppi"] if g["gruppo"] == "BEV"), None) or {
         "gruppo": "BEV", "consumo_kwh_km": float(ipotesi_y35.valore("bev_consumo_kwh_km", 0.18))}
+    return phev, bev
+
+
+def _costo_anno_plugin_elettrica(p: dict, econ_par: dict, km_giorno: float, km_anno_reale: Optional[float] = None,
+                                 quota_ind: Optional[float] = None) -> dict:
+    """Carburante + energia dell'anno (IVA non detraibile compresa) di UNA auto della sede come
+    plug-in e come elettrica, con l'uso dell'auto, i prezzi e le wallbox della sede. Stesse regole
+    del risparmio: PHEV prima la batteria (o la quota_ind dei km in elettrico), poi il carburante."""
+    giorni = econ_par["giorni_lavorativi_anno"]
+    uso = p.get("uso_auto") or "casa_lavoro"
+    phev, bev = _gruppi_plugin_elettrica(p)
     k_iva = float(econ_par.get("k_iva_non_detraibile") or 1.0)
     p_carb = econ_par["prezzo_carburante_eur_l"]
     p_benz = p_carb if p.get("alimentazione_phev") == "diesel" else float(econ_par.get("prezzo_benzina_eur_l") or p_carb)
-    l100_oggi = econ_par["consumo_carburante_l100km"]
     p_en = _prezzo_energia(p["pct_casa"], econ_par)
     w = max(0.0, min(1.0, p["pct_casa"] / 100.0))
+    gt = uso_auto.giorni_tipo(uso, float(km_giorno), giorni, km_anno_reale)
+    km = uso_auto.km_anno(gt)
+    c = {"PHEV": 0.0, "BEV": 0.0}
+    q_el = 0.0
+    for con_wb, quota in ((True, w), (False, 1.0 - w)):
+        if quota <= 0:
+            continue
+        a = _anno_auto("PHEV", gt, phev, con_wb, quota_ind, p_en, econ_par)
+        c["PHEV"] += quota * (a["eur_kwh"] + a["km_carb"] * float(phev.get("consumo_benzina_l100km") or 7.4) / 100.0 * p_benz)
+        q_el += quota * (a["km_el"] / a["km"] if a["km"] else 0.0)
+        b = _anno_auto("BEV", gt, bev, con_wb, None, p_en, econ_par)
+        c["BEV"] += quota * b["eur_kwh"]
+    return {"km_anno": km, "plugin_eur_anno": c["PHEV"] * k_iva, "elettrica_eur_anno": c["BEV"] * k_iva,
+            "quota_elettrica_plugin": q_el}
+
+
+def _fascia_elettrica_plugin(p: dict, econ_par: dict) -> dict:
+    """Quale auto conviene secondo i km: costo dell'anno (carburante + energia, IVA non detraibile
+    compresa) di un'auto di oggi, plug-in ed elettrica per km del giorno in sede, con l'uso
+    dell'auto, i prezzi e le wallbox della sede. Solo energia: il canone delle auto non c'e', per
+    questo si dice oltre quanti km l'elettrica ripaga ogni 50 EUR/mese di canone in piu'."""
+    uso = p.get("uso_auto") or "casa_lavoro"
+    phev, _ = _gruppi_plugin_elettrica(p)
+    k_iva = float(econ_par.get("k_iva_non_detraibile") or 1.0)
+    p_carb = econ_par["prezzo_carburante_eur_l"]
+    l100_oggi = econ_par["consumo_carburante_l100km"]
     righe = []
     for d in KM_GIORNO_FASCIA:
-        gt = uso_auto.giorni_tipo(uso, float(d), giorni, None)
-        km = uso_auto.km_anno(gt)
-        c = {"PHEV": 0.0, "BEV": 0.0}
-        q_el = 0.0
-        for con_wb, quota in ((True, w), (False, 1.0 - w)):
-            if quota <= 0:
-                continue
-            a = _anno_auto("PHEV", gt, phev, con_wb, None, p_en, econ_par)
-            c["PHEV"] += quota * (a["eur_kwh"] + a["km_carb"] * float(phev.get("consumo_benzina_l100km") or 7.4) / 100.0 * p_benz)
-            q_el += quota * (a["km_el"] / a["km"] if a["km"] else 0.0)
-            b = _anno_auto("BEV", gt, bev, con_wb, None, p_en, econ_par)
-            c["BEV"] += quota * b["eur_kwh"]
+        c = _costo_anno_plugin_elettrica(p, econ_par, d)
+        km = c["km_anno"]
         oggi = km * l100_oggi / 100.0 * p_carb
         righe.append({"km_giorno": d, "km_anno": round(km), "oggi_eur_anno": round(oggi * k_iva),
-                      "plugin_eur_anno": round(c["PHEV"] * k_iva), "elettrica_eur_anno": round(c["BEV"] * k_iva),
-                      "quota_elettrica_plugin_pct": round(100 * q_el, 1),
-                      "elettrica_meno_plugin_eur_anno": round((c["PHEV"] - c["BEV"]) * k_iva)})
+                      "plugin_eur_anno": round(c["plugin_eur_anno"]), "elettrica_eur_anno": round(c["elettrica_eur_anno"]),
+                      "quota_elettrica_plugin_pct": round(100 * c["quota_elettrica_plugin"], 1),
+                      "elettrica_meno_plugin_eur_anno": round(c["plugin_eur_anno"] - c["elettrica_eur_anno"])})
     soglie = {}
     for canone in (50, 100):
         soglia = None
@@ -1142,6 +1163,68 @@ def _fascia_elettrica_plugin(p: dict, econ_par: dict) -> dict:
             "nota": ("Solo carburante ed energia (IVA non detraibile compresa), con l'uso dell'auto, i prezzi e le "
                      "wallbox della sede; il canone delle auto non c'e'. La soglia e' il km al giorno oltre cui "
                      "l'elettrica risparmia sull'energia piu' della differenza di canone indicata.")}
+
+
+def _righe_canoni(profile: dict, sede_in: dict, nome: str, nomi_sedi: list) -> list:
+    """Offerte di noleggio del cliente per la sede: righe del foglio Auto (flotta_modelli) e modelli
+    della chat con canone plug-in e canone elettrica. Una riga senza sede va alla sede se e' l'unica
+    o se nessun'altra sede ha quel nome; le auto gia' in flotta non si confrontano."""
+    righe, viste = [], set()
+    fonti = list(sede_in.get("flotta_modelli") or []) + list(profile.get("flotta_modelli") or []) + \
+        list(profile.get("modelli") or []) + list(sede_in.get("modelli") or [])
+    norm = lambda x: str(x or "").strip().lower()  # noqa: E731
+    for r in fonti:
+        if not isinstance(r, dict) or r.get("gia_in_flotta"):
+            continue
+        cp, cb = r.get("canone_phev_mese_eur"), r.get("canone_bev_mese_eur")
+        try:
+            cp, cb = float(cp), float(cb)
+        except (TypeError, ValueError):
+            continue
+        if cp <= 0 or cb <= 0:
+            continue
+        sede = norm(r.get("sede"))
+        if sede and sede != norm(nome) and sede in {norm(x) for x in nomi_sedi}:
+            continue
+        if not sede and len(nomi_sedi) > 1 and norm(nome) != norm(nomi_sedi[0]):
+            continue    # righe senza sede con piu' sedi: alla prima sede
+        chiave = (r.get("riga"), r.get("testo") or r.get("nome"), cp, cb, r.get("km_anno"), sede)
+        if chiave in viste:
+            continue
+        viste.add(chiave)
+        righe.append(r)
+    return righe
+
+
+def _canoni_auto(p: dict, econ_par: dict, righe: list, quota_reale: float) -> list:
+    """Per ogni offerta: canone in piu' dell'elettrica e quanto l'elettrica risparmia al mese su
+    carburante ed energia rispetto alla plug-in, ai km di quell'auto. Due ipotesi per la plug-in:
+    caricata ogni giorno (come nel piano) e caricata come le auto aziendali reali (quota_reale).
+    Le colonnine in piu' non sono qui: le aggiunge il report con il confronto tutte elettriche."""
+    giorni = econ_par["giorni_lavorativi_anno"]
+    uso = p.get("uso_auto") or "casa_lavoro"
+    quota_piano = (econ_par["quota_elettrica_phev_pct"] / 100.0
+                   if econ_par.get("quota_elettrica_phev_indicata") else None)
+    out = []
+    for r in righe:
+        km_anno = float(r.get("km_anno") or 0) or None
+        if km_anno:
+            km_g = uso_auto.km_giorno_da_anno(uso, km_anno, giorni)
+        else:
+            km_g = float(r.get("km_giorno") or r.get("km_giornalieri") or p["km_giornalieri"])
+        piano = _costo_anno_plugin_elettrica(p, econ_par, km_g, km_anno, quota_piano)
+        reale = _costo_anno_plugin_elettrica(p, econ_par, km_g, km_anno, quota_reale)
+        cp, cb = float(r["canone_phev_mese_eur"]), float(r["canone_bev_mese_eur"])
+        out.append({
+            "auto": str(r.get("testo") or r.get("nome") or "Auto"), "n": int(r.get("n") or 1),
+            "km_anno": round(piano["km_anno"]), "km_indicati": bool(km_anno or r.get("km_giorno")),
+            "canone_plugin_eur_mese": cp, "canone_elettrica_eur_mese": cb,
+            "canone_in_piu_eur_mese": round(cb - cp, 2),
+            "elettrica_risparmia_eur_mese": round((piano["plugin_eur_anno"] - piano["elettrica_eur_anno"]) / 12.0, 2),
+            "elettrica_risparmia_reale_eur_mese": round((reale["plugin_eur_anno"] - reale["elettrica_eur_anno"]) / 12.0, 2),
+            "quota_elettrica_plugin_pct": round(100 * piano["quota_elettrica_plugin"], 1),
+        })
+    return out
 
 
 def chat_engine_PHEV(k: str) -> float:
@@ -1628,6 +1711,10 @@ def run_chat_analysis(profile: dict, catalogo: Optional[list] = None) -> dict:
                                 sim, gruppi_co2, fuel_co2, carbon_co2)
         costo_auto = _costo_per_auto(p, econ_par, econ)
         fascia_km = _fascia_elettrica_plugin(p, econ_par)
+        sede_in = next((x for x in (profile.get("sedi") or []) if isinstance(x, dict)
+                        and str(x.get("nome") or "") == str(p["nome"])), {})
+        canoni = _canoni_auto(p, econ_par, _righe_canoni(profile, sede_in, p["nome"], [x["nome"] for x in payload["sedi"]]),
+                              float(ipotesi_y35.valore("phev_quota_elettrica_aziendale_reale_pct", 15)) / 100.0)
         sedi_out.append({
             "nome": p["nome"], "n_phev": p["n_phev"], "n_bev": p["n_bev"], "pct_casa": p["pct_casa"],
             "km_giornalieri": p["km_giornalieri"], "mix_dichiarato": p["mix_dichiarato"],
@@ -1651,7 +1738,7 @@ def run_chat_analysis(profile: dict, catalogo: Optional[list] = None) -> dict:
             "economia": dict(econ, risparmio_manutenzione_eur_anno=round(manut), manutenzione_colonnine_eur_anno=round(manut_col),
                              risparmio_a_regime_eur=round(risparmio)),
             "business_case": bc, "n_plugin_gia_in_flotta": n_es,
-            "scenari": scenari, "costo_per_auto": costo_auto, "fascia_elettrica_plugin": fascia_km,
+            "scenari": scenari, "costo_per_auto": costo_auto, "fascia_elettrica_plugin": fascia_km, "canoni_auto": canoni,
             "flotta_modelli": _flotta_sintesi(p.get("flotta_modelli")),
             "budget_indicato": p["budget_indicato"],
             "soluzioni": [raccomandata] + altre,
@@ -1687,6 +1774,13 @@ def run_chat_analysis(profile: dict, catalogo: Optional[list] = None) -> dict:
                               f"{sk['km_anno']:,.0f} invece di {sk['km_giorno_tipo_anno']:,.0f}".replace(",", ".")
                               if sk["esito"] == "piu_km" else
                               f"corrisponde a soli {sk['l100km_implicito']:.1f} l/100 km sui km indicati: da verificare spesa o km"))
+        if p.get("consumo_phev_adattato"):
+            c_ = p["consumo_phev_adattato"]
+            ipotesi.append((f"{p['nome']}: le auto di oggi consumano {c_['l100km_oggi_reale']:.1f} l/100 km "
+                           + ("(dalla spesa di carburante e dai km)" if c_["origine"] == "spesa" else "(indicato dal cliente)")
+                           + f" contro la media di {c_['l100km_oggi_standard']:g}: le ibride plug-in, sugli stessi percorsi, "
+                           f"a batteria scarica sono contate a {c_['l100km_adattato']:.1f} l/100 km invece della media di "
+                           f"{c_['l100km_standard']:g} (stesso rapporto)").replace(".", ","))
         if p.get("oggi") and p["oggi"]["tipo"] != "diesel":
             o = p["oggi"]
             ipotesi.append(f"{p['nome']}: auto di oggi " + (
