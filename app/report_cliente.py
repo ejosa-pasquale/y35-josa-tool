@@ -1900,7 +1900,7 @@ def costruisci_report(analisi: dict, cliente: dict, grafici=None, confronto: boo
         perde = [s for s in mixs if s["mix_ac_dc"]["vince"] != "con DC" and s["mix_ac_dc"].get("soste_anno_per_cambiare_esito")]
         if perde:
             d.p("Perché la DC convenga dovrebbe evitare ogni anno, rispetto alle sole AC, almeno queste soste su strada in più: "
-                + "; ".join(f"{s['nome']} {num(s['mix_ac_dc']['soste_anno_per_cambiare_esito'])}" for s in perde)
+                + "; ".join(f"{s['nome']}: {num(s['mix_ac_dc']['soste_anno_per_cambiare_esito'])}" for s in perde)
                 + f" (una sosta vale {eur2(m0['valore_sosta_eur'])} tra energia e tempo). Succede con soste in sede brevi o con "
                 "più giri al giorno, quando le AC non fanno in tempo a caricare.")
         mancanti = [s["nome"] for s in mixs if any(x["giorni_lunghi_senza_dato"] for x in s["mix_ac_dc"]["candidati"])]
