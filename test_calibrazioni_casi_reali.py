@@ -63,7 +63,8 @@ print(f"[calendario] scadenze a fine anno: rientro {bc['payback_mesi']} mesi con
       f"veicoli per anno {bc['veicoli_convertiti_per_anno']}, investimento per anno {bc['capex_per_anno_eur']}")
 
 # --- 4. Cambio auto: 60 min di default, 30 con rotazione gestita (caso D, Muno: report 7 / 3 / 2) ---
-com = dict(profilo="Office", finestra_inizio="08:00", finestra_fine="17:30", notte_in_sede=False,
+# km uguali per auto del gruppo, come nel report Muno (i km diversi tra le auto: test_km_tra_auto.py)
+com = dict(km_dispersione_cv=0, uso_auto="casa_lavoro", profilo="Office", finestra_inizio="08:00", finestra_fine="17:30", notte_in_sede=False,
            prezzo_energia_aziendale_eur_kwh=0.25, prezzo_carburante_eur_l=1.557, consumo_carburante_l100km=7.4,
            consumo_kwh_km_bev=0.20, consumo_kwh_km_phev=0.20, presenza_pct=80, pct_casa=0,
            sedi=[dict(nome="Palazzolo", autonomia_elettrica_km_phev=60, n_phev=14, n_bev=5, km_giornalieri_phev=74, km_giornalieri_bev=122, km_giornalieri=86, p_rete_kw=50, lunghezza_dorsale_m=100),

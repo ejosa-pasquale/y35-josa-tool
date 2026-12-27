@@ -1659,6 +1659,14 @@
       </div>
       <div class="row">
         <div><label>Km medi giornalieri (andata+ritorno)</label><input type="number" id="dip_km" value="40"></div>
+        <div><label>Come usano l'auto i conducenti</label>
+          <select id="dip_uso_auto">
+            <option value="casa_lavoro">Solo casa-lavoro</option>
+            <option value="promiscuo" selected>Promiscuo (anche weekend e ferie)</option>
+            <option value="commerciale">Commerciale (trasferte)</option>
+          </select></div>
+        <div><label>Km all'anno per auto (se li conosci)</label><input type="number" id="dip_km_anno" placeholder="es. 25000" min="0"
+          title="Totale dell'anno di una auto, weekend e trasferte compresi (contratto di noleggio o contachilometri)"></div>
         <div><label>Batteria media (kWh)</label><input type="number" id="dip_batteria" value="60"></div>
       </div>
       <div class="row">
@@ -1774,6 +1782,14 @@
       <div class="row">
         <div><label>Numero di veicoli ibridi</label><input type="number" id="ibr_numero" value="10"></div>
         <div><label>Km medi giornalieri (A/R)</label><input type="number" id="ibr_km" value="60"></div>
+        <div><label>Come usano l'auto i conducenti</label>
+          <select id="ibr_uso_auto">
+            <option value="casa_lavoro">Solo casa-lavoro</option>
+            <option value="promiscuo" selected>Promiscuo (anche weekend e ferie)</option>
+            <option value="commerciale">Commerciale (trasferte)</option>
+          </select></div>
+        <div><label>Km all'anno per auto (se li conosci)</label><input type="number" id="ibr_km_anno" placeholder="es. 25000" min="0"
+          title="Totale dell'anno di una auto, weekend e trasferte compresi (contratto di noleggio o contachilometri)"></div>
       </div>
       <div class="row">
         <div><label>Autonomia elettrica (km)</label><input type="number" id="ibr_autonomia" value="50" title="Range solo elettrico prima che entri il motore benzina"></div>
@@ -2996,6 +3012,8 @@ function applyDipendentiForm() {
     // Le auto dei dipendenti escono all'orario di uscita: la ricarica in sede deve
     // finire entro quell'ora, non continuare di notte in azienda.
     ricarica_notturna_azienda: false,
+    uso_auto: document.getElementById('dip_uso_auto')?.value || 'promiscuo',
+    km_anno: parseFloat(document.getElementById('dip_km_anno')?.value) || null,
   });
 
   const descCasa = listaCasa && listaCasa.length > 0
@@ -3157,7 +3175,8 @@ function applyIbridoForm() {
   container.innerHTML = '';
 
   addGroup('opt', {
-    gruppo: 'Ibrido plug-in', profilo: 'Office', n_veicoli: numero, km_per_giro: kmElettrici,
+    // km del giorno interi: il motore fa prima i km in batteria (autonomia), poi il carburante
+    gruppo: 'Ibrido plug-in', profilo: 'Office', n_veicoli: numero, km_per_giro: km,
     giri: 1, autonomia: 2.0, consumo: consumoEl, batteria: Math.round(autonomia * consumoEl * 1.2 + 5),
     tempo_disp: 30, f_inizio: arrivo, f_fine: uscita,
     contemp: Math.max(1, Math.min(numero, 9)), quota: 1.0, k: 1.1,
@@ -3166,6 +3185,8 @@ function applyIbridoForm() {
     consumo_benzina_l100km: consumoBenz,
     accetta_ricarica_dc: accettaDc,
     probabilita_utilizzo_pct: null,
+    uso_auto: document.getElementById('ibr_uso_auto')?.value || 'promiscuo',
+    km_anno: parseFloat(document.getElementById('ibr_km_anno')?.value) || null,
   });
 
   document.getElementById('dettaglioFlottaCard').style.display = 'block';
@@ -3261,6 +3282,10 @@ function addGroup(suffix, data) {
           <input type="hidden" class="f-quota-domestica-pct" value="${d.pct_veicoli_con_casa != null ? d.pct_veicoli_con_casa : (d.quota_ricarica_domestica_pct != null ? d.quota_ricarica_domestica_pct : '')}">
           <input type="hidden" class="f-prob-utilizzo-pct" value="${d.probabilita_utilizzo_pct != null ? d.probabilita_utilizzo_pct : ''}">
           <input type="hidden" class="f-veicoli-con-casa" value="${Array.isArray(d.veicoli_con_casa) ? d.veicoli_con_casa.join(',') : (d.veicoli_con_casa || '')}">
+          <input type="hidden" class="f-uso-auto" value="${d.uso_auto || ''}">
+          <input type="hidden" class="f-km-anno" value="${d.km_anno != null ? d.km_anno : ''}">
+          <input type="hidden" class="f-aut-el" value="${d.autonomia_elettrica_km != null ? d.autonomia_elettrica_km : ''}">
+          <input type="hidden" class="f-benz-l100" value="${d.consumo_benzina_l100km != null ? d.consumo_benzina_l100km : ''}">
         </div>
         <div>
           <label>Ricarica notturna in azienda</label>
@@ -3358,6 +3383,19 @@ function collectGroups(suffix) {
     probabilita_utilizzo_pct: (() => {
       const v = b.querySelector('.f-prob-utilizzo-pct')?.value;
       return (v !== undefined && v !== '') ? parseFloat(v) : null;
+    })(),
+    // Uso dell'auto e km annui reali: stesse regole della chat (weekend, trasferte, km diversi tra le auto)
+    ...(() => {
+      const o = {};
+      const uso = b.querySelector('.f-uso-auto')?.value;
+      const kma = parseFloat(b.querySelector('.f-km-anno')?.value);
+      const aut = parseFloat(b.querySelector('.f-aut-el')?.value);
+      const benz = parseFloat(b.querySelector('.f-benz-l100')?.value);
+      if (uso) o.uso_auto = uso;
+      if (kma > 0) o.km_anno = kma;
+      if (aut > 0) o.autonomia_elettrica_km = aut;
+      if (benz > 0) o.consumo_benzina_l100km = benz;
+      return o;
     })(),
   }));
 }

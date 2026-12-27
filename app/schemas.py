@@ -123,6 +123,24 @@ class FleetGroup(BaseModel):
             "usa il valore di sistema (diesel_l_per_100km nella policy)."
         ),
     )
+    # --- Km diversi tra le auto del gruppo (opzionale) ---
+    classi_km: Optional[list[list[float]]] = Field(
+        default=None,
+        description=(
+            "Fasce di auto con km diversi: [[auto, km per giro], ...] o [[auto, km, autonomia "
+            "elettrica km], ...], che sommano n_veicoli. Il motore simula ogni fascia come un "
+            "gruppo a se' (nome 'GRUPPO|1', 'GRUPPO|2', ...), con la sua energia per auto. "
+            "None = tutte le auto con km_per_giro."
+        ),
+    )
+    uso_auto: Optional[str] = Field(
+        default=None,
+        description="Uso dell'auto: casa_lavoro | promiscuo | commerciale (percorso guidato).",
+    )
+    km_anno: Optional[float] = Field(
+        default=None, ge=0,
+        description="Km all'anno per auto, se noti (totale reale: weekend e trasferte compresi).",
+    )
     # --- Carbon Accounting: baseline per gruppo (opzionale) ---
     baseline_km_l: Optional[float] = Field(
         default=None, gt=0,

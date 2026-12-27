@@ -1309,6 +1309,32 @@ def costruisci_report(analisi: dict, cliente: dict, grafici=None, confronto: boo
         f"Senza il dato annuo, i km annui sono il giorno in sede per {giorni} giorni lavorativi"
         + (", più weekend e ferie dell'uso promiscuo (dati europei: Oeko-Institut 2025)" if "promiscuo" in usi else "")
         + (", con il 58% dei km in 65 giorni di trasferta per l'uso commerciale" if "commerciale" in usi else "") + ".")
+    righe = []
+    origini = set()
+    for s in sedi:
+        for tipo, lab in (("PHEV", "plug-in"), ("BEV", "elettriche")):
+            a = ((s.get("economia") or {}).get("per_auto") or {}).get(tipo) or {}
+            ff = a.get("fasce") or []
+            if len(ff) < 2:
+                continue
+            origini.add(a.get("origine_fasce"))
+            for i, f in enumerate(ff):
+                righe.append([s["nome"] if i == 0 else "", lab if i == 0 else "", num(f["auto"], 0 if float(f["auto"]).is_integer() else 1),
+                              num(f["km_giorno"]), num(f["km_anno"]),
+                              pct(f["quota_elettrica_pct"]) if tipo == "PHEV" and f.get("quota_elettrica_pct") is not None else
+                              (f"{num(f['soste_ricarica_anno'])} soste" if f.get("soste_ricarica_anno") else "–")])
+    if righe:
+        d.sez("Km diversi tra le auto")
+        d.tab("Auto di ogni gruppo divise per km: giorno in sede, anno e quota in elettrico",
+              ["Sede", "Auto", "Numero", "Km/giorno in sede", "Km/anno", "Plug-in: km in elettrico; elettriche: soste per strada"],
+              righe, allinea="llrrrr")
+        d.p(("Le auto di uno stesso gruppo non fanno tutte gli stessi km. "
+             + ("I km di ogni auto vengono dall'elenco del cliente, ordinato e diviso in fasce. " if "elenco" in origini else "")
+             + ("Dove ci sono solo i km medi, le auto si dividono in fasce intorno alla media con lo stesso totale, "
+                "con la dispersione misurata sulle plug-in europee (scarto tipo pari al 47% della media, Plötz 2015). "
+                if origini - {"elenco"} else "")
+             + "Ogni fascia ha la sua energia nella simulazione delle colonnine e la sua quota in elettrico: "
+               "le plug-in che fanno più km della batteria vanno di più a carburante."))
     d.sez("Disponibilità della ricarica domestica")
     righe = [[s["nome"], pct(s["pct_casa"]), s.get("n_wallbox_casa") or 0, eur(s.get("capex_wallbox_casa_eur"))] for s in sedi]
     d.tab("Conducenti con ricarica a casa e wallbox previste", ["Sede", "Conducenti con casa", "Wallbox", "CAPEX wallbox"], righe)
@@ -1985,6 +2011,25 @@ def costruisci_report(analisi: dict, cliente: dict, grafici=None, confronto: boo
                 "finestra di ricarica più lunga, e il costo dell'aumento di potenza non è incluso.")
         d.p("Non sono inclusi: la differenza di canone o di prezzo tra auto elettriche e ibride, la manutenzione e "
             "l'eventuale aumento della potenza contrattuale. Il confronto riguarda colonnine, linea, energia e carburante.")
+    fx = next((s.get("fascia_elettrica_plugin") for s in sedi if s.get("fascia_elettrica_plugin")), None)
+    if fx and fx.get("righe"):
+        d.sez("Elettrica o plug-in: secondo i km")
+        d.tab("Costo di carburante ed energia di un'auto per un anno, secondo i km del giorno in sede (senza IVA, "
+              "IVA non detraibile compresa)",
+              ["Km/giorno in sede", "Km/anno", "Auto di oggi", "Plug-in", "di cui km in elettrico", "Elettrica",
+               "Elettrica risparmia sulla plug-in"],
+              [[num(r["km_giorno"]), num(r["km_anno"]), eur(r["oggi_eur_anno"]), eur(r["plugin_eur_anno"]),
+                pct(r["quota_elettrica_plugin_pct"]), eur(r["elettrica_eur_anno"]), eur(r["elettrica_meno_plugin_eur_anno"])]
+               for r in fx["righe"]], allinea="rrrrrrr")
+        so = fx.get("km_giorno_soglia_per_canone_eur_mese") or {}
+        frasi = [f"oltre circa {num(v)} km al giorno se il canone dell'elettrica costa {k} €/mese in più"
+                 for k, v in so.items() if v]
+        d.p(f"La plug-in ha {num(fx['autonomia_plugin_km'])} km di batteria: finché i km restano sotto, le due auto costano "
+            "quasi uguale; sopra, la plug-in va a carburante e l'elettrica risparmia di più ogni km. "
+            + (("Sull'energia l'elettrica ripaga la differenza di canone " + " e ".join(frasi) + ". ") if frasi else "")
+            + "Oltre 250 km in un giorno l'elettrica ricarica alla colonnina veloce e il vantaggio cala. Tabella con "
+              f"l'uso dell'auto della sede ({USO_AUTO_ETICHETTE.get(fx.get('uso_auto'), fx.get('uso_auto'))}); "
+              "il canone delle auto non è incluso.")
     righe, nota = _righe_prezzo_energia(bc, capex, rete, risparmio, tasso, rientro, econ, profilo, sedi)
     if righe:
         d.sez("Sensibilità al prezzo dell'energia in azienda")

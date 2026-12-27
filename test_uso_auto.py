@@ -13,7 +13,8 @@ from josa_core import uso_auto
 from josa_core.chat_engine import profile_to_analysis_payload
 
 BASE = dict(n_phev=10, n_bev=10, km_giornalieri=60, profilo="Office", finestra_inizio="08:00",
-            finestra_fine="17:00", pct_casa=0, p_rete_kw=100, autonomia_elettrica_km_phev=70)
+            finestra_fine="17:00", pct_casa=0, p_rete_kw=100, autonomia_elettrica_km_phev=70,
+            km_dispersione_cv=0)   # qui si prova l'uso dell'auto; i km diversi tra le auto in test_km_tra_auto.py
 
 
 def econ(**k):

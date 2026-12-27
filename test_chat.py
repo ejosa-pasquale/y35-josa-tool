@@ -80,8 +80,9 @@ assert 13 <= n_ac <= 16 and s["verifica_settimanale"]["superata"]
 # normale (ogni sede supera la verifica) e mostra il caso peggiore come stress test.
 sedi_b = [("Sede 1", 69, 48.5, 66, 10), ("Sede 2", 61, 61.7, 35, 20), ("Sede 3", 57, 88.5, 30, 5),
           ("Sede 4", 28, 69.9, 35, 0), ("Sede 5", 22, 54.3, 30, 0)]
+# km uguali per auto della sede, come il report Beko (i km diversi tra le auto: test_km_tra_auto.py)
 out = run_chat_analysis(dict(profilo="Office", finestra_inizio="09:00", finestra_fine="17:00", p_rete_kw=100,
-                             prezzo_carburante_eur_l=2.19,
+                             prezzo_carburante_eur_l=2.19, km_dispersione_cv=0,
                              sedi=[dict(nome=n, autonomia_elettrica_km_phev=70.6, n_phev=round(v * .63), n_bev=round(v * .27), km_giornalieri=km,
                                         pct_casa=r, punti_ac_esistenti=e) for n, v, km, r, e in sedi_b]))
 gr = out["gruppo"]
@@ -133,7 +134,7 @@ CAT_C = [{"nome": "Colonnina AC trifase", "potenza_kw": 22.0, "costo_acquisto_eu
          {"nome": "DC 30kW", "potenza_kw": 30.0, "costo_acquisto_eur": 11000.0, "costo_installazione_eur": 6000.0,
           "costo_manutenzione_eur_anno": 0.0}]
 # carburante_iva_inclusa=False: confronto alla pari con il report del caso C, che usa spesa e prezzo cosi' come sono
-caso_c = dict(carburante_iva_inclusa=False, iva_detraibile_pct=100, costo_wallbox_casa_eur=1500, profilo="Office", finestra_inizio="08:30", finestra_fine="16:30", notte_in_sede=False,
+caso_c = dict(carburante_iva_inclusa=False, iva_detraibile_pct=100, costo_wallbox_casa_eur=1500, km_dispersione_cv=0, profilo="Office", finestra_inizio="08:30", finestra_fine="16:30", notte_in_sede=False,
               prezzo_energia_aziendale_eur_kwh=0.25, prezzo_energia_domestica_eur_kwh=0.25,
               prezzo_energia_pubblica_eur_kwh=0.65, prezzo_carburante_eur_l=2.20, presenza_pct=90,
               consumo_kwh_km_bev=0.20, consumo_kwh_km_phev=0.20, quota_ricarica_pubblica_pct=10,
