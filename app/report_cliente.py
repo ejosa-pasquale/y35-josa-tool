@@ -1916,13 +1916,13 @@ def costruisci_report(analisi: dict, cliente: dict, grafici=None, confronto: boo
         d.img(grafici.sensibilita([r[0] for r in righe], [_variante_bc(bc, capex, rete, risparmio, tasso, kc, kr)["van_eur"]
                                                           for _, kc, kr in varianti]),
               "VAN a 5 anni nelle prove di sensibilità", larghezza=0.8)
-    mixs = [s for s in sedi if (s.get("mix_ac_dc") or {}).get("migliore_con_dc")]
+    mixs = [s for s in sedi if (s.get("mix_ac_dc") or {}).get("candidati")]
     if mixs:
         d.sez("Colonnine AC o DC: il confronto dei costi")
         m0 = mixs[0]["mix_ac_dc"]
-        d.p("Per ogni sede Y35 confronta la migliore soluzione con sole colonnine AC e la migliore con una o due DC (delle "
-            "taglie più piccole, con le AC ridotte di nuovo al minimo). Entrambe devono superare la stessa verifica "
-            "settimanale. Vince quella che costa meno in 5 anni, contando colonnine, linea e manutenzione, l'energia che la "
+        d.p("Per ogni sede con auto elettriche Y35 confronta tre soluzioni: solo colonnine AC, una DC e due DC (delle "
+            "taglie più piccole), ogni volta con le AC ridotte al minimo che serve la flotta. Tutte devono superare la stessa "
+            "verifica settimanale. Vince quella che costa meno in 5 anni, contando colonnine, linea e manutenzione, l'energia che la "
             "sede non riesce a dare (caricata su strada al prezzo pubblico) e il tempo di lavoro perso a ogni sosta, che serve "
             "solo a giustificare una DC e non entra nel risparmio, nel rientro né nel VAN del piano: "
             "30 minuti (20 di ricarica, test ADAC, più 10 di deviazione) a "
@@ -1931,11 +1931,15 @@ def costruisci_report(analisi: dict, cliente: dict, grafici=None, confronto: boo
                "con il costo del cliente)."))
         righe = []
         for s in mixs:
-            m = s["mix_ac_dc"]; a_, c_ = m["migliore_solo_ac"], m["migliore_con_dc"]
-            righe.append([s["nome"], _cfg_txt(a_["configurazione"]) if a_ else "–", eur(a_["totale_5_anni_eur"]) if a_ else "–",
-                          _cfg_txt(c_["configurazione"]), eur(c_["totale_5_anni_eur"]),
-                          eur(m["differenza_dc_meno_ac_eur"]) if m["differenza_dc_meno_ac_eur"] is not None else "–",
-                          "con DC" if m["vince"] == "con DC" else "solo AC"])
+            m = s["mix_ac_dc"]
+            per = m.get("per_numero_dc") or {"0": m.get("migliore_solo_ac"), "1": m.get("migliore_con_dc"), "2": None}
+            riga = [s["nome"]]
+            for n in ("0", "1", "2"):
+                x = per.get(n)
+                riga += ([_cfg_txt(x["configurazione"]) + ("" if x["servizio_ok"] else " (non serve la flotta)"),
+                          eur(x["totale_5_anni_eur"])] if x else ["–", "–"])
+            riga.append(_cfg_txt(m["scelta"]))
+            righe.append(riga)
         d.p("Ogni soluzione confrontata passa dalla stessa simulazione delle settimane tipo, con il bilanciamento dinamico "
             "della potenza della sede: il numero di AC e di DC segue l'energia che si riesce davvero a dare nel tempo di sosta "
             "delle auto, non un rapporto fisso di auto per punto.")
@@ -1945,9 +1949,9 @@ def costruisci_report(analisi: dict, cliente: dict, grafici=None, confronto: boo
               [[s["nome"], num(s["mix_ac_dc"]["domanda_sede_kwh_giorno"]), num(s["mix_ac_dc"]["p_rete_kw"]),
                 num(s["mix_ac_dc"]["ore_finestra"], 1), num(s["mix_ac_dc"]["erogabile_finestra_kwh"])] for s in mixs],
               larghezze=[2.4, 2.2, 1.6, 1.3, 2.2])
-        d.tab("Migliore soluzione con sole AC e con DC, costo totale a 5 anni (valore attuale, senza IVA)",
-              ["Sede", "Solo AC", "Costo 5 anni", "Con DC", "Costo 5 anni", "DC meno AC", "Scelta"], righe,
-              larghezze=[2.2, 1.6, 1.5, 1.8, 1.5, 1.4, 1.2])
+        d.tab("Migliore soluzione con 0, 1 e 2 DC, costo totale a 5 anni (valore attuale, senza IVA)",
+              ["Sede", "Solo AC", "Costo 5 anni", "1 DC", "Costo 5 anni", "2 DC", "Costo 5 anni", "Scelta"], righe,
+              larghezze=[1.8, 1.4, 1.3, 1.6, 1.3, 1.6, 1.3, 1.6])
         cambia = [s["nome"] for s in mixs if len(set(s["mix_ac_dc"]["vince_per_costo_orario"].values())) > 1]
         if not m0.get("costo_orario_del_cliente"):
             d.p("Con il costo orario a 35 o a 51 € l'ora " + (
@@ -1965,17 +1969,6 @@ def costruisci_report(analisi: dict, cliente: dict, grafici=None, confronto: boo
                 "Öko-Institut 2025) una DC in sede evita una sosta solo a chi riparte dalla sede dopo una sosta breve. Questa "
                 "quota non è stata indicata per " + ", ".join(mancanti) + ": quei giorni non sono contati e la scelta va "
                 "rivista quando il dato ci sarà.")
-        non_contata = 0.0
-        for s in mixs:
-            m = s["mix_ac_dc"]
-            sc = next((x for x in m["candidati"] if x["configurazione"] == m["scelta"]), None)
-            if sc:
-                non_contata += sc["kwh_su_strada_anno"] * (float(econ.get("prezzo_energia_pubblica_eur_kwh") or 0)
-                                                           - float(econ.get("prezzo_energia_aziendale_eur_kwh") or 0)) \
-                    * float(econ.get("k_iva_non_detraibile") or 1.0)
-        if non_contata >= 100:
-            d.p(f"Nota: il risparmio del piano conta al prezzo della sede anche l'energia che le colonnine non riescono a dare "
-                f"nelle settimane simulate, che in realtà si caricherebbe su strada: circa {eur(non_contata)} l'anno in meno.")
     cfr = None
     if confronto:
         try:

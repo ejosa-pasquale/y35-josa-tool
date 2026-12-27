@@ -1305,27 +1305,57 @@ def _scegli_mix_ac_dc(gruppi, catalogo, policy, energia, cfg_opt: dict, cfg: dic
     base_dc = {dcs[0].nome: dc_es} if dc_es else {}
     candidati = {}
 
+    presenti = sum(int(g.n_veicoli or 0) * float(g.probabilita_utilizzo_pct or 100) / 100.0 for g in gruppi)
+    n_tot = sum(int(g.n_veicoli or 0) for g in gruppi)
+
+    def fino_al_servizio(c: dict, v: dict):
+        """Se la ricerca del minimo si e' fermata senza servire la flotta (il servizio migliora di poco a
+        ogni punto in piu', es. presenza al 100%), si aggiungono AC fino a superare gli scenari di
+        servizio, poi si torna al minimo per bisezione: ogni numero di DC (0, 1, 2) si confronta con
+        la sua migliore soluzione che serve davvero la flotta, non con una ricerca interrotta."""
+        if _servizio_ok(v):
+            return c, v
+        provate = [(c, v)]
+        while c[ac] < n_tot:
+            prova_c = dict(c, **{ac: min(n_tot, c[ac] + max(2, math.ceil(c[ac] / 4)))})
+            if _capex_hw(prova_c, catalogo) > budget:
+                break
+            c, v = prova_c, _verifica(gruppi, catalogo, policy, energia, prova_c, tolleranza)
+            provate.append((c, v))
+            if _servizio_ok(v):
+                return _bisezione(gruppi, catalogo, policy, energia, tolleranza, ac, provate, c, v, _servizio_ok)
+        return provate[0]
+
     def prova(start: dict):
         start = {k: v for k, v in start.items() if v > 0}
         c, v = _config_minima_verificata(gruppi, catalogo, policy, energia, dict(start, **{ac: max(1, start.get(ac, 1))}),
                                          tolleranza, budget)
+        c = dict(c); c.setdefault(ac, 0)
+        c, v = fino_al_servizio(c, v)
+        c = {k: x for k, x in c.items() if x > 0}
         candidati[tuple(sorted(c.items()))] = {"cfg": c, "ver": v}
         return c
-    # configurazione attuale (ottimizzatore + verifica)
-    candidati[tuple(sorted(cfg.items()))] = {"cfg": cfg, "ver": ver}
     # solo AC (oltre ai DC esistenti)
     # punto di partenza delle sole AC: le DC sostituite una per una, ma non meno di un punto ogni
     # max_ac_veicoli_per_punto auto presenti (l'ottimizzatore con flotte grandi propone molte DC)
-    presenti = sum(int(g.n_veicoli or 0) * float(g.probabilita_utilizzo_pct or 100) / 100.0 for g in gruppi)
     n_ac_min = math.ceil(presenti / max(1, int(policy.max_ac_veicoli_per_punto or 4)))
-    c_ac = prova(dict(base_dc, **{ac: max(n_ac_cfg + max(0, n_dc_cfg - dc_es), n_ac_min)})) if n_dc_cfg > dc_es else cfg
+    if n_dc_cfg > dc_es:
+        candidati[tuple(sorted(cfg.items()))] = {"cfg": cfg, "ver": ver}
+        c_ac = prova(dict(base_dc, **{ac: max(n_ac_cfg + max(0, n_dc_cfg - dc_es), n_ac_min)}))
+    else:
+        # configurazione attuale = solo AC: se non serve la flotta, si sale fino al servizio
+        c0, v0 = fino_al_servizio(dict(cfg, **{ac: int(cfg.get(ac, 0))}), ver)
+        c_ac = {k: x for k, x in c0.items() if x > 0}
+        candidati[tuple(sorted(c_ac.items()))] = {"cfg": c_ac, "ver": v0}
     n_ac_rif = int(c_ac.get(ac, 0))
     # 1 o 2 DC nuove delle due taglie piu' piccole, con le AC ridotte di nuovo
     for h in dcs[:2]:
         for n in (1, 2):
             start = dict(base_dc)
             start[h.nome] = start.get(h.nome, 0) + n
-            start[ac] = max(1, n_ac_rif - 3 * n)
+            # dal piu' basso tra le AC dell'ottimizzatore e quelle delle sole AC: la ricerca sale fino al
+            # minimo che serve la flotta (partendo dall'alto si puo' fermare su un numero piu' grande)
+            start[ac] = max(1, min(n_ac_rif, n_ac_cfg or n_ac_rif) - 3 * n)
             if tuple(sorted({k: v for k, v in start.items() if v > 0}.items())) in candidati:
                 continue
             prova(start)
@@ -1368,7 +1398,13 @@ def _scegli_mix_ac_dc(gruppi, catalogo, policy, energia, cfg_opt: dict, cfg: dic
             - float(economia["prezzo_energia_aziendale_eur_kwh"])) * float(economia.get("k_iva_non_detraibile") or 1.0) \
         + float(ipotesi_y35.valore("minuti_persi_sosta_pubblica", 30)) / 60.0 * eur_h
     soste_pareggio = round(abs(diff) / fa / sosta) if diff else None
+    # la migliore soluzione con 0, 1 e 2 DC nuove, una accanto all'altra (anche quando vincono le sole AC)
+    per_dc = {}
+    for n in (0, 1, 2):
+        tutte = [x for x in valutati if max(0, dc_nuove(x)) == n]
+        per_dc[str(n)] = migliore([x for x in tutte if x in servono]) or migliore(tutte)
     mix = {"candidati": sorted(valutati, key=lambda x: x["totale_5_anni_eur"]), "scelta": scelta["configurazione"],
+           "per_numero_dc": per_dc,
            "migliore_solo_ac": solo_ac, "migliore_con_dc": con_dc, "differenza_dc_meno_ac_eur": diff,
            "vince": "con DC" if dc_nuove(scelta) > 0 else "solo AC", "vince_per_costo_orario": vince_per_costo,
            "costo_orario_eur": eur_h, "costo_orario_del_cliente": not estremi, "valore_sosta_eur": round(sosta, 2),
