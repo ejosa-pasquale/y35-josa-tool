@@ -225,6 +225,8 @@ def _it(testo: str) -> str:
     return t.replace("%. ", "%; ")
 
 
+USO_AUTO_ETICHETTE = {"casa_lavoro": "casa-lavoro", "promiscuo": "promiscuo", "commerciale": "commerciale"}
+
 def co2_metodologia(sedi: list, econ: dict, carburante: str) -> Optional[dict]:
     """CO2 del piano con la libreria carbon (metodologia allineata alla ISO 14064-2), sugli stessi
     dati del business case: i km elettrici sono quelli che producono i litri evitati del risparmio,
@@ -1287,13 +1289,26 @@ def costruisci_report(analisi: dict, cliente: dict, grafici=None, confronto: boo
           ["Sede", "Potenza (kW)", "Finestra in sede", "Notte in sede", "Punti esistenti"], righe, allinea="lrccr")
     d.sez("Percorrenze")
     righe = []
+    usi = set()
     for s in sedi:
         ex = extra_sedi.get(s["nome"], {})
-        km_anno = ex.get("km_anno_veicolo") or s["km_giornalieri"] * giorni
-        righe.append([s["nome"], num(s["km_giornalieri"]), num(km_anno), eur(ex.get("spesa_carburante_eur_anno")) if ex.get("spesa_carburante_eur_anno") else "non indicata"])
+        e = s.get("economia") or {}
+        nv = e.get("veicoli_nel_risparmio")
+        # km dell'anno secondo l'uso dell'auto (weekend, trasferte): quelli di spesa e CO2
+        km_anno = (e["km_convertiti_anno"] / nv) if nv and e.get("km_convertiti_anno") else (
+            ex.get("km_anno_veicolo") or s["km_giornalieri"] * giorni)
+        fuori = max(0.0, km_anno - s["km_giornalieri"] * giorni)
+        uso = e.get("uso_auto") or "casa_lavoro"
+        usi.add(uso)
+        righe.append([s["nome"], USO_AUTO_ETICHETTE.get(uso, uso), num(s["km_giornalieri"]), num(km_anno), num(fuori),
+                      eur(ex.get("spesa_carburante_eur_anno")) if ex.get("spesa_carburante_eur_anno") else "non indicata"])
     d.tab("Percorrenze medie per veicolo e spesa carburante dichiarata",
-          ["Sede", "Km/giorno", "Km/anno per veicolo", "Spesa carburante annua"], righe)
-    d.p(f"I km annui sono calcolati su {giorni} giorni lavorativi quando il dato annuo non è stato fornito.")
+          ["Sede", "Uso dell'auto", "Km/giorno in sede", "Km/anno per veicolo", "di cui weekend e trasferte", "Spesa carburante annua"],
+          righe, allinea="llrrrr")
+    d.p(f"I km del giorno in sede dimensionano le colonnine; spesa e CO2 contano tutti i km dell'anno. "
+        f"Senza il dato annuo, i km annui sono il giorno in sede per {giorni} giorni lavorativi"
+        + (", più weekend e ferie dell'uso promiscuo (dati europei: Oeko-Institut 2025)" if "promiscuo" in usi else "")
+        + (", con il 58% dei km in 65 giorni di trasferta per l'uso commerciale" if "commerciale" in usi else "") + ".")
     d.sez("Disponibilità della ricarica domestica")
     righe = [[s["nome"], pct(s["pct_casa"]), s.get("n_wallbox_casa") or 0, eur(s.get("capex_wallbox_casa_eur"))] for s in sedi]
     d.tab("Conducenti con ricarica a casa e wallbox previste", ["Sede", "Conducenti con casa", "Wallbox", "CAPEX wallbox"], righe)

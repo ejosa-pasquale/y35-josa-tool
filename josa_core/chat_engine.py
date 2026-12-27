@@ -46,7 +46,7 @@ OPTIONAL_FIELDS = [
     "prezzo_energia_aziendale_eur_kwh", "prezzo_energia_domestica_eur_kwh",
     "prezzo_energia_pubblica_eur_kwh", "prezzo_carburante_eur_l", "prezzo_benzina_eur_l",
     "prezzo_energia_f1_eur_kwh", "prezzo_energia_f2_eur_kwh", "prezzo_energia_f3_eur_kwh",  # prezzi per fascia oraria in sede
-    "consumo_carburante_l100km", "km_anno",
+    "consumo_carburante_l100km", "km_anno", "uso_auto",
     "adeguamento_rete_eur", "risparmio_manutenzione_eur_anno",
     "km_giornalieri_bev", "km_giornalieri_phev",  # km per gruppo (se diversi tra BEV e PHEV)
     "n_bev_esistenti", "n_phev_esistenti",        # plug-in gia' in flotta: nel dimensionamento, non nel risparmio
@@ -75,6 +75,7 @@ OPTIONAL_FIELDS = [
 # Ipotesi standard della metodologia Y35 (report sui casi reali). Si usano solo
 # quando l'utente non conosce il dato, e finiscono sempre nella lista "ipotesi".
 from josa_core import ipotesi as _ip   # tabella unica delle ipotesi, con fonte e data
+from josa_core import uso_auto as _uso
 
 
 STANDARD_Y35 = {
@@ -161,6 +162,7 @@ REGOLE:
   "n_bev": null,
   "km_giornalieri": null,
   "km_anno": null,
+  "uso_auto": null,
   "profilo": null,
   "finestra_inizio": null,
   "finestra_fine": null,
@@ -222,6 +224,10 @@ MIX DEI VEICOLI (fondamentale per il dimensionamento):
 - "profilo" descrive l'USO dei veicoli, non l'alimentazione: "Office" (dipendenti, arrivo mattino/uscita sera),
   "Last-mile" (consegne), "Pool" (auto condivise), "Furgoni" (operativi pesanti). Le auto aziendali dei dipendenti sono "Office"
   anche se sono ibride.
+- "uso_auto" dice come si usano le auto oltre il casa-lavoro: "casa_lavoro" (solo andata e ritorno dal lavoro),
+  "promiscuo" (anche weekend e ferie), "commerciale" (trasferte, giorni da 200-300 km). Se non lo dice lascia null
+  (lo studio usa promiscuo). "km_giornalieri" e' il giorno tipo in sede; "km_anno" e' il totale reale dell'anno per auto
+  (fuel card, contratto di noleggio, contachilometri): se l'utente lo conosce, compila anche quello.
 
 PIÙ SEDI:
 - Se la flotta è distribuita su più sedi, compila "sedi" con un oggetto per sede:
@@ -628,6 +634,14 @@ def parametri_economici(profile: dict) -> tuple[dict, list[str]]:
     out["prezzi_fasce"] = fasce if any(v is not None for v in fasce.values()) else None
     if out["prezzi_fasce"] is None:
         ipotesi.append("energia in sede: stesso prezzo in tutte le fasce orarie F1/F2/F3 (prezzi per fascia non indicati)")
+    uso = _uso.normalizza(profile.get("uso_auto"))
+    out["uso_auto"] = uso or _uso.uso_standard()
+    out["uso_auto_indicato"] = uso is not None
+    if uso is None:
+        ipotesi.append("uso delle auto non indicato: " + _uso.ETICHETTE[out["uso_auto"]]
+                       + f". Ai km del casa-lavoro si aggiungono circa {_uso.km_extra_promiscuo():,.0f} km l'anno ".replace(",", ".")
+                       + "di weekend e ferie per auto (dati europei, Oeko-Institut 2025), solo se il cliente non da' i km annui; "
+                       "il lunedi' le auto senza wallbox ricaricano in sede anche i km del weekend")
     q_phev = _num(profile.get("quota_elettrica_phev_pct"))
     out["quota_elettrica_phev_pct"] = q_phev if q_phev is not None else STANDARD_Y35["quota_elettrica_phev_pct"]
     out["quota_elettrica_phev_indicata"] = q_phev is not None
@@ -697,11 +711,15 @@ def payload_sede(sede: dict, economia: dict, catalogo: Optional[list] = None) ->
     if (not km_raw or km_raw <= 0) and (km_bev_g or km_phev_g):
         # media pesata dei km per gruppo
         km_raw = ((km_bev_g or km_phev_g) * n_bev + (km_phev_g or km_bev_g) * n_phev) / max(1, n_bev + n_phev)
+    # Uso dell'auto (casa-lavoro / promiscuo / commerciale): standard promiscuo. I km annui reali
+    # del cliente sono il totale dell'anno; i km del giorno tipo dimensionano le colonnine.
+    uso = _uso.normalizza(sede.get("uso_auto")) or economia.get("uso_auto") or _uso.uso_standard()
+    km_anno_reale = _num(sede.get("km_anno"))
+    km_giorno_indicato = bool(km_raw and km_raw > 0)
     if not km_raw or km_raw <= 0:
-        km_anno = _num(sede.get("km_anno"))
-        if not km_anno:
+        if not km_anno_reale:
             raise ValueError(f"{sede.get('nome', 'Sede')}: km giornalieri mancanti")
-        km_raw = km_anno / economia["giorni_lavorativi_anno"]
+        km_raw = _uso.km_giorno_da_anno(uso, km_anno_reale, economia["giorni_lavorativi_anno"])
     p_rete = _num(sede.get("p_rete_kw"))
     if not p_rete or p_rete <= 0:
         raise ValueError(f"{sede.get('nome', 'Sede')}: potenza disponibile (kW) mancante")
@@ -755,6 +773,23 @@ def payload_sede(sede: dict, economia: dict, catalogo: Optional[list] = None) ->
         "company_buffer_pct": economia["quota_sede_con_wallbox_pct"] if casa else 100,
         "sim_days": 1, "allow_oversizing": False,
     }
+    # Giorni diversi dal giorno tipo, nella stessa verifica settimanale (permanenza e bilanciamento):
+    # il lunedi' le auto senza wallbox ricaricano in sede anche i km del weekend; nell'uso
+    # commerciale ogni giorno una quota rientra da una trasferta.
+    giorni = economia["giorni_lavorativi_anno"]
+    # la spesa reale di carburante dell'anno comprende gia' tutti i km (weekend e trasferte):
+    # senza km annui indicati, i km del giorno per i giorni lavorativi sono il totale
+    km_da_spesa = bool(_num(sede.get("spesa_carburante_eur_anno"))) and not km_anno_reale
+    speciali = {}
+    for g in gruppi:
+        km_g = g["km_per_giro"]
+        reale = km_g * giorni if km_da_spesa else (None if (km_bev_g or km_phev_g) else km_anno_reale)
+        gt = _uso.giorni_tipo(uso, km_g, giorni, reale)
+        sp = _uso.giorni_speciali(uso, gt)
+        if sp:
+            speciali[g["gruppo"]] = sp
+    if speciali:
+        policy["giorni_speciali"] = speciali
     budget = _num(sede.get("budget_eur"))
     catalogo_sede = _catalogo_sede(catalogo)
     n_tot = n_phev + n_bev
@@ -763,7 +798,7 @@ def payload_sede(sede: dict, economia: dict, catalogo: Optional[list] = None) ->
     if adeg is None:
         adeg = (STANDARD_Y35["adeguamento_rete_sede_minore_eur"] if n_tot < STANDARD_Y35["soglia_sede_minore_veicoli"]
                 else STANDARD_Y35["adeguamento_rete_eur"])
-    km_anno_veicolo = _num(sede.get("km_anno")) or km_raw * economia["giorni_lavorativi_anno"]
+    km_anno_veicolo = km_anno_reale or km_raw * economia["giorni_lavorativi_anno"]
     n_bev_es = int(min(n_bev, _num(sede.get("n_bev_esistenti")) or 0))
     n_phev_es = int(min(n_phev, _num(sede.get("n_phev_esistenti")) or 0))
     return {
@@ -777,6 +812,8 @@ def payload_sede(sede: dict, economia: dict, catalogo: Optional[list] = None) ->
         "beam_size": 5, "patience": 12, "max_steps": 120,
         "n_phev": n_phev, "n_bev": n_bev, "mix_dichiarato": mix_dichiarato,
         "pct_casa": pct_casa, "km_giornalieri": km_raw, "km_anno_veicolo": km_anno_veicolo,
+        "uso_auto": uso, "km_anno_reale": km_anno_reale, "km_giorno_indicato": km_giorno_indicato,
+        "km_totali_da_spesa": km_da_spesa,
         "km_giornalieri_bev": km_bev_g or km_raw, "km_giornalieri_phev": km_phev_g or km_raw,
         "km_per_gruppo": bool(km_bev_g or km_phev_g),
         "n_bev_esistenti": n_bev_es, "n_phev_esistenti": n_phev_es,

@@ -20,6 +20,7 @@ from typing import Optional
 
 from app import schemas, engine
 from josa_core import ipotesi as ipotesi_y35
+from josa_core import uso_auto
 from josa_core.chat_engine import profile_to_analysis_payload
 from josa_core.tco_powertrain import (ModelloVeicolo, business_case_infrastruttura,
                                       prezzo_energia_da_readiness, tco_mensile_modello)
@@ -314,45 +315,136 @@ def _prezzo_energia(pct_casa: float, economia: dict) -> float:
     return (1.0 - q) * base + q * economia["prezzo_energia_pubblica_eur_kwh"]
 
 
+# Una sosta di ricarica per strada: 20 minuti di ricarica (test ADAC) + 10 di deviazione e pagamento (stima Y35)
+ORE_PER_SOSTA = 0.5
+
+
+def _anno_auto(tipo: str, gt: list, g: dict, wallbox: bool, quota_ind: Optional[float], p_en: float,
+               economia: dict) -> dict:
+    """Un'auto per un anno, giorno per giorno: km in elettrico, km a carburante, kWh per luogo.
+
+    PHEV: prima la batteria (una ricarica al giorno), poi il carburante; nel weekend la
+    batteria e' piena solo con la wallbox, senza resta quella del venerdi' in sede.
+    BEV: tutto in elettrico; nel weekend ricarica a casa con la wallbox, senza il lunedi' in
+    sede; nei giorni lunghi consuma di piu' (autostrada) e oltre i km senza sosta ricarica
+    alla colonnina veloce."""
+    giorni_lav = sum(n for _, n, t in gt if t != "weekend")
+    km_lav = next((k for k, _, t in gt if t == "lavoro"), 0.0)
+    km_wk = sum(k * n for k, n, t in gt if t == "weekend")
+    out = dict(km=0.0, km_el=0.0, km_carb=0.0, kwh=0.0, eur_kwh=0.0, kwh_veloce=0.0, soste=0.0, km_wk=km_wk)
+    cons = float(g["consumo_kwh_km"])
+    p_casa = economia["prezzo_energia_domestica_eur_kwh"]
+    p_sede = economia["prezzo_energia_aziendale_eur_kwh"]
+    q_pub = economia["quota_ricarica_pubblica_pct"] / 100.0
+    p_sede_mix = (1.0 - q_pub) * p_sede + q_pub * economia["prezzo_energia_pubblica_eur_kwh"]
+    if tipo == "PHEV":
+        R = float(g.get("autonomia_elettrica_km") or 0.0)
+        for k, n, t in gt:
+            out["km"] += k * n
+            if quota_ind is not None:
+                el = k * quota_ind
+            elif t == "weekend" and not wallbox:
+                continue
+            else:
+                el = min(R, k)
+            prezzo = p_casa if (t == "weekend" and wallbox) else p_en
+            out["km_el"] += el * n
+            out["kwh"] += el * n * cons
+            out["eur_kwh"] += el * n * cons * prezzo
+        if km_wk and not wallbox and quota_ind is None:
+            # weekend senza wallbox: la batteria lasciata dal venerdi' (caricata in sede, meno il ritorno a casa)
+            n_wk = sum(n for _, n, t in gt if t == "weekend") / 2.0
+            el = n_wk * min(max(0.0, R - km_lav / 2.0), km_wk / n_wk) if n_wk else 0.0
+            out["km_el"] += el
+            out["kwh"] += el * cons
+            out["eur_kwh"] += el * cons * p_sede_mix
+        out["km_carb"] = out["km"] - out["km_el"]
+        return out
+    soglia = float(ipotesi_y35.valore("bev_km_senza_sosta", 250))
+    cons_aut = max(cons, float(ipotesi_y35.valore("bev_consumo_autostrada_kwh_km", 0.21)))
+    p_veloce = float(ipotesi_y35.valore("prezzo_ricarica_veloce_eur_kwh", 0.656))
+    for k, n, t in gt:
+        out["km"] += k * n
+        out["km_el"] += k * n
+        if t == "lungo":
+            base, oltre = min(k, soglia), max(0.0, k - soglia)
+            out["kwh"] += (base + oltre) * n * cons_aut
+            out["eur_kwh"] += n * cons_aut * (base * p_en + oltre * p_veloce)
+            out["kwh_veloce"] += oltre * n * cons_aut
+            out["soste"] += n * math.ceil(oltre / soglia) if oltre > 0 else 0.0
+        else:
+            prezzo = p_en if t == "lavoro" else (p_casa if wallbox else p_sede_mix)
+            out["kwh"] += k * n * cons
+            out["eur_kwh"] += k * n * cons * prezzo
+    return out
+
+
+def _gt_gruppo(p: dict, tipo: str, giorni: int) -> list:
+    """Giorni dell'anno di un'auto del gruppo (uso dell'auto, giorno tipo, km annui reali)."""
+    if p["km_per_gruppo"]:
+        km_g, reale = (p["km_giornalieri_bev"] if tipo == "BEV" else p["km_giornalieri_phev"]), None
+    else:
+        km_g, reale = p["km_giornalieri"], p.get("km_anno_reale")
+    if p.get("km_totali_da_spesa"):
+        reale = km_g * giorni      # la spesa reale di carburante comprende gia' tutti i km dell'anno
+    return uso_auto.giorni_tipo(p.get("uso_auto") or "casa_lavoro", km_g, giorni, reale)
+
+
 def _risparmio_annuo(p: dict, economia: dict) -> dict:
     """Risparmio a regime della sede: carburante evitato - energia elettrica (+ manutenzione, se indicata).
 
     Solo i veicoli da convertire: i plug-in gia' in flotta (n_*_esistenti) restano nel
-    dimensionamento ma non nel risparmio.
-    BEV: tutti i km in elettrico. PHEV: la quota indicata dall'utente; se sono indicati i km
-    dei PHEV, la quota consentita dalla batteria (12 kWh utili / consumo); altrimenti 70%.
-    Carburante evitato: dalla spesa reale (spesa_carburante_eur_anno, ripartita per km)
-    se indicata, altrimenti dai km con il consumo attuale.
-    Prezzo dell'energia: medio da readiness domestica (casa + sede) con la quota pubblica."""
+    dimensionamento ma non nel risparmio. Tutti i km dell'anno secondo l'uso dell'auto
+    (josa_core.uso_auto): giorni in sede, weekend e ferie, trasferte, auto per auto con e senza
+    wallbox. BEV: tutti i km in elettrico. PHEV: la quota indicata dall'utente; altrimenti ogni
+    giorno i km consentiti dalla batteria, il resto a carburante.
+    Carburante evitato: dalla spesa reale (spesa_carburante_eur_anno) se indicata, altrimenti
+    dai km con il consumo attuale. Prezzo dell'energia nei giorni in sede: medio da readiness
+    domestica (casa + sede) con la quota pubblica; weekend a casa o, senza wallbox, in sede il
+    lunedi'; oltre i km senza sosta alla colonnina veloce."""
     giorni = economia["giorni_lavorativi_anno"]
     bev = next((g for g in p["gruppi"] if g["gruppo"] == "BEV"), None)
     phev = next((g for g in p["gruppi"] if g["gruppo"] == "PHEV"), None)
-    if p["km_per_gruppo"]:
-        km_bev, km_phev = p["km_giornalieri_bev"] * giorni, p["km_giornalieri_phev"] * giorni
-    else:
-        km_bev = km_phev = p["km_anno_veicolo"]
     n_bev = p["n_bev"] - p["n_bev_esistenti"]
     n_phev = p["n_phev"] - p["n_phev_esistenti"]
-    # Quota elettrica dei PHEV: quella indicata dall'utente, altrimenti i km consentiti dalla
-    # batteria con una ricarica al giorno (la stessa regola della CO2)
-    km_g_phev = p["km_giornalieri_phev"] if p["km_per_gruppo"] else p["km_giornalieri"]
-    if economia.get("quota_elettrica_phev_indicata") or not phev or not km_g_phev:
-        quota = economia["quota_elettrica_phev_pct"] / 100.0
-    else:
-        quota = min(1.0, float(phev["autonomia_elettrica_km"]) / max(1e-9, float(km_g_phev)))
+    quota_ind = (economia["quota_elettrica_phev_pct"] / 100.0
+                 if economia.get("quota_elettrica_phev_indicata") else None)
+    p_en = _prezzo_energia(p["pct_casa"], economia)
+    w = max(0.0, min(1.0, p["pct_casa"] / 100.0))
+    tot = {t: dict(km=0.0, km_el=0.0, km_carb=0.0, kwh=0.0, eur_kwh=0.0, kwh_veloce=0.0, soste=0.0, km_wk=0.0)
+           for t in ("BEV", "PHEV")}
+    per_auto = {}
+    for tipo, g, n in (("PHEV", phev, n_phev), ("BEV", bev, n_bev)):
+        if not g:
+            continue
+        gt = _gt_gruppo(p, tipo, giorni)
+        media = dict.fromkeys(tot[tipo], 0.0)
+        for con_wb, quota in ((True, w), (False, 1.0 - w)):
+            if quota <= 0:
+                continue
+            a = _anno_auto(tipo, gt, g, con_wb, quota_ind, p_en, economia)
+            for k_ in media:
+                media[k_] += quota * a[k_]
+        for k_ in media:
+            tot[tipo][k_] += n * media[k_]
+        per_auto[tipo] = {"km_anno": round(media["km"]), "km_elettrici_anno": round(media["km_el"]),
+                          "km_carburante_anno": round(media["km_carb"]), "km_weekend_anno": round(media["km_wk"]),
+                          "kwh_anno": round(media["kwh"]), "soste_ricarica_anno": round(media["soste"], 1),
+                          "giorni": [{"km": round(k, 1), "giorni": nn, "tipo": t} for k, nn, t in gt]}
+    km_conv = tot["BEV"]["km"] + tot["PHEV"]["km"]
+    kwh = tot["BEV"]["kwh"] + tot["PHEV"]["kwh"]
+    eur_kwh = tot["BEV"]["eur_kwh"] + tot["PHEV"]["eur_kwh"]
+    km_phev = tot["PHEV"]["km"]
+    quota = tot["PHEV"]["km_el"] / km_phev if km_phev else (
+        (quota_ind if quota_ind is not None else 1.0))
     # litri evitati dal PHEV: il suo consumo a carburante (dichiarato o standard OBFCM)
     l100_phev = float(phev.get("consumo_benzina_l100km") or 7.4) if phev else 7.4
-    km_phev_el = n_phev * km_phev * quota
-    km_bev_tot = n_bev * km_bev
-    kwh = km_phev_el * (phev["consumo_kwh_km"] if phev else 0.17) + km_bev_tot * (bev["consumo_kwh_km"] if bev else 0.18)
-    p_en = _prezzo_energia(p["pct_casa"], economia)
     p_carb = economia["prezzo_carburante_eur_l"]
     # carburante delle PHEV a batteria scarica: benzina, o gasolio per le PHEV diesel
     p_benz = p_carb if p.get("alimentazione_phev") == "diesel" else float(economia.get("prezzo_benzina_eur_l") or p_carb)
     spesa = p.get("spesa_carburante_eur_anno")
     if spesa and economia.get("carburante_iva_scorporata"):
         spesa = float(spesa) / 1.22        # spesa del cliente IVA inclusa: confronto senza IVA (vedi ipotesi)
-    km_conv = km_bev_tot + n_phev * km_phev
     # Oggi: tutti i km dei veicoli da convertire con l'auto attuale (spesa reale, se indicata)
     if spesa and km_conv > 0:
         carburante_oggi = float(spesa)
@@ -361,7 +453,7 @@ def _risparmio_annuo(p: dict, economia: dict) -> dict:
         litri_oggi = km_conv * economia["consumo_carburante_l100km"] / 100.0
         carburante_oggi = litri_oggi * p_carb
     # Dopo: le PHEV fanno prima i km in batteria, il resto a benzina al loro consumo reale
-    km_phev_carb = n_phev * km_phev * (1.0 - quota)
+    km_phev_carb = tot["PHEV"]["km_carb"]
     litri_phev = km_phev_carb * l100_phev / 100.0
     benzina_phev = litri_phev * p_benz
     litri_evitati = litri_oggi - litri_phev
@@ -370,17 +462,27 @@ def _risparmio_annuo(p: dict, economia: dict) -> dict:
     carburante_oggi *= k_iva
     benzina_phev *= k_iva
     carburante_evitato = carburante_oggi - benzina_phev
-    risparmio = carburante_evitato - kwh * p_en * k_iva
+    risparmio = carburante_evitato - eur_kwh * k_iva
+    soste = tot["BEV"]["soste"]
     return {"kwh_anno": round(kwh), "litri_evitati_anno": round(litri_evitati),
             "carburante_evitato_eur_anno": round(carburante_evitato),
             "carburante_oggi_eur_anno": round(carburante_oggi), "benzina_phev_eur_anno": round(benzina_phev),
             "km_phev_a_carburante_anno": round(km_phev_carb),
-            "km_convertiti_anno": round(km_conv), "km_elettrici_anno": round(km_bev_tot + km_phev_el),
+            "km_convertiti_anno": round(km_conv), "km_elettrici_anno": round(tot["BEV"]["km_el"] + tot["PHEV"]["km_el"]),
             "litri_oggi_anno": round(litri_oggi), "litri_phev_anno": round(litri_phev),
             "quota_elettrica_phev_pct": round(quota * 100, 1),
             "veicoli_nel_risparmio": n_bev + n_phev,
             "base_carburante": "spesa reale" if spesa else "km x consumo",
-            "prezzo_energia_medio_eur_kwh": round(p_en, 4), "risparmio_energia_eur_anno": round(risparmio)}
+            "prezzo_energia_medio_eur_kwh": round(eur_kwh / kwh, 4) if kwh else round(p_en, 4),
+            "risparmio_energia_eur_anno": round(risparmio),
+            # uso dell'auto: km fuori sede e ricarica per strada (le ore di sosta servono solo a
+            # giustificare una DC in sede, non entrano nel risparmio: Pasquale, 27/12/2026)
+            "uso_auto": p.get("uso_auto") or "casa_lavoro",
+            "km_weekend_anno": round(tot["BEV"]["km_wk"] + tot["PHEV"]["km_wk"]),
+            "kwh_ricarica_veloce_anno": round(tot["BEV"]["kwh_veloce"]),
+            "soste_ricarica_strada_anno": round(soste),
+            "ore_sosta_ricarica_anno": round(soste * ORE_PER_SOSTA, 1),
+            "per_auto": per_auto}
 
 
 def _flotta_sintesi(fm) -> dict | None:
@@ -762,6 +864,33 @@ def _scenari_km(aut_base: Optional[float]) -> dict:
     return {n: float(sc[n]) for n in ("prudente", "base", "ottimo")}
 
 
+def _co2_da_economia(p, econ_par, e, sim, gruppi_co2, fuel_co2, carbon_co2) -> float:
+    """CO2 con gli stessi km dell'economia: tutti i km dell'anno secondo l'uso dell'auto (weekend,
+    trasferte) e i km in elettrico delle PHEV giorno per giorno (o la quota indicata). L'energia
+    della simulazione (giorno tipo, ricarica piena ogni giorno) si scala sul rapporto tra i kWh
+    dell'anno e quelli del solo giorno tipo; i km per gruppo sono le medie per giorno lavorativo."""
+    giorni = float(econ_par["giorni_lavorativi_anno"])
+    piatto = _risparmio_annuo(dict(p, uso_auto="casa_lavoro"), dict(econ_par, quota_elettrica_phev_indicata=False))
+    r = float(e["kwh_anno"]) / float(piatto["kwh_anno"]) if piatto["kwh_anno"] else 1.0
+    per_auto = e.get("per_auto") or {}
+    gco2 = []
+    for g in gruppi_co2:
+        a = per_auto.get("PHEV" if g.gruppo == "PHEV" else "BEV" if g.gruppo == "BEV" else "")
+        if not a:
+            gco2.append(g)
+            continue
+        upd = {"km_per_giro": a["km_anno"] / giorni}
+        if g.gruppo == "PHEV":
+            upd["autonomia_elettrica_km"] = a["km_elettrici_anno"] / giorni
+        gco2.append(g.model_copy(update=upd))
+    kpi = dict(sim["kpi"])
+    for k_ in ("e_int", "e_home_private", "e_ext", "e_unserved"):
+        if kpi.get(k_) is not None:
+            kpi[k_] = float(kpi[k_]) * r
+    res = engine._carbon_from_kpi(kpi, gco2, fuel_co2, carbon_co2, sim.get("timeline_p_kw"))
+    return float(res["riduzione_netta_tco2e_anno"])
+
+
 def _scenari_sede(p, econ_par, econ, bc, manut, capex, tasso, piano, economia, cfg, sim,
                   gruppi_co2, fuel_co2, carbon_co2) -> dict:
     """Prudente / base / ottimo: stesse colonnine e stesso CAPEX (si dimensiona sul base),
@@ -770,35 +899,24 @@ def _scenari_sede(p, econ_par, econ, bc, manut, capex, tasso, piano, economia, c
     aut_base = float(phev["autonomia_elettrica_km"]) if phev else None
     punti = int(sum(int(v) for v in cfg.values()))
     out = {}
+    nuovo_calcolo = economia.get("quota_elettrica_phev_indicata") or (p.get("uso_auto") or "casa_lavoro") != "casa_lavoro"
     for nome, km in _scenari_km(aut_base).items():
         if nome == "base" or not phev:
             e, b = econ, bc
             co2 = float(sim["kpi"].get("co2", 0.0))
-            if phev and economia.get("quota_elettrica_phev_indicata"):
-                # quota elettrica delle PHEV indicata (non la batteria): la CO2 usa gli stessi km in
-                # elettrico del risparmio, km del giorno x quota
-                km_g = p["km_giornalieri_phev"] if p.get("km_per_gruppo") else p["km_giornalieri"]
-                km_el = float(km_g or 0) * float(economia["quota_elettrica_phev_pct"]) / 100.0
-                gco2 = [g.model_copy(update={"autonomia_elettrica_km": km_el}) if g.gruppo == "PHEV" else g
-                        for g in gruppi_co2]
-                # meno km in elettrico = meno kWh: l'energia della simulazione (ricarica piena ogni giorno)
-                # si scala sul rapporto tra i kWh dell'anno con la quota e quelli con la batteria piena
-                e_pieno = _risparmio_annuo(p, dict(econ_par, quota_elettrica_phev_indicata=False))
-                r = float(econ["kwh_anno"]) / float(e_pieno["kwh_anno"]) if e_pieno["kwh_anno"] else 1.0
-                kpi = dict(sim["kpi"])
-                for k_ in ("e_int", "e_home_private", "e_ext", "e_unserved"):
-                    if kpi.get(k_) is not None:
-                        kpi[k_] = float(kpi[k_]) * r
-                res = engine._carbon_from_kpi(kpi, gco2, fuel_co2, carbon_co2, sim.get("timeline_p_kw"))
-                co2 = float(res["riduzione_netta_tco2e_anno"])
+            if nuovo_calcolo:
+                co2 = _co2_da_economia(p, econ_par, e, sim, gruppi_co2, fuel_co2, carbon_co2)
         else:
             gr = [dict(g, autonomia_elettrica_km=km) if g["gruppo"] == "PHEV" else g for g in p["gruppi"]]
             e = _risparmio_annuo(dict(p, gruppi=gr), econ_par)
             b = _business_case(capex, p["adeguamento_rete_eur"], e["risparmio_energia_eur_anno"] + manut, tasso,
                                piano, economia["rete_nel_business_case"])
-            gco2 = [g.model_copy(update={"autonomia_elettrica_km": km}) if g.gruppo == "PHEV" else g for g in gruppi_co2]
-            res = engine._carbon_from_kpi(dict(sim["kpi"]), gco2, fuel_co2, carbon_co2, sim.get("timeline_p_kw"))
-            co2 = float(res["riduzione_netta_tco2e_anno"])
+            if nuovo_calcolo:
+                co2 = _co2_da_economia(dict(p, gruppi=gr), econ_par, e, sim, gruppi_co2, fuel_co2, carbon_co2)
+            else:
+                gco2 = [g.model_copy(update={"autonomia_elettrica_km": km}) if g.gruppo == "PHEV" else g for g in gruppi_co2]
+                res = engine._carbon_from_kpi(dict(sim["kpi"]), gco2, fuel_co2, carbon_co2, sim.get("timeline_p_kw"))
+                co2 = float(res["riduzione_netta_tco2e_anno"])
         out[nome] = {
             "autonomia_phev_km": km if phev else None,
             "quota_elettrica_phev_pct": e["quota_elettrica_phev_pct"] if phev else None,

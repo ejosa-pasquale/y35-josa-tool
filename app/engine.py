@@ -1480,6 +1480,44 @@ def run_carbon_evidence(req: "schemas.CarbonEvidenceRequest", tool_version: str)
 GIORNI_SETTIMANA = ["Lun", "Mar", "Mer", "Gio", "Ven"]
 
 
+def _dividi_gruppo_giorno(g, giorno) -> list:
+    """Divide un gruppo per un giorno della verifica settimanale (policy.giorni_speciali).
+
+    Le auto con ricarica a casa restano con i km del gruppo; quelle senza ricarica a casa si
+    dividono nelle quote [quota, km] del giorno (es. il lunedi' ricaricano in sede i km del
+    weekend), il resto resta ai km del gruppo. Stessa simulazione di permanenza e bilanciamento."""
+    n = int(g.n_veicoli)
+    if n <= 0:
+        return [g]
+    casa = bool(g.ricarica_domestica) and (g.pct_veicoli_con_casa or 0.0) > 0
+    n_casa = int(round(n * float(g.pct_veicoli_con_casa or 0.0) / 100.0)) if casa else 0
+    n_senza = n - n_casa
+    parti = []                                   # (n, km, con_casa)
+    if n_casa:
+        parti.append((n_casa, g.km_per_giro, True))
+    assegnati = 0
+    for quota, km in giorno:
+        k = int(round(n_senza * max(0.0, float(quota))))
+        k = min(k, n_senza - assegnati)
+        if k > 0:
+            # giorno gia' pesante (es. lunedi' dopo il weekend): lo scenario "Km +50%" non si somma sopra
+            parti.append((k, max(float(km), g.km_per_giro), False))
+            assegnati += k
+    if n_senza - assegnati > 0:
+        parti.append((n_senza - assegnati, g.km_per_giro, False))
+    if len(parti) == 1:
+        return [g]
+    out = []
+    for i, (k, km, con_casa) in enumerate(parti):
+        out.append(g.model_copy(update={
+            "gruppo": f"{g.gruppo}_{i + 1}", "n_veicoli": k, "km_per_giro": km,
+            "contemporanei_max": int(math.ceil(g.contemporanei_max * k / n)) if g.contemporanei_max else 0,
+            "pct_veicoli_con_casa": (100.0 if con_casa else 0.0) if casa else g.pct_veicoli_con_casa,
+            "veicoli_con_casa": None,
+        }))
+    return out
+
+
 def run_weekly_check(req: "schemas.WeeklyCheckRequest") -> dict:
     """Verifica settimanale della configurazione con tolleranza tra veicoli e sensitivita'.
 
@@ -1519,10 +1557,14 @@ def run_weekly_check(req: "schemas.WeeklyCheckRequest") -> dict:
                 for g in req.gruppi:
                     base = 100.0 if g.probabilita_utilizzo_pct is None else float(g.probabilita_utilizzo_pct)
                     pres = 100.0 if sc.presenza_piena else min(100.0, base * float(fattore))
-                    gruppi.append(g.model_copy(update={
+                    g_giorno = g.model_copy(update={
                         "km_per_giro": g.km_per_giro * sc.moltiplicatore_km,
                         "probabilita_utilizzo_pct": pres,
-                    }))
+                    })
+                    righe = (req.policy.giorni_speciali or {}).get(g.gruppo)
+                    giorno = righe[d] if righe and d < len(righe) else None
+                    gruppi.extend(_dividi_gruppo_giorno(g_giorno, giorno)
+                                  if giorno else [g_giorno])
                 events, vehicles_map, _, fleet_km_day_total = _prepare_events(
                     gruppi, req.policy, seed=1000 * w + d + 1)
                 res = simulazione_soc(

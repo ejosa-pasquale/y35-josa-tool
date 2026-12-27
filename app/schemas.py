@@ -194,6 +194,15 @@ class EnginePolicy(BaseModel):
             "min(p_shaving_kw, contratto - sede). Assente = comportamento storico."
         ),
     )
+    giorni_speciali: Optional[dict[str, list[list[list[float]]]]] = Field(
+        default=None,
+        description=(
+            "Solo per la verifica settimanale. Per gruppo e per giorno lavorativo (0 = lunedi'): "
+            "liste [quota, km] per le auto SENZA ricarica a casa di quel gruppo, che quel giorno "
+            "ricaricano in sede i km indicati invece dei km_per_giro (es. il lunedi' i km del "
+            "weekend, o il giorno dopo una trasferta). La quota restante resta ai km del gruppo. "
+            "None = tutti i giorni uguali (comportamento invariato)."),
+    )
     potenza_contrattuale_kw: Optional[float] = Field(default=None, gt=0, le=100000,
         description="Potenza del contratto del POD (kW). Serve solo insieme a carico_sede_kw.")
 

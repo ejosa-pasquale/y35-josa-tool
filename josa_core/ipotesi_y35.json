@@ -55,6 +55,24 @@
     "linea_forfait_distanza_max_m": {"descrizione": "Distanza massima dal contatore coperta dalla quota della linea nelle sedi piccole e dal costo standard della wallbox a casa; oltre, la linea si calcola voce per voce", "valore": 10, "unita": "m",
       "fonte": "Standard Y35 (Pasquale, 26/12/2026)", "data": "2026-12-26", "url": ""},
     "costo_wallbox_casa_eur": {"descrizione": "Wallbox domestica installata (acquisto, installazione e linea entro 10 m dal contatore), per conducente che ricarica a casa, senza IVA", "valore": 1639.34, "unita": "EUR",
-      "fonte": "Standard Y35: 2.000 EUR IVA inclusa / 1,22 (Pasquale, 26/12/2026); unico valore anche per percorso guidato e Business Report", "data": "2026-12-26", "url": ""}
+      "fonte": "Standard Y35: 2.000 EUR IVA inclusa / 1,22 (Pasquale, 26/12/2026); unico valore anche per percorso guidato e Business Report", "data": "2026-12-26", "url": ""},
+    "uso_auto_standard": {"descrizione": "Uso dell'auto se il cliente non lo indica", "valore": "promiscuo", "unita": "",
+      "fonte": "Decisione Pasquale, 27/12/2026: si parte dall'uso promiscuo (casa-lavoro piu' weekend e ferie)",
+      "data": "2026-12-27", "url": ""},
+    "uso_promiscuo_km_extra": {"descrizione": "Uso promiscuo: km di weekend e ferie in piu' del casa-lavoro, per auto all'anno", "valore": {"giorni_lunghi": 20, "km_giorno_lungo": 163, "giorni_brevi": 80, "km_giorno_breve": 25, "km_anno": 5260}, "unita": "giorni, km",
+      "fonte": "Oeko-Institut 2025 (dati MOP): le auto private superano i 100 km in 24 giorni l'anno, in media 163 km (27% dei km). Y35 ne conta 20 nei weekend e nelle ferie; gli 80 giorni brevi da 25 km sono una stima Y35. JRC 2012: in Italia il weekend fa il 22% degli spostamenti in auto della settimana",
+      "data": "2025-06-01", "url": "https://www.oeko.de/fileadmin/oekodoc/Analyse_PHEV_2025_EN_final.pdf"},
+    "uso_commerciale": {"descrizione": "Uso commerciale (trasferte): km all'anno e giorni lunghi, per auto", "valore": {"km_anno": 25000, "giorni_lunghi": 65, "quota_km_giorni_lunghi_pct": 58}, "unita": "km, giorni, %",
+      "fonte": "Oeko-Institut 2025 su dati MOP: le auto aziendali fanno circa 25.000 km l'anno e superano i 100 km in 65 giorni, in media 226 km, il 58% dei km dell'anno. Y35 divide i giorni lunghi in 40 da 0,75 e 25 da 1,40 volte la media (stima)",
+      "data": "2025-06-01", "url": "https://www.oeko.de/fileadmin/oekodoc/Analyse_PHEV_2025_EN_final.pdf"},
+    "bev_km_senza_sosta": {"descrizione": "Auto elettrica: km in un giorno senza fermarsi a ricaricare (partita carica)", "valore": 250, "unita": "km",
+      "fonte": "Stima Y35 dal test ADAC Monaco-Berlino a 0 gradi, 111 km/h di media: 22-23 kWh/100 km per le auto efficienti; batteria 70-77 kWh usata dal 90% al 10%. Una sosta di 20 minuti aggiunge 200-300 km",
+      "data": "2026-01-15", "url": "https://heise.de/-11149567"},
+    "bev_consumo_autostrada_kwh_km": {"descrizione": "Auto elettrica: consumo nei giorni lunghi in autostrada, al contatore", "valore": 0.21, "unita": "kWh/km",
+      "fonte": "Stima Y35: media estate-inverno del test ADAC (0 gradi: 22-23 kWh/100 km, +57% sul WLTP) con le perdite di ricarica. Il consumo di diesel e benzina e' la media reale OBFCM, che comprende gia' l'autostrada",
+      "data": "2026-01-15", "url": "https://heise.de/-11149567"},
+    "prezzo_ricarica_veloce_eur_kwh": {"descrizione": "Ricarica veloce in autostrada, a consumo, senza IVA", "valore": 0.656, "unita": "EUR/kWh",
+      "fonte": "Stima Y35: 0,80 EUR/kWh IVA inclusa / 1,22. Listini a consumo febbraio 2026: Enel X 0,75-0,85, Ionity 0,85-0,89, Free To X 0,65-0,79 (auto.it). Da aggiornare ogni 3 mesi",
+      "data": "2026-02-03", "url": "https://www.auto.it/news/attualita/caro-benzina-costi-carburante/2026/02/03-8619489/ricariche_elettriche_chi_vince_la_sfida_dei_costi_la_nostra_inchiesta_completa", "iva_inclusa": false}
   }
 }

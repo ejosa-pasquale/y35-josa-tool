@@ -5,8 +5,9 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from app.chat_analysis import run_chat_analysis
 
-# Caso D (Muno): tre sedi, rampa standard 30/90/100
-MUNO = dict(carburante_iva_inclusa=False, profilo="Office", finestra_inizio="08:00", finestra_fine="17:30", notte_in_sede=False,
+# Caso D (Muno): tre sedi, rampa standard 30/90/100. Valori di riferimento calcolati con il solo
+# casa-lavoro (i km del report Muno); l'uso promiscuo standard e' provato in test_uso_auto.py
+MUNO = dict(uso_auto="casa_lavoro", carburante_iva_inclusa=False, profilo="Office", finestra_inizio="08:00", finestra_fine="17:30", notte_in_sede=False,
             prezzo_energia_aziendale_eur_kwh=0.25, prezzo_energia_domestica_eur_kwh=0.25,
             prezzo_energia_pubblica_eur_kwh=0.69, prezzo_carburante_eur_l=1.557, consumo_carburante_l100km=7.4,
             consumo_kwh_km_bev=0.20, consumo_kwh_km_phev=0.20, presenza_pct=80, pct_casa=0,
