@@ -1138,19 +1138,37 @@ def _eur_segno(v) -> str:
     return "–" if v is None else ("+\u00a0" if v > 0 else "") + eur(v)
 
 
+def base_canone_plugin(profilo: dict, canoni: Optional[dict]) -> tuple:
+    """Canone della plug-in su cui si calcola la percentuale: media (per numero di auto) delle offerte
+    plug-in del cliente; senza offerte il canone medio di mercato (Dataforce, IVA esclusa)."""
+    righe = [(float(r["canone_plugin_eur_mese"]), int(r.get("n") or 1)) for r in ((canoni or {}).get("righe") or [])]
+    if not righe:
+        righe = [(float(m["canone_phev_mese_eur"]), int(m.get("n") or 1)) for m in (profilo.get("modelli") or [])
+                 if isinstance(m, dict) and m.get("canone_phev_mese_eur")]
+    if righe:
+        n = sum(k for _, k in righe)
+        return sum(v * k for v, k in righe) / n, "canone medio delle offerte plug-in del cliente"
+    return CANONE_RIFERIMENTO_EUR, "canone medio di mercato di un'auto a noleggio, Dataforce 4° trim. 2025"
+
+
+def _pct_canone(v: float, base: float) -> str:
+    return pct(100.0 * abs(v) / base) if base else "–"
+
+
 def frase_soglia_canone(cfr: Optional[dict]) -> Optional[str]:
     sc = (cfr or {}).get("soglie_canone")
     if not sc:
         return None
+    base, fonte = cfr.get("base_canone") or (CANONE_RIFERIMENTO_EUR, "canone medio di mercato di un'auto a noleggio, Dataforce 4° trim. 2025")
     p_, r_ = sc["piano"]["canone_in_piu_max_eur_mese"], sc["reale"]["canone_in_piu_max_eur_mese"]
 
     def quanto(v):
-        return (f"costa al massimo {eur(v)} al mese in più" if v >= 0 else
-                f"costa almeno {eur(-v)} al mese in meno")
-    return (f"Canone: con le plug-in caricate ogni giorno, come nel piano, l'auto elettrica conviene se il suo canone "
-            f"{quanto(p_)} di quello della plug-in; se le plug-in si caricano come la media delle auto aziendali "
-            f"({num(cfr['quota_reale_pct'])}% dei km in elettrico) conviene se {quanto(r_)} "
-            "(per auto, senza IVA, colonnine in più comprese).")
+        return (f"al massimo il {_pct_canone(v, base)} in più ({eur(v)} al mese)" if v >= 0 else
+                f"almeno il {_pct_canone(v, base)} in meno ({eur(-v)} al mese)")
+    return (f"Canone: l'auto elettrica conviene se il suo canone costa {quanto(p_)} rispetto alla plug-in, "
+            f"se le plug-in si caricano ogni giorno come nel piano. Se le plug-in si caricano come la media delle "
+            f"auto aziendali ({num(cfr['quota_reale_pct'])}% dei km in elettrico), conviene se costa {quanto(r_)}. "
+            f"Percentuali su un canone plug-in di {eur(base)} al mese ({fonte}); per auto, senza IVA, colonnine in più comprese.")
 
 
 def _sezione_canoni(d, canoni: dict, cfr: Optional[dict], multi: bool) -> None:
@@ -1161,7 +1179,8 @@ def _sezione_canoni(d, canoni: dict, cfr: Optional[dict], multi: bool) -> None:
     for r in rr:
         righe.append([r["auto"] + (f" ({r['sede']})" if multi else "") + (f" × {r['n']}" if r["n"] > 1 else ""),
                       num(r["km_anno"]), eur(r["canone_plugin_eur_mese"]), eur(r["canone_elettrica_eur_mese"]),
-                      _eur_segno(r["canone_in_piu_eur_mese"]),
+                      _eur_segno(r["canone_in_piu_eur_mese"]) + " (" + _pct_segno(
+                          100 * r["canone_in_piu_eur_mese"] / r["canone_plugin_eur_mese"], 0) + ")",
                       _eur_segno(r["margine_eur_mese"]), _eur_segno(r["margine_reale_eur_mese"]), r["esito"]])
     d.tab("Canoni offerti al cliente e margine dell'elettrica al mese (per auto, senza IVA)",
           ["Auto", "Km/anno", "Canone plug-in", "Canone elettrica", "Elettrica costa in più",
@@ -1308,6 +1327,8 @@ def costruisci_report(analisi: dict, cliente: dict, grafici=None, confronto: boo
         except Exception:  # pragma: no cover - il report esce comunque, senza il confronto
             cfr = None
     canoni = confronto_canoni(analisi, cfr)
+    if cfr:
+        cfr["base_canone"] = base_canone_plugin(profilo, canoni)
 
     # ── Executive Summary ──
     d.h1("Executive Summary")
@@ -2136,13 +2157,16 @@ def costruisci_report(analisi: dict, cliente: dict, grafici=None, confronto: boo
             d.sez("Fino a quanto può costare di più il canone dell'elettrica")
             d.tab("Canone in più al mese che un'auto elettrica può costare rispetto alla plug-in, restando in pari a 5 anni "
                   "(per auto, senza IVA)",
-                  ["Rispetto a", "Carburante ed energia", "Colonnine in più", "Canone in più massimo"],
+                  ["Rispetto a", "Carburante ed energia", "Colonnine in più", "Canone in più massimo",
+                   f"In % del canone plug-in ({eur(cfr['base_canone'][0])})"],
                   [["Plug-in caricate ogni giorno (piano)", _eur_segno(sc["piano"]["energia_eur_mese"]),
-                    _eur_segno(sc["piano"]["colonnine_eur_mese"]), _eur_segno(sc["piano"]["canone_in_piu_max_eur_mese"])],
+                    _eur_segno(sc["piano"]["colonnine_eur_mese"]), _eur_segno(sc["piano"]["canone_in_piu_max_eur_mese"]),
+                    _pct_segno(100 * sc["piano"]["canone_in_piu_max_eur_mese"] / cfr["base_canone"][0], 0)],
                    [f"Plug-in come le auto aziendali reali ({num(cfr['quota_reale_pct'])}% km elettrici)",
                     _eur_segno(sc["reale"]["energia_eur_mese"]), _eur_segno(sc["reale"]["colonnine_eur_mese"]),
-                    _eur_segno(sc["reale"]["canone_in_piu_max_eur_mese"])]],
-                  allinea="lrrr", larghezze=[4.2, 1.8, 1.6, 1.8])
+                    _eur_segno(sc["reale"]["canone_in_piu_max_eur_mese"]),
+                    _pct_segno(100 * sc["reale"]["canone_in_piu_max_eur_mese"] / cfr["base_canone"][0], 0)]],
+                  allinea="lrrrr", larghezze=[3.6, 1.5, 1.4, 1.5, 1.6])
             d.p(frase_soglia_canone(cfr) + f" Vale per le {num(sc['auto_convertite'])} auto che passerebbero da plug-in a "
                 "elettrica, con la stessa rampa di arrivo del piano: il VAN a 5 anni della flotta tutta elettrica, pagando "
                 "quel canone in più, è uguale a quello con le plug-in. Carburante ed energia è il risparmio in più a regime "
