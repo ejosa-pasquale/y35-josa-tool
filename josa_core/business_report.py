@@ -36,8 +36,8 @@ def compute_business_report(
     c_pub: float = 0.65,          # €/kWh energia pubblica
     km_l: float = 11.0,           # km/L diesel
     e_l: float = 1.85,            # €/L diesel
-    c_mnt_die: float = 0.08,      # €/km manutenzione diesel
-    c_mnt_ev: float = 0.03,       # €/km manutenzione EV
+    c_mnt_die: float = 0.0,       # €/km manutenzione diesel (0 come la chat: solo se indicata)
+    c_mnt_ev: float = 0.0,        # €/km manutenzione EV
     c_acq_die: float = 25000.0,   # €/veicolo acquisto diesel
     c_acq_ev: float = 35000.0,    # €/veicolo acquisto EV
     tco_period: int = 36,         # mesi orizzonte TCO
@@ -93,9 +93,14 @@ def compute_business_report(
     costo_wallbox_casa = n_wallbox_casa * float(ipotesi.valore("costo_wallbox_casa_eur", 1500.0))
     rb_staff_ext_y = float(k.get("staff_ext", 0.0))
 
-    rb_ops_diesel_y = rb_diesel_fuel_y + rb_veh_mnt_diesel_y
+    # come la chat: IVA non detraibile su carburante ed energia (k dal motore), energia a casa al suo
+    # prezzo, ore perse fuori dal risparmio (contano solo per giustificare una DC)
+    k_iva = float(k.get("k_iva_non_detraibile", 1.0))
+    rb_energy_mix_y += rb_e_home * float(k.get("prezzo_domestico_eur_kwh", c_pri_medio)) * _giorni_anno()
+    rb_ops_diesel_y = rb_diesel_fuel_y * k_iva + rb_veh_mnt_diesel_y
     # benzina delle PHEV oltre la batteria (dal motore)
-    rb_ops_ev_y = rb_energy_mix_y + float(k.get("costo_carburante_phev_anno", 0.0)) + rb_staff_ext_y + rb_infra_om_y + rb_veh_mnt_ev_y
+    rb_ops_ev_y = (rb_energy_mix_y + float(k.get("costo_carburante_phev_anno", 0.0))) * k_iva + rb_infra_om_y + rb_veh_mnt_ev_y
+    rb_ops_ev_y -= float(k.get("differenza_uso_auto_eur_anno", 0.0))   # km dell'anno oltre il giorno tipo
     rb_ops_saving_y = rb_ops_diesel_y - rb_ops_ev_y
     rb_simple_payback_y = (float(k.get("c_cap", 0.0)) / rb_ops_saving_y) if rb_ops_saving_y > 0 else None
 
@@ -105,8 +110,10 @@ def compute_business_report(
     rb_costo_kwh_mix = (rb_coverage_pct / 100.0 * c_pri_medio) + ((1.0 - rb_coverage_pct / 100.0) * c_pub)
 
     # TCO
-    rb_tco_diesel_tot = (c_acq_die * fleet_nv * tco_period) + (rb_ops_diesel_y * tco_period / 12.0)
-    rb_tco_ev_tot = float(k.get("c_cap", 0.0)) + (c_acq_ev * fleet_nv * tco_period) + (rb_ops_ev_y * tco_period / 12.0)
+    # prezzo d'acquisto dei veicoli una volta sola (prima era moltiplicato per i mesi del periodo:
+    # 20 auto diesel davano un TCO di 18,2 milioni)
+    rb_tco_diesel_tot = (c_acq_die * fleet_nv) + (rb_ops_diesel_y * tco_period / 12.0)
+    rb_tco_ev_tot = float(k.get("c_cap", 0.0)) + (c_acq_ev * fleet_nv) + (rb_ops_ev_y * tco_period / 12.0)
     rb_risparmio_tco = rb_tco_diesel_tot - rb_tco_ev_tot
 
     # Cashflow e NPV

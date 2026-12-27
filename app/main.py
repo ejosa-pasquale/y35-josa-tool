@@ -18,6 +18,7 @@ from fastapi.responses import FileResponse
 
 from . import auth, engine, schemas
 from josa_core.utils import TASSO_SCONTO_DEFAULT
+from josa_core import ipotesi as _ipotesi   # prezzi standard senza IVA
 
 app = FastAPI(
     title="Y35 / JoSa Sizing Engine API",
@@ -207,7 +208,11 @@ def optimize(req: schemas.OptimizeRequest, _=Depends(auth.richiede_password)):
     E' il motore del wizard manuale: serve il token della password (o del team),
     il token dell'email non basta. La chat usa l'ottimizzatore lato server."""
     try:
-        return engine.run_optimize(req)
+        out = engine.run_optimize(req)
+        if req.scelta_come_chat:
+            from app.chat_analysis import scelta_colonnine_come_chat
+            out = scelta_colonnine_come_chat(req, out)
+        return out
     except ValueError as e:
         raise HTTPException(status_code=422, detail=str(e))
 
@@ -370,8 +375,12 @@ def confronto_costi_prezzi():
 @app.get("/api/v1/ipotesi", tags=["meta"])
 def ipotesi_y35():
     """Tabella unica delle ipotesi standard Y35 (consumi, prezzi, km, giorni, costi) con fonte e data."""
-    from josa_core import ipotesi
-    return {"voci": ipotesi.tabella()}
+    from josa_core import ipotesi, prezzo_standard
+    try:
+        agg = dict(prezzo_standard.stato(), avviso=prezzo_standard.avviso())
+    except (OSError, ValueError, KeyError) as e:
+        agg = {"avviso": f"Prezzo standard dell'energia non calcolabile: {e}"}
+    return {"voci": ipotesi.tabella(), "prezzo_energia_aggiornamento": agg}
 
 
 @app.post("/api/v1/confronto-costi/calcola", tags=["confronto-costi"])
@@ -691,8 +700,8 @@ def hybrid_roi(req: dict, _=Depends(auth.richiede_accesso_valido)):
             consumo_elettrico_kwh_km=float(req.get("consumo_elettrico_kwh_km", 0.18)),
             consumo_benzina_l100km=float(req.get("consumo_benzina_l100km", 6.0)),
             consumo_benzina_diesel_l100km=float(req.get("consumo_benzina_diesel_l100km", 8.0)),
-            prezzo_benzina_eur_l=float(req.get("prezzo_benzina_eur_l", 1.85)),
-            prezzo_energia_kwh=float(req.get("prezzo_energia_kwh", 0.25)),
+            prezzo_benzina_eur_l=float(req.get("prezzo_benzina_eur_l", _ipotesi.valore("prezzo_benzina_eur_l", 1.529))),
+            prezzo_energia_kwh=float(req.get("prezzo_energia_kwh", _ipotesi.valore("prezzo_energia_aziendale_eur_kwh", 0.26))),
             infra_capex_eur=float(req.get("infra_capex_eur", 5000.0)),
             infra_om_annuo_eur=float(req.get("infra_om_annuo_eur", 200.0)),
             orizzonte_anni=int(req.get("orizzonte_anni", 10)),
@@ -886,12 +895,12 @@ def business_report(req: dict, _=Depends(auth.richiede_accesso_valido)):
             fleet_cons_avg=fleet_cons,
             budget_max=budget_max,
             p_shaving=float(policy.p_shaving_kw),
-            c_pri_medio=float(tco_params.get("c_pri_medio", 0.25)),
-            c_pub=float(tco_params.get("c_pub", 0.65)),
+            c_pri_medio=float(tco_params.get("c_pri_medio", _ipotesi.valore("prezzo_energia_aziendale_eur_kwh", 0.26))),
+            c_pub=float(tco_params.get("c_pub", _ipotesi.valore("prezzo_energia_pubblica_eur_kwh", 0.566))),
             km_l=fuel_br.diesel_km_l,
             e_l=fuel_br.diesel_eur_l,
-            c_mnt_die=float(tco_params.get("c_mnt_die", 0.08)),
-            c_mnt_ev=float(tco_params.get("c_mnt_ev", 0.03)),
+            c_mnt_die=float(tco_params.get("c_mnt_die", 0.0)),
+            c_mnt_ev=float(tco_params.get("c_mnt_ev", 0.0)),
             c_acq_die=float(tco_params.get("c_acq_die", 25000.0)),
             c_acq_ev=float(tco_params.get("c_acq_ev", 35000.0)),
             tco_period=int(tco_params.get("tco_period", 36)),
@@ -1268,7 +1277,7 @@ def report_cliente(req: schemas.ReportClienteRequest, x_access_token: str = Head
                 raise ValueError("Avvia prima l'analisi dell'infrastruttura.")
         cliente = req.cliente.model_dump()
         cliente["data_emissione"] = cliente["data_emissione"].isoformat() if cliente["data_emissione"] else ""
-        doc = costruisci_report(analisi, cliente, grafici)
+        doc = costruisci_report(analisi, cliente, grafici, confronto=True)
         dati = genera_pdf(doc) if req.formato == "pdf" else genera_docx(doc)
     except ValueError as e:
         raise HTTPException(status_code=422, detail=str(e))

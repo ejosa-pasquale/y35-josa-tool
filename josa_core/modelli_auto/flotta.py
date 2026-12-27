@@ -385,6 +385,7 @@ def _valuta_riga(r: dict, km_giorno_default: Optional[float], giorni: float, fat
         km_giorno_default = km_giorno_default.get(d["alimentazione"]) or km_giorno_default.get("tutti")
     km = r.get("km_giorno") or (r["km_anno"] / giorni if r.get("km_anno") else None) or km_giorno_default
     out["km_giorno"] = round(km, 1) if km else None
+    out["km_indicato"] = bool(r.get("km_giorno") or r.get("km_anno"))      # km propri dell'auto, non la media
     if d["alimentazione"] == "PHEV":
         aut = out["autonomia_reale_km"] * fattore
         out["autonomia_scenario_km"] = round(aut, 1)

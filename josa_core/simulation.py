@@ -17,6 +17,8 @@ from josa_core.ipotesi import giorni_anno as _giorni_anno
 
 # km giornalieri -> anno: giorni lavorativi della tabella ipotesi (prima 365)
 GIORNI_ANNO = _giorni_anno()
+# Cambio mezzo sulla DC in una sosta tra due giri (autista presente), in ore
+CAMBIO_MEZZO_DC_TRA_GIRI_H = 5.0 / 60.0
 import pandas as pd
 
 from .models import EngineConfig, FuelCosts, SocPolicy
@@ -361,9 +363,10 @@ def simulazione_soc(
 
             day_idx = int(act // 24)
             v_count = int(stn["v_count_day"].get(day_idx, 0))
-            if "AC" in stn["type"] and v_count >= max_ac_v:
+            gia_qui = vid in stn.get("vids_day", {}).get(day_idx, set())
+            if "AC" in stn["type"] and v_count >= max_ac_v and not gia_qui:
                 continue
-            if "DC" in stn["type"] and v_count >= max_dc_v:
+            if "DC" in stn["type"] and v_count >= max_dc_v and not gia_qui:
                 continue
 
             allow_after = bool(allow_night_after_shift) and (str(kind) == "night")
@@ -518,10 +521,17 @@ def simulazione_soc(
         if staff_no_rotation_night and (str(kind) == "night"):
             # occupa la presa fino al mattino (fine finestra) anche se finisce prima
             best_s["busy"] = max(current_t, f_eff) + max(0.1, _toll_h)
+        elif "DC" in best_s["type"] and str(kind) == "day" and float(e_next) > 1e-9:
+            # sosta tra due giri: l'autista c'e' e stacca subito, il cambio mezzo sulla DC
+            # dura pochi minuti (non la tolleranza tra auto parcheggiate in sede)
+            best_s["busy"] = current_t + max(0.1, min(_toll_h, CAMBIO_MEZZO_DC_TRA_GIRI_H))
         else:
             best_s["busy"] = current_t + max(0.1, _toll_h)
         day_idx = int(t_start_best // 24)
-        best_s["v_count_day"][day_idx] = int(best_s["v_count_day"].get(day_idx, 0)) + 1
+        # limite di veicoli per punto: conta i veicoli diversi del giorno, non le sessioni
+        # (un furgone che si ferma tre volte alla stessa colonnina e' un veicolo)
+        if vid not in best_s.get("vids_day", {}).get(day_idx, set()):
+            best_s["v_count_day"][day_idx] = int(best_s["v_count_day"].get(day_idx, 0)) + 1
         best_s.setdefault("vids_day", {}).setdefault(day_idx, set()).add(vid)
         best_s.setdefault("occupazioni", []).append((float(t_start_best), float(best_s["busy"])))
         # Accumula tempo di occupazione per il load-spreading scheduler

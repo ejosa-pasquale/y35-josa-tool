@@ -5,8 +5,9 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from app.chat_analysis import run_chat_analysis
 
-# Caso D (Muno): tre sedi, rampa standard 30/90/100
-MUNO = dict(profilo="Office", finestra_inizio="08:00", finestra_fine="17:30", notte_in_sede=False,
+# Caso D (Muno): tre sedi, rampa standard 30/90/100. Valori di riferimento calcolati con il solo
+# casa-lavoro (i km del report Muno); l'uso promiscuo standard e' provato in test_uso_auto.py
+MUNO = dict(uso_auto="casa_lavoro", km_dispersione_cv=0, carburante_iva_inclusa=False, profilo="Office", finestra_inizio="08:00", finestra_fine="17:30", notte_in_sede=False,
             prezzo_energia_aziendale_eur_kwh=0.25, prezzo_energia_domestica_eur_kwh=0.25,
             prezzo_energia_pubblica_eur_kwh=0.69, prezzo_carburante_eur_l=1.557, consumo_carburante_l100km=7.4,
             consumo_kwh_km_bev=0.20, consumo_kwh_km_phev=0.20, presenza_pct=80, pct_casa=0,
@@ -25,7 +26,10 @@ assert len(_tabs) == 2 and [r[0] for r in _tabs[0]["righe"]] == ["Palazzolo", "A
 g, ps = out["gruppo"], out["gruppo"]["per_sede"]
 assert [r["nome"] for r in ps] == ["Palazzolo", "Arzignano", "Castelfranco"]
 pal = ps[0]
-assert pal["payback_mesi"] == 48 and abs(pal["van_eur"] - 2698) <= 50 and abs(pal["van_10_anni_eur"] - 42748) <= 50, pal
+# benzina delle PHEV a batteria scarica: standard MIMIT senza IVA (1,529 EUR/l), dal 26/12/2026
+# costi standard senza IVA (colonnine, linea delle sedi piccole: listini IVA inclusa / 1,22), dal 26/12/2026
+# con il 60% di IVA non detraibile e la manutenzione delle colonnine nuove tolta ogni anno (27/12/2026)
+assert pal["payback_mesi"] == 40 and abs(pal["van_eur"] - 14636) <= 50 and abs(pal["van_10_anni_eur"] - 61321) <= 50, pal
 assert abs(sum(r["van_eur"] for r in ps) - g["business_case"]["van_eur"]) <= 2
 assert abs(sum(r["van_10_anni_eur"] for r in ps) - g["business_case"]["van_10_anni_eur"]) <= 2
 assert abs(sum(r["capex_eur"] for r in ps) - g["capex_eur"]) <= 2
@@ -56,8 +60,8 @@ for s in piccole["sedi"][1:]:
     s.pop("lunghezza_dorsale_m")
 out = run_chat_analysis(piccole)
 linee = {s["nome"]: s["infrastruttura"] for s in out["sedi"]}
-assert linee["Arzignano"]["forfait_sede_piccola"] and linee["Arzignano"]["totale_eur"] == 6000
-assert linee["Castelfranco"]["totale_eur"] == 4500
+assert linee["Arzignano"]["forfait_sede_piccola"] and abs(linee["Arzignano"]["totale_eur"] - 4 * 1229.51) < 0.05   # 1.500 EUR IVA inclusa / 1,22 a colonnina
+assert abs(linee["Castelfranco"]["totale_eur"] - 3 * 1229.51) < 0.05
 assert not linee["Palazzolo"].get("forfait_sede_piccola") and linee["Palazzolo"]["totale_eur"] > 30000
 assert any("quota budgettaria" in x for x in out["ipotesi"])
 assert all(s["adeguamento_rete_eur"] == 0 for s in out["sedi"])
@@ -71,7 +75,7 @@ _s = out["sedi"][0]
 _base = dict(catalogo_hardware=_s["payload_usato"]["catalogo_hardware"], policy=_s["payload_usato"]["policy"])
 _ac = next(iter(_s["configurazione_raccomandata"]))
 _lin = {n: _infrastruttura({_ac: n}, {_ac: n}, _base)["totale_eur"] for n in range(1, 11)}
-assert _lin[4] == 6000 and _lin[4] < _lin[5] < _lin[6] < _lin[7] < _lin[8] < _lin[9]
+assert abs(_lin[4] - 4 * 1229.51) < 0.05 and _lin[4] < _lin[5] < _lin[6] < _lin[7] < _lin[8] < _lin[9]
 assert max(_lin[n + 1] - _lin[n] for n in range(1, 10)) < 6500, _lin          # niente salto a 5 colonnine
 _v8 = _infrastruttura({_ac: 8}, {_ac: 8}, dict(_base, lunghezza_dorsale_m=30))["totale_eur"]
 assert abs(_lin[8] - _v8) < 1                                                   # da 8 in su: computo pieno
@@ -92,3 +96,13 @@ for _x in ("Quadro di campo", "Armadio", "Dispersori", "Segnaletica", "Protezion
 _w = [_infrastruttura({_ac: n}, {_ac: n}, dict(_base, lunghezza_dorsale_m=20, tipo_scavo="canalina"))["totale_eur"] for n in range(1, 11)]
 assert all(b > a for a, b in zip(_w, _w[1:])) and max(b - a for a, b in zip(_w, _w[1:])) < 6000, _w
 print("sede piccola con dati del cantiere OK")
+
+# Quota della linea nelle sedi piccole: vale entro 10 m dal contatore; oltre, computo voce per voce
+vicine = copy.deepcopy(MUNO)
+for s in vicine["sedi"][1:]:
+    s["lunghezza_dorsale_m"] = 8
+out_v = run_chat_analysis(vicine)
+lv = {s["nome"]: s["infrastruttura"] for s in out_v["sedi"]}
+assert lv["Arzignano"]["forfait_sede_piccola"] and abs(lv["Arzignano"]["totale_eur"] - 4 * 1229.51) < 0.05
+assert not linee["Palazzolo"].get("forfait_sede_piccola")
+print("quota della linea entro 10 m OK")

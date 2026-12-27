@@ -125,6 +125,7 @@ def compute_breakeven_analysis(
     prezzo_energia_privato_eur_kwh: float,
     prezzo_energia_pubblico_eur_kwh: float,
     orizzonte_anni: int,
+    k_iva: float = 1.0,
 ) -> "BreakEvenResult":
     """Calcola le soglie di break-even a partire da un TCOResult già calcolato.
 
@@ -139,16 +140,17 @@ def compute_breakeven_analysis(
     capex_delta0 = tco_result.capex_differenziale_t0_eur
 
     e_ext_kwh_g = max(0.0, e_tot_kwh_g - e_int_kwh_g)
-    ev_energy_y = (e_int_kwh_g * prezzo_energia_privato_eur_kwh + e_ext_kwh_g * prezzo_energia_pubblico_eur_kwh) * GIORNI_ANNO
+    # k_iva: IVA non detraibile, come nel TCO; i prezzi soglia restano senza IVA
+    ev_energy_y = (e_int_kwh_g * prezzo_energia_privato_eur_kwh + e_ext_kwh_g * prezzo_energia_pubblico_eur_kwh) * GIORNI_ANNO * k_iva
 
     total_energy_y = max(0.0, e_tot_kwh_g * GIORNI_ANNO)
     internal_share = (e_int_kwh_g / e_tot_kwh_g) if e_tot_kwh_g > 0 else 0.0
     external_share = max(0.0, 1.0 - internal_share)
-    current_avg_price = (ev_energy_y / total_energy_y) if total_energy_y > 0 else 0.0
+    current_avg_price = (ev_energy_y / k_iva / total_energy_y) if total_energy_y > 0 else 0.0
 
     ev_tco_without_energy = ev_tco - (ev_energy_y * orizzonte_anni)
     max_energy_cost_y = ((diesel_tco - ev_tco_without_energy) / orizzonte_anni) if orizzonte_anni > 0 else None
-    target_avg_price = (max_energy_cost_y / total_energy_y) if (max_energy_cost_y is not None and total_energy_y > 0) else None
+    target_avg_price = (max_energy_cost_y / k_iva / total_energy_y) if (max_energy_cost_y is not None and total_energy_y > 0) else None
 
     spread_pub_int = prezzo_energia_pubblico_eur_kwh - prezzo_energia_privato_eur_kwh
     required_internal_share = None
@@ -182,7 +184,7 @@ def compute_breakeven_analysis(
     shares = [i / (n_points - 1) for i in range(n_points)]
     avg_prices = [s * prezzo_energia_privato_eur_kwh + (1 - s) * prezzo_energia_pubblico_eur_kwh for s in shares]
     delta_tco_by_share = [
-        diesel_tco - (ev_tco_without_energy + total_energy_y * p * orizzonte_anni)
+        diesel_tco - (ev_tco_without_energy + total_energy_y * p * k_iva * orizzonte_anni)
         for p in avg_prices
     ]
 
@@ -193,7 +195,7 @@ def compute_breakeven_analysis(
         sens_pub_prices = [i / (n_points - 1) * max_price for i in range(n_points)]
         for pp in sens_pub_prices:
             avg_p = internal_share * prezzo_energia_privato_eur_kwh + external_share * pp
-            delta_tco_by_pub.append(diesel_tco - (ev_tco_without_energy + total_energy_y * avg_p * orizzonte_anni))
+            delta_tco_by_pub.append(diesel_tco - (ev_tco_without_energy + total_energy_y * avg_p * k_iva * orizzonte_anni))
 
     azioni = []
     if required_internal_share is not None and gap_share_pt and gap_share_pt > 0:
@@ -249,6 +251,8 @@ def compute_tco_analysis(
     e_home_kwh_g: float = 0.0,
     prezzo_energia_domestica_eur_kwh: Optional[float] = None,
     carburante_phev_annuo_eur: float = 0.0,
+    k_iva: float = 1.0,
+    risparmio_extra_annuo_eur: float = 0.0,
 ) -> TCOResult:
     """Calcola il confronto finanziario Diesel vs EV su un orizzonte pluriennale.
 
@@ -278,6 +282,11 @@ def compute_tco_analysis(
         + e_home_kwh_g * prezzo_domestico
     ) * GIORNI_ANNO + carburante_phev_annuo_eur   # benzina delle PHEV oltre la batteria
     ev_home_energy_y = e_home_kwh_g * prezzo_domestico * GIORNI_ANNO
+    # IVA non detraibile su carburante ed energia (k_iva, come la chat) e km dell'anno oltre il
+    # giorno tipo (uso dell'auto: weekend, trasferte), gia' con l'IVA
+    diesel_fuel_y *= k_iva
+    ev_energy_y = ev_energy_y * k_iva - risparmio_extra_annuo_eur
+    ev_home_energy_y *= k_iva
 
     veh_mnt_diesel_y = vc.manutenzione_diesel_anno_eur * nv
     veh_mnt_ev_y = vc.manutenzione_ev_anno_eur * nv

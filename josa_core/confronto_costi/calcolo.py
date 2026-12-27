@@ -51,7 +51,16 @@ def eur(v: Optional[float], dec: int = 2) -> str:
 def carica_prezzi_riferimento() -> dict:
     """Prezzi di riferimento (fonte e data per ogni valore) dal file dati."""
     with open(QUI / "prezzi_riferimento.json", encoding="utf-8") as f:
-        return json.load(f)
+        rif = json.load(f)
+    # energia in azienda: lo stesso standard Y35 di tutto il tool, aggiornato ogni 3 mesi
+    try:
+        from josa_core import ipotesi
+        v = next(r for r in ipotesi.tabella() if r["voce"] == "prezzo_energia_aziendale_eur_kwh")
+        rif["prezzi"]["energia_azienda"].update(valore=v["valore"], iva_inclusa=False, fonte="Standard Y35: " + v["fonte"],
+                                                data=v["data"], url=v["url"])
+    except (StopIteration, KeyError, ImportError):
+        pass
+    return rif
 
 
 def costo_netto(valore: float, iva_inclusa: bool, iva_pct: float, detraibile_pct: float) -> float:

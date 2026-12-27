@@ -123,6 +123,24 @@ class FleetGroup(BaseModel):
             "usa il valore di sistema (diesel_l_per_100km nella policy)."
         ),
     )
+    # --- Km diversi tra le auto del gruppo (opzionale) ---
+    classi_km: Optional[list[list[float]]] = Field(
+        default=None,
+        description=(
+            "Fasce di auto con km diversi: [[auto, km per giro], ...] o [[auto, km, autonomia "
+            "elettrica km], ...], che sommano n_veicoli. Il motore simula ogni fascia come un "
+            "gruppo a se' (nome 'GRUPPO|1', 'GRUPPO|2', ...), con la sua energia per auto. "
+            "None = tutte le auto con km_per_giro."
+        ),
+    )
+    uso_auto: Optional[str] = Field(
+        default=None,
+        description="Uso dell'auto: casa_lavoro | promiscuo | commerciale (percorso guidato).",
+    )
+    km_anno: Optional[float] = Field(
+        default=None, ge=0,
+        description="Km all'anno per auto, se noti (totale reale: weekend e trasferte compresi).",
+    )
     # --- Carbon Accounting: baseline per gruppo (opzionale) ---
     baseline_km_l: Optional[float] = Field(
         default=None, gt=0,
@@ -194,6 +212,15 @@ class EnginePolicy(BaseModel):
             "min(p_shaving_kw, contratto - sede). Assente = comportamento storico."
         ),
     )
+    giorni_speciali: Optional[dict[str, list[list[list[float]]]]] = Field(
+        default=None,
+        description=(
+            "Solo per la verifica settimanale. Per gruppo e per giorno lavorativo (0 = lunedi'): "
+            "liste [quota, km] per le auto SENZA ricarica a casa di quel gruppo, che quel giorno "
+            "ricaricano in sede i km indicati invece dei km_per_giro (es. il lunedi' i km del "
+            "weekend, o il giorno dopo una trasferta). La quota restante resta ai km del gruppo. "
+            "None = tutti i giorni uguali (comportamento invariato)."),
+    )
     potenza_contrattuale_kw: Optional[float] = Field(default=None, gt=0, le=100000,
         description="Potenza del contratto del POD (kW). Serve solo insieme a carico_sede_kw.")
 
@@ -217,10 +244,13 @@ def _ip(voce, riserva):
 class FuelCostsIn(BaseModel):
     # default dalla tabella ipotesi: auto diesel di oggi 6,9 l/100 km reali (OBFCM), gasolio MIMIT
     diesel_km_l: float = Field(default_factory=lambda: round(100.0 / _ip("auto_diesel_l100km", 6.9), 2), gt=0)
-    diesel_eur_l: float = Field(default_factory=lambda: _ip("prezzo_gasolio_eur_l", 2.124), gt=0)
+    diesel_eur_l: float = Field(default_factory=lambda: _ip("prezzo_gasolio_eur_l", 1.741), gt=0)
     # benzina delle PHEV a batteria scarica (MIMIT)
-    benzina_eur_l: float = Field(default_factory=lambda: _ip("prezzo_benzina_eur_l", 1.865), gt=0)
+    benzina_eur_l: float = Field(default_factory=lambda: _ip("prezzo_benzina_eur_l", 1.529), gt=0)
     staff_eur_h: float = Field(default=20.0, ge=0)
+    # IVA su carburante ed energia di ricarica detraibile al 40% (auto a uso promiscuo, art. 19-bis1
+    # DPR 633/1972): il 60% dell'IVA e' un costo, come nella chat. 100 per i veicoli strumentali.
+    iva_detraibile_pct: float = Field(default=40.0, ge=0, le=100)
 
 
 class PrezziFasceIn(BaseModel):
@@ -235,9 +265,13 @@ class PrezziFasceIn(BaseModel):
 
 
 class EnergyCosts(BaseModel):
-    prezzo_privato_eur_kwh: float = Field(default=0.25, ge=0)
-    prezzo_pubblico_eur_kwh: float = Field(default=0.55, ge=0)
+    # standard Y35 senza IVA dalla tabella ipotesi (un prezzo del cliente prevale)
+    prezzo_privato_eur_kwh: float = Field(default_factory=lambda: _ip("prezzo_energia_aziendale_eur_kwh", 0.26), ge=0)
+    prezzo_pubblico_eur_kwh: float = Field(default_factory=lambda: _ip("prezzo_energia_pubblica_eur_kwh", 0.566), ge=0)
     prezzo_domestico_eur_kwh: Optional[float] = Field(default=None, ge=0, description="Tariffa energia ricaricata a casa del dipendente (ricarica ibrida). Se non specificato, usa lo stesso prezzo della ricarica privata aziendale.")
+    quota_ricarica_pubblica_pct: float = Field(default=10.0, ge=0, le=100, description=(
+        "Quota dell'energia delle auto caricata comunque alla colonnina pubblica (soste fuori sede): "
+        "entra nel risparmio del percorso guidato come nella chat (standard Y35 10%)."))
     prezzi_fasce: Optional[PrezziFasceIn] = Field(default=None, description=(
         "Flessibilita' energetica: prezzi per fascia oraria F1/F2/F3 dell'energia in sede. "
         "Assente = stesso prezzo (prezzo_privato) in tutte le ore, risultati invariati."))
@@ -442,9 +476,9 @@ class TCOPowertrainRequest(BaseModel):
     readiness_domestica_pct: float = Field(default=0.0, ge=0, le=100, description="Quota di ricarica a casa; puo' essere 0")
     copertura_aziendale_pct: float = Field(default=100.0, ge=0, le=100,
         description="Quota della ricarica non domestica fatta in sede (100 = infrastruttura aziendale, 0 = solo pubblica)")
-    prezzo_domestico_eur_kwh: float = Field(default=0.26, ge=0)
-    prezzo_aziendale_eur_kwh: float = Field(default=0.32, ge=0)
-    prezzo_pubblico_eur_kwh: float = Field(default=0.69, ge=0)
+    prezzo_domestico_eur_kwh: float = Field(default_factory=lambda: _ip("prezzo_energia_domestica_eur_kwh", 0.26), ge=0)
+    prezzo_aziendale_eur_kwh: float = Field(default_factory=lambda: _ip("prezzo_energia_aziendale_eur_kwh", 0.26), ge=0)
+    prezzo_pubblico_eur_kwh: float = Field(default_factory=lambda: _ip("prezzo_energia_pubblica_eur_kwh", 0.566), ge=0)
     quota_elettrica_phev_pct: float = Field(default=70.0, ge=0, le=100)
 
 
@@ -454,7 +488,7 @@ class BusinessCaseRequest(BaseModel):
     risparmio_a_regime_eur: float
     anni: int = Field(default=5, ge=1, le=30)
     rampa_adozione: list[float] = Field(default_factory=lambda: [0.30, 0.90, 1.00])
-    tasso_sconto_pct: float = Field(default=8.0, ge=0, le=30)  # = josa_core.utils.TASSO_SCONTO_DEFAULT
+    tasso_sconto_pct: float = Field(default=10.0, ge=0, le=30)  # = josa_core.utils.TASSO_SCONTO_DEFAULT
     capex_a_t0: bool = True
 
 
@@ -505,6 +539,9 @@ class OptimizeRequest(BaseModel):
     patience: int = Field(default=8, ge=1, le=50)
     max_steps: int = Field(default=100, ge=1, le=1000)
     carbon: CarbonAssumptionsIn = Field(default_factory=CarbonAssumptionsIn)
+    scelta_come_chat: bool = Field(default=False, description=(
+        "True: dopo l'ottimizzatore le colonnine si scelgono come nella chat (minimo che supera la "
+        "verifica settimanale, poi confronto a 5 anni solo AC / con DC). Usato dal percorso guidato."))
 
 
 class RankedSolution(BaseModel):
@@ -521,6 +558,7 @@ class OptimizeResponse(BaseModel):
     soluzioni: list[RankedSolution]
     nodi_esplorati: int
     ammissibili_trovate: int
+    scelta_colonnine: Optional[dict] = Field(default=None, description="Con scelta_come_chat: come si e' arrivati alla configurazione consigliata")
 
 
 class VehicleCostAssumptionsIn(BaseModel):
@@ -532,20 +570,22 @@ class VehicleCostAssumptionsIn(BaseModel):
     specialmente il prezzo di acquisto, il più variabile per modello/marca."""
     canone_diesel_mese_eur: float = Field(default=550.0, ge=0)
     canone_ev_mese_eur: float = Field(default=550.0, ge=0)
-    manutenzione_diesel_anno_eur: float = Field(default=800.0, ge=0)
-    manutenzione_ev_anno_eur: float = Field(default=504.0, ge=0)
+    # manutenzione: 0 come nella chat (regola Y35: entra solo se il cliente la paga e la indica;
+    # con il noleggio e' nel canone)
+    manutenzione_diesel_anno_eur: float = Field(default=0.0, ge=0)
+    manutenzione_ev_anno_eur: float = Field(default=0.0, ge=0)
     prezzo_acquisto_diesel_eur: float = Field(default=40000.0, ge=0)
     prezzo_acquisto_ev_eur: float = Field(default=63600.0, ge=0)
     incentivo_ev_eur: float = Field(default=5000.0, ge=0, description="Verificare sempre il bando attivo: soggetto a esaurimento fondi")
     valore_residuo_diesel_pct_5y: float = Field(default=37.2, ge=0, le=100)
     valore_residuo_ev_pct_5y: float = Field(default=46.1, ge=0, le=100)
-    costo_gestione_diesel_annuo_eur: float = Field(default=150.0, ge=0, description="Tempo/logistica rifornimento diesel — simmetrico al costo di gestione ricarica pubblica EV")
+    costo_gestione_diesel_annuo_eur: float = Field(default=0.0, ge=0, description="0 come nella chat (le ore perse contano solo per giustificare una DC). Tempo/logistica rifornimento diesel — simmetrico al costo di gestione ricarica pubblica EV")
     costo_restrizioni_diesel_annuo_eur: float = Field(default=0.0, ge=0, description="ZTL, congestion charge — 0 di default, valorizzare se la flotta opera in zone con restrizioni reali")
 
 
 class FinancialAssumptionsIn(BaseModel):
-    orizzonte_anni: int = Field(default=10, ge=1, le=30)
-    tasso_sconto_pct: float = Field(default=8.0, ge=0, le=30)  # = josa_core.utils.TASSO_SCONTO_DEFAULT
+    orizzonte_anni: int = Field(default=5, ge=1, le=30)   # VAN a 5 anni come la chat
+    tasso_sconto_pct: float = Field(default=10.0, ge=0, le=30)  # = josa_core.utils.TASSO_SCONTO_DEFAULT
     modalita: str = Field(default="leasing", description="'leasing' oppure 'acquisto'")
 
 

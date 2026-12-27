@@ -27,9 +27,40 @@ from . import schemas
 from datetime import date as _date
 
 
+def _espandi_fasce(g) -> list:
+    """Un gruppo con fasce di km (classi_km) diventa un gruppo per fascia: 'GRUPPO|1', ...
+
+    Le auto con wallbox si dividono tra le fasce in proporzione (resti piu' grandi), cosi' il
+    totale resta quello del gruppo; contemporanei_max in proporzione alle auto."""
+    fasce = [r for r in (g.classi_km or []) if r and int(r[0]) > 0]
+    n = int(g.n_veicoli)
+    if len(fasce) < 2 or n <= 0 or sum(int(r[0]) for r in fasce) != n:
+        return [g.model_copy(update={"classi_km": None})] if g.classi_km else [g]
+    casa = bool(g.ricarica_domestica) and g.pct_veicoli_con_casa is not None and not g.veicoli_con_casa
+    if casa:
+        n_casa = int(round(n * float(g.pct_veicoli_con_casa) / 100.0))
+        quote = [int(r[0]) * n_casa / n for r in fasce]
+        cc = [int(q) for q in quote]
+        for i in sorted(range(len(fasce)), key=lambda i: -(quote[i] - cc[i]))[:n_casa - sum(cc)]:
+            cc[i] += 1
+    out = []
+    for i, r in enumerate(fasce):
+        k = int(r[0])
+        upd = {"gruppo": f"{g.gruppo}|{i + 1}", "n_veicoli": k, "km_per_giro": float(r[1]), "classi_km": None,
+               "contemporanei_max": int(math.ceil(g.contemporanei_max * k / n)) if g.contemporanei_max else 0}
+        if casa:
+            upd["pct_veicoli_con_casa"] = 100.0 * cc[i] / k
+        if len(r) > 2 and r[2] and g.autonomia_elettrica_km is not None:
+            upd["autonomia_elettrica_km"] = float(r[2])
+            if g.autonomia_elettrica_km > 0:
+                upd["batteria_kwh"] = g.batteria_kwh * float(r[2]) / g.autonomia_elettrica_km
+        out.append(g.model_copy(update=upd))
+    return out
+
+
 def _groups_to_df(gruppi: list[schemas.FleetGroup]) -> pd.DataFrame:
     rows = []
-    for g in gruppi:
+    for g in [x for g0 in gruppi for x in _espandi_fasce(g0)]:
         # None -> NaN: il motore (fleet_events._yes_no) interpreta NaN come "usa la
         # policy globale", coerente con la semantica gia' presente in josa_core.
         ricarica_domestica_val = g.ricarica_domestica
@@ -472,6 +503,9 @@ def _build_gantt_settimanale(req: "schemas.SimulateRequest", config_vincente: di
 
 
 def run_simulate(req: "schemas.SimulateRequest", seed: int = 42, giorno: Optional[int] = None) -> dict:
+    _g, _p = applica_uso_auto(req.gruppi, req.policy)
+    if _g is not req.gruppi:
+        req = req.model_copy(update={"gruppi": _g, "policy": _p})
     hw_db = _hw_catalog_to_db(req.catalogo_hardware)
     events, vehicles_map, fleet_nv, fleet_km_day_total = _prepare_events(req.gruppi, req.policy, seed=seed)
 
@@ -504,7 +538,7 @@ def run_simulate(req: "schemas.SimulateRequest", seed: int = 42, giorno: Optiona
             "La potenza installata delle colonnine non è un vincolo: il DLM la limita dinamicamente."
         )
     k = res["kpi"]
-    _attach_carbon(k, req.gruppi, req.fuel, req.carbon, res.get("timeline_p"), req.policy.p_rete_kw)
+    _carbon = _attach_carbon(k, req.gruppi, req.fuel, req.carbon, res.get("timeline_p"), req.policy.p_rete_kw, req.energia)
     if getattr(req, "gantt_settimanale", False):
         gantt_veicoli = _build_gantt_settimanale(req, req.configurazione.quantita)
         gantt_orizzonte_h = 168.0
@@ -518,6 +552,7 @@ def run_simulate(req: "schemas.SimulateRequest", seed: int = 42, giorno: Optiona
         giornata = _build_giornata(events, vehicles_map, res, req, engine_cfg, hw_db)
     return {
         "giornata": giornata,
+        "carbon": _carbon,
         "config": res["config"],
         "kpi": k,
         "veicoli_totali": int(k.get("veh_total", 0)),
@@ -533,6 +568,9 @@ def run_simulate(req: "schemas.SimulateRequest", seed: int = 42, giorno: Optiona
 
 
 def run_optimize(req: "schemas.OptimizeRequest") -> dict:
+    _g, _p = applica_uso_auto(req.gruppi, req.policy)
+    if _g is not req.gruppi:
+        req = req.model_copy(update={"gruppi": _g, "policy": _p})
     hw_db = _hw_catalog_to_db(req.catalogo_hardware)
     events, vehicles_map, fleet_nv, fleet_km_day_total = _prepare_events(req.gruppi, req.policy)
 
@@ -589,7 +627,7 @@ def run_optimize(req: "schemas.OptimizeRequest") -> dict:
         _sess = int(_cap.get("sessions_total", 0))
         _n_col = max(1, sum(int(q) for q in r.get("config", {}).values()))
         _k = r.get("kpi", {})
-        _carbon = _attach_carbon(_k, req.gruppi, req.fuel, req.carbon, _tl_list, req.policy.p_rete_kw)
+        _carbon = _attach_carbon(_k, req.gruppi, req.fuel, req.carbon, _tl_list, req.policy.p_rete_kw, req.energia)
         return {
             "config": r.get("config", {}),
             "kpi": _k,
@@ -927,8 +965,11 @@ def _tco_from_kpi(k: dict, fleet_km_day_total: float, req_fuel, req_energia, veh
         prezzo_energia_pubblico_eur_kwh=req_energia.prezzo_pubblico_eur_kwh,
         infra_capex_eur=float(k.get("c_cap", 0.0)),
         infra_om_annuo_eur=float(k.get("mnt", 0.0)),
-        staff_ext_annuo_eur=float(k.get("staff_ext", 0.0)),
+        # ore perse fuori dal risparmio, come la chat (contano solo per giustificare una DC)
+        staff_ext_annuo_eur=0.0,
         vehicle_costs=vc, financial=fin,
+        k_iva=float(k.get("k_iva_non_detraibile", 1.0)),
+        risparmio_extra_annuo_eur=float(k.get("differenza_uso_auto_eur_anno", 0.0)),
         e_home_kwh_g=float(k.get("e_home_private", 0.0)),
         carburante_phev_annuo_eur=float(k.get("costo_carburante_phev_anno", 0.0)),
         # senza tariffa domestica la casa paga il prezzo privato unico, non quello per fasce della sede
@@ -1015,6 +1056,7 @@ def _breakeven_from_tco(raw_tco_result, k: dict, req_energia, financial_in) -> d
         prezzo_energia_privato_eur_kwh=_prezzo_sede(k, req_energia),
         prezzo_energia_pubblico_eur_kwh=req_energia.prezzo_pubblico_eur_kwh,
         orizzonte_anni=financial_in.orizzonte_anni,
+        k_iva=float(k.get("k_iva_non_detraibile", 1.0)),
     )
     return {
         "stato": be.stato,
@@ -1042,6 +1084,9 @@ def run_scenario_compare(req: "schemas.ScenarioCompareRequest") -> dict:
     (opzionalmente) i benchmark standard 1:1/1:2/1:4 — per ciascuno, KPI
     operativi, impatto TCO/ROI e piano di ricarica giornaliero (timeline_p).
     """
+    _g, _p = applica_uso_auto(req.gruppi, req.policy)
+    if _g is not req.gruppi:
+        req = req.model_copy(update={"gruppi": _g, "policy": _p})
     hw_db = _hw_catalog_to_db(req.catalogo_hardware)
     events, vehicles_map, fleet_nv, fleet_km_day_total = _prepare_events(req.gruppi, req.policy)
 
@@ -1102,7 +1147,7 @@ def run_scenario_compare(req: "schemas.ScenarioCompareRequest") -> dict:
         if res is None:
             return
         k = res["kpi"]
-        _carbon = _attach_carbon(k, req.gruppi, req.fuel, req.carbon, res.get("timeline_p"), req.policy.p_rete_kw)
+        _carbon = _attach_carbon(k, req.gruppi, req.fuel, req.carbon, res.get("timeline_p"), req.policy.p_rete_kw, req.energia)
         scenari_k_by_key[key] = k
         capex = float(k.get("c_cap", 0.0))
         ammissibile = capex > 0 and capex <= req.budget_max_eur and optimizer.hard_constraints_ok(ctx, cfg)
@@ -1322,7 +1367,16 @@ def _carburante_phev(kpi: dict, gruppi, fuel_in) -> None:
     della flotta elettrificata. Prima il risparmio la ignorava (tutti i km come evitati)."""
     if "costo_carburante_phev_anno" in kpi:
         return
-    groups = carbon.activities_from_groups(gruppi, fuel_in.diesel_km_l)
+    # fascia per fascia, come la simulazione: un'auto da 90 km con 60 km di batteria fa 30 km a
+    # benzina anche se la media del gruppo sta dentro la batteria
+    espansi = []
+    for g in gruppi:
+        if (g.uso_auto or g.km_anno) and not g.classi_km and float(g.giri_per_veicolo_giorno or 1) <= 1 and g.n_veicoli > 0:
+            fasce, _ = _fasce_uso(g)
+            if len(fasce) > 1:
+                g = g.model_copy(update={"classi_km": [[c, k] for c, k, _ in fasce]})
+        espansi.extend(_espandi_fasce(g))
+    groups = carbon.activities_from_groups(espansi, fuel_in.diesel_km_l)
     prezzo = float(getattr(fuel_in, "benzina_eur_l", None) or fuel_in.diesel_eur_l)
     litri_g = sum(g.km_termici_phev * g.l100km_benzina_phev / 100.0 for g in groups)
     costo = litri_g * prezzo * simulation_mod.GIORNI_ANNO
@@ -1336,13 +1390,155 @@ def _carburante_phev(kpi: dict, gruppi, fuel_in) -> None:
             kpi["costo_ev_anno"] = float(kpi["costo_ev_anno"]) + costo
 
 
-def _attach_carbon(kpi: dict, gruppi, fuel_in, carbon_in, timeline_p_kw=None, p_rete_kw=None) -> dict:
+def _fasce_uso(g) -> list:
+    """Percorso guidato: fasce di auto del gruppo con l'uso dell'auto, come la chat.
+    [(auto, km del giorno tipo, giorni dell'anno della fascia)]."""
+    from josa_core import uso_auto as _ua
+    uso = _ua.normalizza(g.uso_auto) or _ua.uso_standard()
+    giorni = int(simulation_mod.GIORNI_ANNO)
+    km_g = float(g.km_per_giro) * max(1.0, float(g.giri_per_veicolo_giorno or 1.0))
+    if g.km_anno and not g.km_per_giro:
+        km_g = _ua.km_giorno_da_anno(uso, float(g.km_anno), giorni)
+    gt = _ua.giorni_tipo(uso, km_g, giorni, float(g.km_anno) if g.km_anno else None)
+    return [(c, km_g * f, _ua.scala(gt, f)) for c, f in _ua.fasce_standard(int(g.n_veicoli))], uso
+
+
+def applica_uso_auto(gruppi, policy):
+    """Percorso guidato: i gruppi con l'uso dell'auto (o i km annui) prendono le stesse regole
+    della chat: auto con km diversi (fasce) e, nella verifica settimanale, il lunedi' dei km del
+    weekend e i rientri dalle trasferte. Solo gruppi con un giro al giorno (auto dei dipendenti)."""
+    from josa_core import uso_auto as _ua
+    if not any((g.uso_auto or g.km_anno) and not g.classi_km for g in gruppi):
+        return gruppi, policy
+    nuovi, speciali = [], dict(policy.giorni_speciali or {})
+    for g in gruppi:
+        if not (g.uso_auto or g.km_anno) or g.classi_km or float(g.giri_per_veicolo_giorno or 1) > 1 or g.n_veicoli <= 0:
+            nuovi.append(g)
+            continue
+        fasce, uso = _fasce_uso(g)
+        upd = {}
+        if g.km_anno and not g.km_per_giro:
+            upd["km_per_giro"] = sum(c * k for c, k, _ in fasce) / g.n_veicoli
+        bev = g.autonomia_elettrica_km is None
+        if len(fasce) > 1:
+            upd["classi_km"] = [[c, round(_ua.km_in_sede_bev(k) if bev else k, 2)] for c, k, _ in fasce]
+        for i, (c, k, gt) in enumerate(fasce):
+            sp = _ua.giorni_speciali(uso, gt)
+            sp = _ua.speciali_bev(sp) if bev else _ua.speciali_phev(sp, g.autonomia_elettrica_km)
+            if sp:
+                speciali[f"{g.gruppo}|{i + 1}" if len(fasce) > 1 else g.gruppo] = sp
+        nuovi.append(g.model_copy(update=upd) if upd else g)
+    return nuovi, policy.model_copy(update={"giorni_speciali": speciali or None})
+
+
+def _uso_annuo(kpi: dict, gruppi, fuel_in, energia) -> tuple:
+    """Percorso guidato: con l'uso dell'auto il risparmio conta tutti i km dell'anno (weekend,
+    trasferte) con la stessa regola della chat (josa_core.uso_auto.anno_auto): si aggiunge al
+    risparmio del giorno simulato la differenza tra l'anno e il giorno tipo x giorni lavorativi.
+    Ritorna (gruppi e kpi per la CO2 con i km dell'anno)."""
+    from josa_core import uso_auto as _ua
+    usati = [g for g in gruppi if (g.uso_auto or g.km_anno) and float(g.giri_per_veicolo_giorno or 1) <= 1 and g.n_veicoli > 0]
+    if not usati or energia is None or "uso_auto_annuo" in kpi:
+        return gruppi, kpi
+    giorni = int(simulation_mod.GIORNI_ANNO)
+    p_sede = float(energia.prezzo_privato_eur_kwh)
+    econ = {"prezzo_energia_domestica_eur_kwh": float(energia.prezzo_domestico_eur_kwh or p_sede),
+            "prezzo_energia_aziendale_eur_kwh": p_sede,
+            "prezzo_energia_pubblica_eur_kwh": float(energia.prezzo_pubblico_eur_kwh),
+            "quota_ricarica_pubblica_pct": float(getattr(energia, "quota_ricarica_pubblica_pct", 0.0) or 0.0)}
+    q_pub = econ["quota_ricarica_pubblica_pct"] / 100.0
+    p_mix = (1.0 - q_pub) * p_sede + q_pub * float(energia.prezzo_pubblico_eur_kwh)
+    p_casa_wb = (1.0 - q_pub) * econ["prezzo_energia_domestica_eur_kwh"] + q_pub * float(energia.prezzo_pubblico_eur_kwh)
+    l_km = 1.0 / float(fuel_in.diesel_km_l)
+    p_benz = float(getattr(fuel_in, "benzina_eur_l", None) or fuel_in.diesel_eur_l)
+    delta, kwh_anno, kwh_piatto, det = 0.0, 0.0, 0.0, []
+    nuovi = []
+    for g in gruppi:
+        if g not in usati:
+            nuovi.append(g)
+            continue
+        fasce, uso = _fasce_uso(g)
+        tipo = "PHEV" if g.autonomia_elettrica_km is not None else "BEV"
+        gd = {"consumo_kwh_km": g.consumo_kwh_km, "autonomia_elettrica_km": g.autonomia_elettrica_km}
+        l100_b = float(g.consumo_benzina_l100km or 7.4)
+        w = (float(g.pct_veicoli_con_casa or 0) / 100.0) if g.ricarica_domestica else 0.0
+        km_a = km_el = 0.0
+        for c, k, gt in fasce:
+            for con_wb, q in ((True, w), (False, 1.0 - w)):
+                if q <= 0:
+                    continue
+                a = _ua.anno_auto(tipo, gt, gd, con_wb, None, p_mix if not con_wb else p_casa_wb, econ)
+                b = _ua.anno_auto(tipo, [(k, giorni, "lavoro")], gd, con_wb, None, p_mix if not con_wb else p_casa_wb, econ)
+                d_carb = (a["km"] - b["km"]) * l_km * float(fuel_in.diesel_eur_l)
+                d_phev = (a["km_carb"] - b["km_carb"]) * l100_b / 100.0 * p_benz
+                delta += c * q * (d_carb - (a["eur_kwh"] - b["eur_kwh"]) - d_phev)
+                kwh_anno += c * q * a["kwh"]
+                kwh_piatto += c * q * b["kwh"]
+                km_a += c * q * a["km"]
+                km_el += c * q * a["km_el"]
+        n = float(g.n_veicoli)
+        det.append({"gruppo": g.gruppo, "uso_auto": uso, "km_anno_per_auto": round(km_a / n),
+                    "km_elettrici_anno_per_auto": round(km_el / n), "fasce": [[c, round(k, 1)] for c, k, _ in fasce]})
+        upd = {"km_per_giro": km_a / n / giorni, "giri_per_veicolo_giorno": 1, "classi_km": None}
+        if tipo == "PHEV":
+            upd["autonomia_elettrica_km"] = km_el / n / giorni
+        nuovi.append(g.model_copy(update=upd))
+    kpi["risp"] = float(kpi.get("risp", 0.0)) + delta
+    if "risp_teorico" in kpi:
+        kpi["risp_teorico"] = float(kpi["risp_teorico"]) + delta
+    kpi["uso_auto_annuo"] = {"differenza_risparmio_eur_anno": round(delta), "gruppi": det, "_delta": delta}
+    k_co2 = dict(kpi)
+    r = kwh_anno / kwh_piatto if kwh_piatto else 1.0
+    for x in ("e_int", "e_home_private", "e_ext", "e_unserved"):
+        if k_co2.get(x) is not None:
+            k_co2[x] = float(k_co2[x]) * r
+    return nuovi, k_co2
+
+
+def _allinea_risparmio(kpi: dict, fuel_in, energia) -> None:
+    """Percorso guidato: risparmio con le stesse regole della chat (app.chat_analysis._risparmio_annuo).
+    - IVA non detraibile su carburante ed energia (default 60% dell'IVA, auto a uso promiscuo);
+    - energia caricata a casa al prezzo domestico (prima era gratis);
+    - energia non servita dalla sede alla ricarica pubblica (e_ext gia' la comprende);
+    - ore perse fuori dal risparmio: contano solo per giustificare una DC (regola Pasquale);
+    - manutenzione delle colonnine dentro, manutenzione delle auto fuori (come la chat)."""
+    if energia is None or "k_iva_non_detraibile" in kpi or "costo_carburante_anno" not in kpi:
+        return
+    det = float(getattr(fuel_in, "iva_detraibile_pct", 40.0))
+    k_iva = 1.0 + 0.22 * (1.0 - det / 100.0)
+    giorni = float(simulation_mod.GIORNI_ANNO)
+    p_dom = float(energia.prezzo_domestico_eur_kwh if energia.prezzo_domestico_eur_kwh is not None
+                  else energia.prezzo_privato_eur_kwh)
+    q_pub = float(getattr(energia, "quota_ricarica_pubblica_pct", 0.0) or 0.0) / 100.0
+    p_mix = (1.0 - q_pub) * _prezzo_sede(kpi, energia) + q_pub * float(energia.prezzo_pubblico_eur_kwh)
+    energia_y = (float(kpi.get("e_int", 0.0)) * p_mix
+                 + float(kpi.get("e_ext", 0.0)) * float(energia.prezzo_pubblico_eur_kwh)
+                 + float(kpi.get("e_home_private", 0.0)) * ((1.0 - q_pub) * p_dom + q_pub * float(energia.prezzo_pubblico_eur_kwh))) * giorni
+    energia_y += float(kpi.get("costo_carburante_phev_anno", 0.0))
+    d_uso = float((kpi.get("uso_auto_annuo") or {}).get("_delta", 0.0))
+    carb = float(kpi["costo_carburante_anno"])
+    nuovo = (carb - energia_y + d_uso) * k_iva - float(kpi.get("mnt", 0.0))
+    diff = nuovo - float(kpi.get("risp", 0.0))
+    kpi["risp"] = nuovo
+    if "risp_teorico" in kpi:
+        kpi["risp_teorico"] = float(kpi["risp_teorico"]) + diff
+    kpi["costo_carburante_anno"] = carb * k_iva
+    kpi["costo_ev_anno"] = energia_y * k_iva + float(kpi.get("mnt", 0.0))
+    kpi["k_iva_non_detraibile"] = k_iva
+    kpi["iva_detraibile_pct"] = det
+    kpi["prezzo_domestico_eur_kwh"] = p_dom
+    kpi["differenza_uso_auto_eur_anno"] = d_uso * k_iva
+
+
+def _attach_carbon(kpi: dict, gruppi, fuel_in, carbon_in, timeline_p_kw=None, p_rete_kw=None, energia=None) -> dict:
     _carburante_phev(kpi, gruppi, fuel_in)
     """Sostituisce il KPI 'co2' (prima: solo gasolio evitato allo scarico) con la
     riduzione netta del modulo Carbon Accounting. Il vecchio valore resta in
     'co2_lorda_scarico' per confronto. Aggiunge 'sustainability' (score 0-100,
     blocco separato). Restituisce la sintesi carbon."""
-    res = _carbon_from_kpi(kpi, gruppi, fuel_in, carbon_in, timeline_p_kw)
+    gruppi_co2, kpi_co2 = _uso_annuo(kpi, gruppi, fuel_in, energia)
+    _allinea_risparmio(kpi, fuel_in, energia)
+    res = _carbon_from_kpi(kpi_co2, gruppi_co2, fuel_in, carbon_in, timeline_p_kw)
     try:
         kpi["sustainability"] = _sustainability_from(kpi, res, gruppi, fuel_in, timeline_p_kw, p_rete_kw)
     except Exception as exc:  # lo score non deve mai bloccare la simulazione
@@ -1480,6 +1676,46 @@ def run_carbon_evidence(req: "schemas.CarbonEvidenceRequest", tool_version: str)
 GIORNI_SETTIMANA = ["Lun", "Mar", "Mer", "Gio", "Ven"]
 
 
+def _dividi_gruppo_giorno(g, giorno) -> list:
+    """Divide un gruppo per un giorno della verifica settimanale (policy.giorni_speciali).
+
+    Le auto con ricarica a casa restano con i km del gruppo; quelle senza ricarica a casa si
+    dividono nelle quote [quota, km] del giorno (es. il lunedi' ricaricano in sede i km del
+    weekend), il resto resta ai km del gruppo. Stessa simulazione di permanenza e bilanciamento."""
+    n = int(g.n_veicoli)
+    if n <= 0:
+        return [g]
+    casa = bool(g.ricarica_domestica) and (g.pct_veicoli_con_casa or 0.0) > 0
+    n_casa = int(round(n * float(g.pct_veicoli_con_casa or 0.0) / 100.0)) if casa else 0
+    n_senza = n - n_casa
+    parti = []                                   # (n, km, con_casa)
+    if n_casa:
+        parti.append((n_casa, g.km_per_giro, True))
+    assegnati = 0
+    for quota, km in giorno:
+        k = int(round(n_senza * max(0.0, float(quota))))
+        k = min(k, n_senza - assegnati)
+        if k > 0:
+            parti.append((k, float(km), False))
+            assegnati += k
+    if n_senza - assegnati > 0:
+        parti.append((n_senza - assegnati, g.km_per_giro, False))
+    if len(parti) == 1:
+        # tutte le auto senza wallbox con gli stessi km del giorno speciale (prima restava il giorno
+        # tipo: il lunedi' non si vedeva nei gruppi senza ricarica a casa)
+        k, km, _ = parti[0]
+        return [g] if abs(km - g.km_per_giro) < 1e-9 else [g.model_copy(update={"km_per_giro": km})]
+    out = []
+    for i, (k, km, con_casa) in enumerate(parti):
+        out.append(g.model_copy(update={
+            "gruppo": f"{g.gruppo}_{i + 1}", "n_veicoli": k, "km_per_giro": km,
+            "contemporanei_max": int(math.ceil(g.contemporanei_max * k / n)) if g.contemporanei_max else 0,
+            "pct_veicoli_con_casa": (100.0 if con_casa else 0.0) if casa else g.pct_veicoli_con_casa,
+            "veicoli_con_casa": None,
+        }))
+    return out
+
+
 def run_weekly_check(req: "schemas.WeeklyCheckRequest") -> dict:
     """Verifica settimanale della configurazione con tolleranza tra veicoli e sensitivita'.
 
@@ -1488,6 +1724,9 @@ def run_weekly_check(req: "schemas.WeeklyCheckRequest") -> dict:
     estrazione casuale diversa. La copertura di un giorno e' copertura_reale_pct del
     motore. Esito: media >= soglia_media_pct (C1) e 5o percentile dei giorni >=
     soglia_giorni_peggiori_pct (C5)."""
+    _g, _p = applica_uso_auto(req.gruppi, req.policy)
+    if _g is not req.gruppi:
+        req = req.model_copy(update={"gruppi": _g, "policy": _p})
     import numpy as np
 
     hw_db = _hw_catalog_to_db(req.catalogo_hardware)
@@ -1516,13 +1755,19 @@ def run_weekly_check(req: "schemas.WeeklyCheckRequest") -> dict:
         for w in range(req.settimane):
             for d, fattore in enumerate(profilo):
                 gruppi = []
-                for g in req.gruppi:
+                for g in [x for g0 in req.gruppi for x in _espandi_fasce(g0)]:
                     base = 100.0 if g.probabilita_utilizzo_pct is None else float(g.probabilita_utilizzo_pct)
                     pres = 100.0 if sc.presenza_piena else min(100.0, base * float(fattore))
-                    gruppi.append(g.model_copy(update={
+                    g_giorno = g.model_copy(update={
                         "km_per_giro": g.km_per_giro * sc.moltiplicatore_km,
                         "probabilita_utilizzo_pct": pres,
-                    }))
+                    })
+                    # lo scenario "Km +50% (picco)" e' gia' un giorno pesante: i giorni speciali
+                    # (lunedi' dopo il weekend, rientri da trasferta) non si sommano sopra
+                    righe = (req.policy.giorni_speciali or {}).get(g.gruppo) if sc.moltiplicatore_km == 1 else None
+                    giorno = righe[d] if righe and d < len(righe) else None
+                    gruppi.extend(_dividi_gruppo_giorno(g_giorno, giorno)
+                                  if giorno else [g_giorno])
                 events, vehicles_map, _, fleet_km_day_total = _prepare_events(
                     gruppi, req.policy, seed=1000 * w + d + 1)
                 res = simulazione_soc(

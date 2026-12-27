@@ -1,0 +1,14 @@
+{
+  "descrizione": "PUN medio mensile (Prezzo Unico Nazionale, dal 2025 PUN Index GME), mercato del giorno prima, EUR/MWh. Serve al prezzo standard dell'energia in azienda e a casa, aggiornato ogni 3 mesi (josa_core/prezzo_standard.py). Aggiungere qui ogni mese chiuso: il tool usa i nuovi valori alla data di aggiornamento.",
+  "fonte": "GME, esiti MGP, medie mensili del PUN (riprese da ameconviene.it/pun-storico)",
+  "url": "https://www.mercatoelettrico.org/it-it/Home/Esiti/Elettricita/MGP/Esiti/PUN",
+  "aggiornato_al": "2026-12-26",
+  "eur_mwh": {
+    "2025-01": 143.03, "2025-02": 150.36, "2025-03": 120.55, "2025-04": 99.85,
+    "2025-05": 93.58, "2025-06": 111.78, "2025-07": 113.13, "2025-08": 108.79,
+    "2025-09": 109.08, "2025-10": 111.04, "2025-11": 117.09, "2025-12": 115.49,
+    "2026-01": 132.66, "2026-02": 114.41, "2026-03": 143.40, "2026-04": 119.47,
+    "2026-05": 119.35, "2026-06": 132.50, "2026-07": 157.04, "2026-08": 180.00,
+    "2026-09": 207.54, "2026-10": 230.82, "2026-11": 248.85
+  }
+}

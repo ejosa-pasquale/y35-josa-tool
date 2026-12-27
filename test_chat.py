@@ -20,7 +20,7 @@ assert all("casa" not in h["nome"].lower() for h in p["catalogo_hardware"])
 assert p["policy"]["hybrid_private_home_charging"] and p["gruppi"][0]["pct_veicoli_con_casa"] == 60
 p = profile_to_analysis_payload(dict(BASE, n_phev=10, n_bev=5, pct_casa=60))
 ac = next(h for h in p["catalogo_hardware"] if h["nome"] == "Colonnina AC trifase")
-assert ac["costo_acquisto_eur"] + ac["costo_installazione_eur"] == 2500
+assert abs(ac["costo_acquisto_eur"] + ac["costo_installazione_eur"] - 2500 / 1.22) < 0.02   # listino 2.500 EUR IVA inclusa
 print("[chat] wallbox domestiche fuori dal catalogo di sede, punto AC 2.500 EUR")
 
 # --- 2. Mix PHEV/BEV: due gruppi con i parametri calibrati ---
@@ -40,7 +40,7 @@ print("[chat] mix PHEV/BEV in due gruppi con batteria e consumi calibrati")
 # --- 3. Niente valori nascosti ---
 p = profile_to_analysis_payload(dict(BASE, n_bev=8))
 assert p["budget_max_eur"] == BUDGET_SENZA_VINCOLO_EUR and not p["budget_indicato"]
-assert any("energia in azienda: 0.32" in x and "ipotesi standard Y35" in x for x in p["ipotesi"])
+assert any("energia in azienda: 0.26" in x and "ipotesi standard Y35, senza IVA" in x for x in p["ipotesi"])
 p = profile_to_analysis_payload(dict(BASE, n_bev=8, budget_eur=50000, prezzo_energia_aziendale_eur_kwh=0.25))
 assert p["budget_max_eur"] == 50000 and not any("energia in azienda" in x for x in p["ipotesi"])
 try:
@@ -80,8 +80,9 @@ assert 13 <= n_ac <= 16 and s["verifica_settimanale"]["superata"]
 # normale (ogni sede supera la verifica) e mostra il caso peggiore come stress test.
 sedi_b = [("Sede 1", 69, 48.5, 66, 10), ("Sede 2", 61, 61.7, 35, 20), ("Sede 3", 57, 88.5, 30, 5),
           ("Sede 4", 28, 69.9, 35, 0), ("Sede 5", 22, 54.3, 30, 0)]
+# km uguali per auto della sede, come il report Beko (i km diversi tra le auto: test_km_tra_auto.py)
 out = run_chat_analysis(dict(profilo="Office", finestra_inizio="09:00", finestra_fine="17:00", p_rete_kw=100,
-                             prezzo_carburante_eur_l=2.19,
+                             prezzo_carburante_eur_l=2.19, km_dispersione_cv=0,
                              sedi=[dict(nome=n, autonomia_elettrica_km_phev=70.6, n_phev=round(v * .63), n_bev=round(v * .27), km_giornalieri=km,
                                         pct_casa=r, punti_ac_esistenti=e) for n, v, km, r, e in sedi_b]))
 gr = out["gruppo"]
@@ -91,7 +92,7 @@ print(f"[caso B] chat: {gr['punti_ac']} AC totali nel giorno normale ({gr['punti
 assert gr["tutte_verificate"], "con la ricarica a casa parziale ogni sede deve superare la verifica"
 assert all("Wallbox" not in k for s in out["sedi"] for k in s["configurazione_raccomandata"])
 assert abs(st["punti_ac_necessari"] - 85) / 85 <= 0.15 and st["punti_ac_in_piu"] > 0
-assert gr["punti_ac_nuovi"] < gr["punti_ac"] and gr["capex_hardware_eur"] == 2500 * gr["punti_ac_nuovi"]
+assert gr["punti_ac_nuovi"] < gr["punti_ac"] and abs(gr["capex_hardware_eur"] - 2049.18 * gr["punti_ac_nuovi"]) < 1
 
 # --- 7. Orario di partenza: con le auto che la sera vanno via la ricarica finisce entro la finestra ---
 from app import schemas, engine
@@ -132,7 +133,8 @@ CAT_C = [{"nome": "Colonnina AC trifase", "potenza_kw": 22.0, "costo_acquisto_eu
           "costo_manutenzione_eur_anno": 0.0},
          {"nome": "DC 30kW", "potenza_kw": 30.0, "costo_acquisto_eur": 11000.0, "costo_installazione_eur": 6000.0,
           "costo_manutenzione_eur_anno": 0.0}]
-caso_c = dict(profilo="Office", finestra_inizio="08:30", finestra_fine="16:30", notte_in_sede=False,
+# carburante_iva_inclusa=False: confronto alla pari con il report del caso C, che usa spesa e prezzo cosi' come sono
+caso_c = dict(carburante_iva_inclusa=False, iva_detraibile_pct=100, costo_wallbox_casa_eur=1500, km_dispersione_cv=0, profilo="Office", finestra_inizio="08:30", finestra_fine="16:30", notte_in_sede=False,
               prezzo_energia_aziendale_eur_kwh=0.25, prezzo_energia_domestica_eur_kwh=0.25,
               prezzo_energia_pubblica_eur_kwh=0.65, prezzo_carburante_eur_l=2.20, presenza_pct=90,
               consumo_kwh_km_bev=0.20, consumo_kwh_km_phev=0.20, quota_ricarica_pubblica_pct=10,
@@ -153,7 +155,9 @@ assert g["n_wallbox_casa"] == 22 and g["capex_hardware_eur"] + g["capex_wallbox_
 assert g["infrastruttura_eur"] > 0
 assert abs(g["capex_eur"] - (g["capex_hardware_eur"] + g["capex_wallbox_casa_eur"] + g["infrastruttura_eur"])) < 1
 assert abs(g["risparmio_a_regime_eur"] - 71128) / 71128 <= 0.10
-assert s1["economia"]["quota_elettrica_phev_pct"] == 75.0  # 12 kWh / 0,20 = 60 km su 80
+# 12 kWh / 0,20 = 60 km su 80 (75%), meno i km che la sede non riesce a caricare a chi non ha la wallbox
+u = s1["fattibilita"]["quota_non_servita"]
+assert abs(s1["economia"]["quota_elettrica_phev_pct"] - 75.0 * (1 - u * 0.5)) <= 0.1
 assert s1["economia"]["base_carburante"] == "spesa reale"
 assert s1["economia"]["veicoli_nel_risparmio"] == 35       # i 3 plug-in gia' in flotta restano fuori
 assert bc["da_calendario_nlt"] and bc["rampa_adozione"][0] < 0.30 and len(bc["capex_per_anno_eur"]) > 1
@@ -178,5 +182,24 @@ out = run_chat_analysis(dict(n_phev=10, n_bev=4, km_giornalieri=60, finestra_ini
 s = out["sedi"][0]
 n_tot = s["configurazione_raccomandata"].get("Colonnina AC trifase", 0)
 assert s["punti_nuovi"].get("Colonnina AC trifase", 0) == max(0, n_tot - 3)
-assert s["capex_hardware_eur"] == 2500 * max(0, n_tot - 3)
+assert abs(s["capex_hardware_eur"] - 2049.18 * max(0, n_tot - 3)) < 1
 print(f"[chat] punti esistenti: totale {n_tot} AC, 3 gia' installati, CAPEX solo sui {n_tot - 3} nuovi")
+
+# --- IVA sul carburante del cliente: tolta una volta sola, dichiarata nelle ipotesi ---
+from josa_core.chat_engine import parametri_economici, STANDARD_Y35
+e, ip = parametri_economici(dict(prezzo_carburante_eur_l=2.196))
+assert abs(e["prezzo_carburante_eur_l"] - 1.8) < 1e-6 and e["carburante_iva_scorporata"]
+assert any("IVA sul carburante del cliente" in x and "non ha detto" in x for x in ip)
+e, ip = parametri_economici(dict(prezzo_carburante_eur_l=1.557, carburante_iva_inclusa=False))
+assert e["prezzo_carburante_eur_l"] == 1.557 and not e["carburante_iva_scorporata"]
+e, ip = parametri_economici(dict(sedi=[dict(spesa_carburante_eur_anno=12200)]))
+assert e["carburante_iva_scorporata"] and e["prezzo_carburante_eur_l"] == STANDARD_Y35["prezzo_carburante_eur_l"]
+print("OK: IVA sul carburante del cliente")
+
+# IVA non detraibile su carburante ed energia: 40% detraibile (uso promiscuo) per default, 100% se strumentali
+e, ip = parametri_economici({})
+assert e["iva_detraibile_pct"] == 40 and abs(e["k_iva_non_detraibile"] - 1.132) < 1e-9
+assert any("detraibile al 40%" in x for x in ip)
+e, ip = parametri_economici(dict(iva_detraibile_pct=100))
+assert e["k_iva_non_detraibile"] == 1.0
+print("OK: IVA non detraibile")

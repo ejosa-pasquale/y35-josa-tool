@@ -1659,6 +1659,14 @@
       </div>
       <div class="row">
         <div><label>Km medi giornalieri (andata+ritorno)</label><input type="number" id="dip_km" value="40"></div>
+        <div><label>Come usano l'auto i conducenti</label>
+          <select id="dip_uso_auto">
+            <option value="casa_lavoro">Solo casa-lavoro</option>
+            <option value="promiscuo" selected>Promiscuo (anche weekend e ferie)</option>
+            <option value="commerciale">Commerciale (trasferte)</option>
+          </select></div>
+        <div><label>Km all'anno per auto (se li conosci)</label><input type="number" id="dip_km_anno" placeholder="es. 25000" min="0"
+          title="Totale dell'anno di una auto, weekend e trasferte compresi (contratto di noleggio o contachilometri)"></div>
         <div><label>Batteria media (kWh)</label><input type="number" id="dip_batteria" value="60"></div>
       </div>
       <div class="row">
@@ -1675,7 +1683,7 @@
           <input type="number" id="dip_pct_casa" value="0" min="0" max="100"
             oninput="updateWallboxCasaPreview()">
           <div style="font-size:11px;color:var(--text-faint);margin-top:3px;" id="wallboxCasaNote">
-            Le wallbox domestiche (€1.500 cad.) vengono incluse nel budget totale e mostrate nel Gantt.
+            Le wallbox domestiche (€1.639 cad.) vengono incluse nel budget totale e mostrate nel Gantt.
           </div>
         </div>
       </div>
@@ -1774,6 +1782,14 @@
       <div class="row">
         <div><label>Numero di veicoli ibridi</label><input type="number" id="ibr_numero" value="10"></div>
         <div><label>Km medi giornalieri (A/R)</label><input type="number" id="ibr_km" value="60"></div>
+        <div><label>Come usano l'auto i conducenti</label>
+          <select id="ibr_uso_auto">
+            <option value="casa_lavoro">Solo casa-lavoro</option>
+            <option value="promiscuo" selected>Promiscuo (anche weekend e ferie)</option>
+            <option value="commerciale">Commerciale (trasferte)</option>
+          </select></div>
+        <div><label>Km all'anno per auto (se li conosci)</label><input type="number" id="ibr_km_anno" placeholder="es. 25000" min="0"
+          title="Totale dell'anno di una auto, weekend e trasferte compresi (contratto di noleggio o contachilometri)"></div>
       </div>
       <div class="row">
         <div><label>Autonomia elettrica (km)</label><input type="number" id="ibr_autonomia" value="50" title="Range solo elettrico prima che entri il motore benzina"></div>
@@ -1959,16 +1975,16 @@
       <details class="advanced">
         <summary>Avanzato (manutenzione, valore residuo, orizzonte)</summary>
         <div class="row tight">
-          <div><label>Manutenzione Diesel (€/anno)</label><input type="number" id="fin_mnt_diesel" value="800"></div>
-          <div><label>Manutenzione EV (€/anno)</label><input type="number" id="fin_mnt_ev" value="504"></div>
+          <div><label>Manutenzione Diesel (€/anno)</label><input type="number" id="fin_mnt_diesel" value="0"></div>
+          <div><label>Manutenzione EV (€/anno)</label><input type="number" id="fin_mnt_ev" value="0"></div>
         </div>
         <div class="row tight">
           <div><label>Valore residuo Diesel 5y (%)</label><input type="number" id="fin_residuo_diesel" value="37.2"></div>
           <div><label>Valore residuo EV 5y (%)</label><input type="number" id="fin_residuo_ev" value="46.1"></div>
         </div>
         <div class="row tight">
-          <div><label>Orizzonte analisi (anni)</label><input type="number" id="fin_orizzonte" value="10"></div>
-          <div><label>Tasso di sconto (%)</label><input type="number" id="fin_tasso_sconto" value="8"></div>
+          <div><label>Orizzonte analisi (anni)</label><input type="number" id="fin_orizzonte" value="5"></div>
+          <div><label>Tasso di sconto (%)</label><input type="number" id="fin_tasso_sconto" value="10"></div>
           <div><label>Prezzo energia domestica (€/kWh)</label><input type="number" step="0.01" id="fin_prezzo_domestico" placeholder="= prezzo privato se vuoto"></div>
         </div>
       </details>
@@ -2075,8 +2091,8 @@
             </div>
             <div class="row">
               <div><label>Buffer aziendale %</label><input type="number" id="s_buffer_pct" value="30"></div>
-              <div><label>Prezzo privato €/kWh</label><input type="number" step="0.01" id="s_prezzo_priv" value="0.25"></div>
-              <div><label>Prezzo pubblico €/kWh</label><input type="number" step="0.01" id="s_prezzo_pub" value="0.55"></div>
+              <div><label>Prezzo privato €/kWh senza IVA</label><input type="number" step="0.01" id="s_prezzo_priv" value="0.26"></div>
+              <div><label>Prezzo pubblico €/kWh senza IVA</label><input type="number" step="0.01" id="s_prezzo_pub" value="0.566"></div>
             </div>
             <div class="check-row"><input type="checkbox" id="s_hybrid"><label style="margin:0;text-transform:none;font-size:13px;">Considera ricarica domestica (solo per veicoli con wallbox impostato in Flotta)</label></div>
           </details>
@@ -2996,6 +3012,8 @@ function applyDipendentiForm() {
     // Le auto dei dipendenti escono all'orario di uscita: la ricarica in sede deve
     // finire entro quell'ora, non continuare di notte in azienda.
     ricarica_notturna_azienda: false,
+    uso_auto: document.getElementById('dip_uso_auto')?.value || 'promiscuo',
+    km_anno: parseFloat(document.getElementById('dip_km_anno')?.value) || null,
   });
 
   const descCasa = listaCasa && listaCasa.length > 0
@@ -3157,7 +3175,8 @@ function applyIbridoForm() {
   container.innerHTML = '';
 
   addGroup('opt', {
-    gruppo: 'Ibrido plug-in', profilo: 'Office', n_veicoli: numero, km_per_giro: kmElettrici,
+    // km del giorno interi: il motore fa prima i km in batteria (autonomia), poi il carburante
+    gruppo: 'Ibrido plug-in', profilo: 'Office', n_veicoli: numero, km_per_giro: km,
     giri: 1, autonomia: 2.0, consumo: consumoEl, batteria: Math.round(autonomia * consumoEl * 1.2 + 5),
     tempo_disp: 30, f_inizio: arrivo, f_fine: uscita,
     contemp: Math.max(1, Math.min(numero, 9)), quota: 1.0, k: 1.1,
@@ -3166,6 +3185,8 @@ function applyIbridoForm() {
     consumo_benzina_l100km: consumoBenz,
     accetta_ricarica_dc: accettaDc,
     probabilita_utilizzo_pct: null,
+    uso_auto: document.getElementById('ibr_uso_auto')?.value || 'promiscuo',
+    km_anno: parseFloat(document.getElementById('ibr_km_anno')?.value) || null,
   });
 
   document.getElementById('dettaglioFlottaCard').style.display = 'block';
@@ -3261,6 +3282,10 @@ function addGroup(suffix, data) {
           <input type="hidden" class="f-quota-domestica-pct" value="${d.pct_veicoli_con_casa != null ? d.pct_veicoli_con_casa : (d.quota_ricarica_domestica_pct != null ? d.quota_ricarica_domestica_pct : '')}">
           <input type="hidden" class="f-prob-utilizzo-pct" value="${d.probabilita_utilizzo_pct != null ? d.probabilita_utilizzo_pct : ''}">
           <input type="hidden" class="f-veicoli-con-casa" value="${Array.isArray(d.veicoli_con_casa) ? d.veicoli_con_casa.join(',') : (d.veicoli_con_casa || '')}">
+          <input type="hidden" class="f-uso-auto" value="${d.uso_auto || ''}">
+          <input type="hidden" class="f-km-anno" value="${d.km_anno != null ? d.km_anno : ''}">
+          <input type="hidden" class="f-aut-el" value="${d.autonomia_elettrica_km != null ? d.autonomia_elettrica_km : ''}">
+          <input type="hidden" class="f-benz-l100" value="${d.consumo_benzina_l100km != null ? d.consumo_benzina_l100km : ''}">
         </div>
         <div>
           <label>Ricarica notturna in azienda</label>
@@ -3359,6 +3384,19 @@ function collectGroups(suffix) {
       const v = b.querySelector('.f-prob-utilizzo-pct')?.value;
       return (v !== undefined && v !== '') ? parseFloat(v) : null;
     })(),
+    // Uso dell'auto e km annui reali: stesse regole della chat (weekend, trasferte, km diversi tra le auto)
+    ...(() => {
+      const o = {};
+      const uso = b.querySelector('.f-uso-auto')?.value;
+      const kma = parseFloat(b.querySelector('.f-km-anno')?.value);
+      const aut = parseFloat(b.querySelector('.f-aut-el')?.value);
+      const benz = parseFloat(b.querySelector('.f-benz-l100')?.value);
+      if (uso) o.uso_auto = uso;
+      if (kma > 0) o.km_anno = kma;
+      if (aut > 0) o.autonomia_elettrica_km = aut;
+      if (benz > 0) o.consumo_benzina_l100km = benz;
+      return o;
+    })(),
   }));
 }
 
@@ -3366,7 +3404,7 @@ function collectGroups(suffix) {
 function addHardware(containerId, data) {
   const container = document.getElementById(containerId);
   const id = 'h' + (hwId++);
-  const d = data || { nome: 'Colonnina AC trifase', potenza: 22, acq: 1500, ins: 2000, mnt: 80 };
+  const d = data || { nome: 'Colonnina AC trifase', potenza: 22, acq: 1229.51, ins: 819.67, mnt: 80 };
   const div = document.createElement('div');
   div.className = 'hw-block';
   div.id = id;
@@ -3407,9 +3445,9 @@ function addConfigRow(containerId, nome, qty) {
       <label>Tipo hardware</label>
       <input type="text" class="cfg-nome" value="${nome || 'Colonnina AC trifase'}">
       <div style="font-size:var(--fs-xs);color:var(--text-faint);margin-top:3px;">
-        <b>Colonnina AC trifase</b><span class="solo-interno"> (€3.500 cad)</span>: installata a 22kW, eroga la potenza OBC del veicolo (7.4–11kW tipici)<br>
-        <b>Wallbox 7.4kW casa</b><span class="solo-interno"> (€1.500 cad)</span>: monofase, per ricarica domestica dei dipendenti<br>
-        <b>DC 30kW</b><span class="solo-interno"> (€12.000)</span> · <b>DC 50kW</b><span class="solo-interno"> (€16.000)</span> · <b>DC 100kW</b><span class="solo-interno"> (€30.000)</span> · <b>DC 150kW</b><span class="solo-interno"> (€45.000)</span><br>
+        <b>Colonnina AC trifase</b><span class="solo-interno"> (€2.049 senza IVA, 2.500 con IVA)</span>: installata a 22kW, eroga la potenza OBC del veicolo (7.4–11kW tipici)<br>
+        <b>Wallbox 7.4kW casa</b><span class="solo-interno"> (€1.639 senza IVA, 2.000 con IVA)</span>: monofase, per ricarica domestica dei dipendenti<br>
+        <b>DC 30kW</b><span class="solo-interno"> (€14.754 senza IVA)</span> · <b>DC 50kW</b><span class="solo-interno"> (€14.754)</span> · <b>DC 100kW</b><span class="solo-interno"> (€24.590)</span> · <b>DC 150kW</b><span class="solo-interno"> (€36.885)</span><br>
         <span class="solo-interno" style="color:var(--warn);">⚠ Prezzi stimati con distanza max 15m dal quadro principale. Distanze maggiori richiedono sopralluogo.</span>
       </div>
     </div>
@@ -4896,6 +4934,8 @@ async function runFullAnalysis() {
     },
     tipi_hardware_da_esplorare: catalogo.map(h => h.nome),
     budget_max_eur: budget, beam_size: 3, patience: 4, max_steps: 20,
+    // colonnine scelte come nella chat (verifica settimanale + confronto AC/DC a 5 anni)
+    scelta_come_chat: true,
   };
   const prezziFasce = collectPrezziFasce();
   if (prezziFasce) optBody.energia = { prezzi_fasce: prezziFasce };
@@ -4957,18 +4997,18 @@ async function runFullAnalysis() {
       config: top.config,
       soluzioni: (optData.soluzioni || []).slice(0, 5).map(s => ({config: s.config, kpi: s.kpi || {}})),
       tco_params: {
-        c_pri_medio: parseFloat(document.getElementById('t_cpri')?.value || '0.25'),
-        c_pub: parseFloat(document.getElementById('t_cpub')?.value || '0.65'),
+        c_pri_medio: parseFloat(document.getElementById('t_cpri')?.value || '0.26'),
+        c_pub: parseFloat(document.getElementById('t_cpub')?.value || '0.566'),
         // vuoti = valori della tabella ipotesi lato server (consumo reale OBFCM, gasolio MIMIT)
         km_l: parseFloat(document.getElementById('t_kml')?.value || '') || undefined,
         e_l: parseFloat(document.getElementById('t_el')?.value || '') || undefined,
-        c_mnt_die: parseFloat(document.getElementById('t_mntdie')?.value || '0.08'),
-        c_mnt_ev: parseFloat(document.getElementById('t_mntev')?.value || '0.03'),
+        c_mnt_die: parseFloat(document.getElementById('t_mntdie')?.value || '0'),
+        c_mnt_ev: parseFloat(document.getElementById('t_mntev')?.value || '0'),
         c_acq_die: parseFloat(document.getElementById('t_acqdie')?.value || '25000'),
         c_acq_ev: parseFloat(document.getElementById('t_acqev')?.value || '35000'),
         tco_period: parseInt(document.getElementById('t_period')?.value || '36'),
         fin_horizon_years: 10,
-        fin_discount_rate: (parseFloat(document.getElementById('fin_tasso_sconto')?.value) || 8) / 100,
+        fin_discount_rate: (parseFloat(document.getElementById('fin_tasso_sconto')?.value) || 10) / 100,
       }
     };
   }
@@ -5167,6 +5207,7 @@ function renderResult(ctx) {
       <div class="eyebrow">Il tuo progetto di elettrificazione</div>
       <h2>Con <b>${cfgDescConCasa}</b>, ${top.ammissibile === false ? 'la migliore opzione trovata copre' : 'copri'} il <b>${top.copertura_pct.toFixed(0)}%</b> del fabbisogno della tua flotta
       con un investimento di <b id="rrInvest">${fmtEur(capexTotale)}</b><span id="rrInvestDett">${nWallboxCasa > 0 ? ` (colonnine ${fmtEur(top.capex_eur)} + wallbox casa ${fmtEur(costoWallboxCasa)})` : ''}</span>.</h2>
+      ${optData.scelta_colonnine ? `<div style="font-size:12px;color:var(--text-dim);margin:6px 0;">${String(optData.scelta_colonnine.nota || '').replace(/</g,'&lt;')}${optData.scelta_colonnine.verifica_superata === false ? ' La verifica settimanale non è superata in: ' + (optData.scelta_colonnine.scenari_non_superati || []).join(', ').replace(/</g,'&lt;') + '.' : ''}</div>` : ''}
       <button type="button" class="gs-open" onclick="apriGiornataSede()">▶ Rivedi la giornata in sede</button>
       <button type="button" class="gs-open oe-open" onclick="apriOrchestrazione()">⚡ Orchestrazione energetica 30 giorni</button>
     </div>
@@ -6297,7 +6338,7 @@ function _drawGanttStazione(sessions) {
 
 // ============== WALLBOX CASA ==============
 // €/unità (acquisto + installazione 7.4kW): dalla tabella delle ipotesi Y35 (/api/v1/ipotesi)
-let WALLBOX_CASA_COSTO = 1500;
+let WALLBOX_CASA_COSTO = 1639.34;   // 2.000 EUR IVA inclusa / 1,22 (aggiornato da /api/v1/ipotesi)
 (async () => {
   try {
     const r = await fetch(apiBase() + '/api/v1/ipotesi');
@@ -6307,7 +6348,7 @@ let WALLBOX_CASA_COSTO = 1500;
     const v = (d.voci || []).find(x => x.voce === 'costo_wallbox_casa_eur');
     if (v && v.valore > 0) WALLBOX_CASA_COSTO = v.valore;
     const n = document.getElementById('wallboxCasaNote');
-    if (n) n.textContent = n.textContent.replace(/€[\d.]+ cad\./, '€' + WALLBOX_CASA_COSTO.toLocaleString('it-IT', {useGrouping: 'always'}) + ' cad.');
+    if (n) n.textContent = n.textContent.replace(/€[\d.]+ cad\./, '€' + WALLBOX_CASA_COSTO.toLocaleString('it-IT', {useGrouping: 'always', maximumFractionDigits: 0}) + ' cad.');
   } catch (e) { /* resta il valore di riserva */ }
 })();
 
@@ -6337,7 +6378,7 @@ function updateWallboxCasaPreview() {
   preview.style.display = 'block';
   preview.innerHTML = `
     <div style="font-weight:600;margin-bottom:4px;">🏠 ${nWallbox} wallbox domestiche 7.4kW</div>
-    <div>Costo wallbox: <b>${fmtEur(costoWallbox)}</b> (${nWallbox} × €${WALLBOX_CASA_COSTO.toLocaleString('it-IT')})</div>
+    <div>Costo wallbox: <b>${fmtEur(costoWallbox)}</b> (${nWallbox} × €${WALLBOX_CASA_COSTO.toLocaleString('it-IT', {maximumFractionDigits: 0})})</div>
     <div style="margin-top:4px;color:var(--accent-a);">
       Il budget infrastruttura deve coprire sia le colonnine al deposito che le wallbox a casa.
       Considera di aumentare il budget di <b>${fmtEur(costoWallbox)}</b> per includerle.
@@ -6630,8 +6671,8 @@ async function _mostraAnalisiChat(optData, opzioni) {
   // Prepara il contesto analisi per renderResult
   const payload = optData.payload_usato || {};
   const groups = payload.gruppi || [];
-  const catalogo = payload.catalogo_hardware || [{nome:'Colonnina AC trifase', potenza_kw:22, costo_acquisto_eur:1500,
-    costo_installazione_eur:2000, costo_manutenzione_eur_anno:80}];
+  const catalogo = payload.catalogo_hardware || [{nome:'Colonnina AC trifase', potenza_kw:22, costo_acquisto_eur:1229.51,
+    costo_installazione_eur:819.67, costo_manutenzione_eur_anno:80}];
   const budget = payload.budget_max_eur || 30000;
 
   window.__lastAnalysisCtx = { groups, catalogo, policy: payload.policy, budget };
@@ -6706,7 +6747,7 @@ async function chatAnalyze() {
     const r = await apiFetch('/api/v1/chat/analyze', {
       method: 'POST',
       headers: {'Content-Type': 'application/json'},
-      // Catalogo di sede standard Y35 (AC 2.500 €, DC 18.000 €) dal backend:
+      // Catalogo di sede standard Y35 (AC 2.500 €, DC 18.000 € IVA inclusa, nel calcolo senza IVA) dal backend:
       // le wallbox domestiche non sono colonnine di sede, contano solo come readiness.
       // Anche la conversazione: il server ricostruisce i dati raccolti in tutti i turni
       body: JSON.stringify({ profile: chatProfile, history: chatHistory })
@@ -6980,8 +7021,8 @@ function _tcoParamsChat(d, s) {
   // km/L dell'auto sostituita: solo se indicato in chat, altrimenti lo standard del motore, cosi'
   // risultati, Carbon Accounting e misura reale mostrano la stessa CO2
   const l100 = parseFloat(pr.consumo_carburante_l100km);
-  const t = {c_pri_medio: (s.economia || {}).prezzo_energia_medio_eur_kwh || 0.32,
-             e_l: parseFloat(pr.prezzo_carburante_eur_l) || 1.85, fin_discount_rate: ((d.metodo || {}).tasso_sconto_pct ?? 10) / 100};
+  const t = {c_pri_medio: (s.economia || {}).prezzo_energia_medio_eur_kwh || 0.26,
+             e_l: parseFloat(pr.prezzo_carburante_eur_l) || 1.741, fin_discount_rate: ((d.metodo || {}).tasso_sconto_pct ?? 10) / 100};
   if (l100 > 0) t.km_l = Math.round(1000 / l100) / 10;
   else if ((d.metodo || {}).co2_km_l_auto_sostituita) t.km_l = d.metodo.co2_km_l_auto_sostituita;  // standard dello studio (6 l/100 km)
   if (pr.prezzo_energia_pubblica_eur_kwh) t.c_pub = parseFloat(pr.prezzo_energia_pubblica_eur_kwh);
@@ -7104,7 +7145,11 @@ function _chatSummaryHtml(d) {
     (sedi.length > 1 ? schedaEco('Totale gruppo', g.capex_eur, g.risparmio_a_regime_eur, bc, g.co2_netta_t_anno, true) : '');
   const tco = (d.tco_modelli || []).map(t => `<li>${_chatEsc(t.modello)}: ICE ${t.ice_mese_eur != null ? eur(t.ice_mese_eur) : '–'} · PHEV ${t.phev_mese_eur != null ? eur(t.phev_mese_eur) : '–'} · BEV ${t.bev_mese_eur != null ? eur(t.bev_mese_eur) : '–'} al mese — ${_chatEsc(t.raccomandazione)}</li>`).join('');
   const ipotesi = (d.ipotesi || []).map(x => `<li>${_chatEsc(x)}</li>`).join('');
+  // sedi dove il progetto non serve davvero le auto: lo si dice prima dei numeri
+  const nonFatt = (g.sedi_non_fattibili || []).map(x => `<li><b>${_chatEsc(x.nome)}</b>: ${(x.motivi || []).map(_chatEsc).join(' ')}</li>`).join('');
   const html = `<b>Analisi calibrata (metodologia Y35)</b>` +
+    (nonFatt ? `<div style="margin:8px 0;padding:8px 10px;border:1px solid #c0392b;border-radius:6px;background:#fdecea;color:#8e1b10;font-size:12px;">` +
+      `<b>Attenzione: progetto non fattibile così com'è</b><ul style="margin:4px 0 0 16px;">${nonFatt}</ul></div>` : '') +
     `<div style="overflow-x:auto;"><table style="width:100%;font-size:11px;border-collapse:collapse;margin:8px 0;"><tr style="text-align:left;color:var(--text-dim);">` +
     `<th>Sede</th><th>Veicoli</th><th>Configurazione</th><th>Energia in sede</th><th>Verifica settimanale</th><th></th></tr>` +
     righe + totale + `</table></div>` +
@@ -9041,8 +9086,8 @@ async function openScenariDeepDive() {
     const body = {
       gruppi: c.groups, catalogo_hardware: c.catalogo, policy: c.policy,
       energia: {
-        prezzo_privato_eur_kwh: parseFloat(document.getElementById('s_prezzo_priv')?.value || 0.25),
-        prezzo_pubblico_eur_kwh: parseFloat(document.getElementById('s_prezzo_pub')?.value || 0.55),
+        prezzo_privato_eur_kwh: parseFloat(document.getElementById('s_prezzo_priv')?.value || 0.26),
+        prezzo_pubblico_eur_kwh: parseFloat(document.getElementById('s_prezzo_pub')?.value || 0.566),
         prezzo_domestico_eur_kwh: prezzoDomestico ? parseFloat(prezzoDomestico) : null,
         prezzi_fasce: collectPrezziFasce(),
       },
@@ -9151,13 +9196,13 @@ async function runComplianceDeepDive() {
 // ---------- Init ----------
 addGroup('opt', { gruppo: 'Last Mile', profilo: 'Last-mile', n_veicoli: 12, km_per_giro: 60, giri: 1.7, autonomia: 2.0, consumo: 0.22, batteria: 75, tempo_disp: 20, f_inizio: '09:00', f_fine: '19:00', contemp: 9, quota: 1.0, k: 1.5 });
 addGroup('opt', { gruppo: 'Ufficio', profilo: 'Office', n_veicoli: 4, km_per_giro: 20, giri: 1.0, autonomia: 1.0, consumo: 0.18, batteria: 60, tempo_disp: 480, f_inizio: '09:00', f_fine: '17:00', contemp: 4, quota: 1.0, k: 1.1 });
-addHardware('hwContainerOpt', { nome: 'Colonnina AC trifase', potenza: 22, acq: 1500, ins: 2000, mnt: 80 });
-addHardware('hwContainerOpt', { nome: 'DC 30kW', potenza: 30, acq: 7000, ins: 5000, mnt: 400 });
+addHardware('hwContainerOpt', { nome: 'Colonnina AC trifase', potenza: 22, acq: 1229.51, ins: 819.67, mnt: 80 });
+addHardware('hwContainerOpt', { nome: 'DC 30kW', potenza: 30, acq: 9836.07, ins: 4918.03, mnt: 400 });
 
 addGroup(undefined, { gruppo: 'Last Mile', profilo: 'Last-mile', n_veicoli: 12, km_per_giro: 60, giri: 1.7, autonomia: 2.0, consumo: 0.22, batteria: 75, tempo_disp: 20, f_inizio: '09:00', f_fine: '19:00', contemp: 9, quota: 1.0, k: 1.5 });
-addHardware('hwContainerSim', { nome: 'Colonnina AC trifase', potenza: 22, acq: 1500, ins: 2000, mnt: 80 });
-addHardware('hwContainerSim', { nome: 'DC 30kW', potenza: 30, acq: 7000, ins: 5000, mnt: 400 });
-addConfigRow('configContainer', 'Colonnina AC trifase', 8); // €3.500 cad (acq+inst, entro 15m quadro)
+addHardware('hwContainerSim', { nome: 'Colonnina AC trifase', potenza: 22, acq: 1229.51, ins: 819.67, mnt: 80 });
+addHardware('hwContainerSim', { nome: 'DC 30kW', potenza: 30, acq: 9836.07, ins: 4918.03, mnt: 400 });
+addConfigRow('configContainer', 'Colonnina AC trifase', 8); // €2.049 cad senza IVA (2.500 con IVA, come la chat: CATALOGO_SEDE_STD; linea elettrica a parte)
 addConfigRow('configContainer', 'DC 30kW', 1);
 
 addBattery({ nome: 'Furgone consegne', capacita: 60, soc_iniziale: 30, soc_min: 15, potenza: 22, v2g: true,
