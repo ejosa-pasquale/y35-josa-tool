@@ -70,9 +70,11 @@ print("esito auto per auto OK", [(r["auto"], r["margine_eur_mese"], r["margine_r
 doc = R.costruisci_report(an, dict(ragione_sociale="Prova", data_emissione="2026-12-27"), confronto=True)
 testi = [b.get("testo") or "" for b in doc.blocchi if b["t"] == "p"]
 didas = [b.get("didascalia") or "" for b in doc.blocchi if b["t"] == "tab"]
-assert sum(t.startswith("Canone, per auto e per anno") for t in testi) == 2          # sommario e sezione
-assert any(t.startswith("Canone, per auto e per anno") and "4 auto che passerebbero" in t for t in testi)
-assert any("Canone in più all'anno" in t for t in didas) and any("Canoni offerti al cliente" in t for t in didas)
+assert any(t.startswith("Risparmio e rientro sono calcolati a parità di canone") for t in testi)   # sommario
+assert not any("al massimo" in t and "canone" in t for t in testi)          # niente soglia massima nel report
+tv = next(b for b in doc.blocchi if b["t"] == "tab" and "Guadagno che resta al cliente" in (b.get("didascalia") or ""))
+assert tv["righe"][0][0] == "Canone uguale a oggi" and "€\u00a0300" in tv["righe"][1][0] and "€\u00a0600" in tv["righe"][2][0]   # canone ICE del cliente: 500 al mese
+assert any("Canoni offerti al cliente" in t for t in didas)
 print("report: soglia e offerte OK")
 
 # 5. Foglio Auto dell'Excel: le due colonne dei canoni arrivano alle righe della flotta
