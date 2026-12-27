@@ -795,6 +795,7 @@ def payload_sede(sede: dict, economia: dict, catalogo: Optional[list] = None) ->
     spesa_km = km_dalla_spesa(sede, economia, oggi, gruppi, n_phev - int(min(n_phev, _num(sede.get("n_phev_esistenti")) or 0)),
                               n_bev - int(min(n_bev, _num(sede.get("n_bev_esistenti")) or 0))) if km_da_spesa else None
     f_spesa = spesa_km["fattore_km"] if spesa_km else 1.0
+    consumo_phev_adattato = adatta_consumo_phev(sede, oggi, spesa_km, gruppi)
     # Giorni diversi dal giorno tipo, nella stessa verifica settimanale (permanenza e bilanciamento):
     # il lunedi' le auto senza wallbox ricaricano in sede anche i km del weekend; nell'uso
     # commerciale ogni giorno una quota rientra da una trasferta.
@@ -863,6 +864,7 @@ def payload_sede(sede: dict, economia: dict, catalogo: Optional[list] = None) ->
         "pct_casa": pct_casa, "km_giornalieri": km_raw, "km_anno_veicolo": km_anno_veicolo,
         "uso_auto": uso, "km_anno_reale": km_anno_reale, "km_giorno_indicato": km_giorno_indicato,
         "km_totali_da_spesa": km_da_spesa, "spesa_km": spesa_km, "fattore_km_spesa": f_spesa,
+        "consumo_phev_adattato": consumo_phev_adattato,
         "oggi": oggi,
         "km_giornalieri_bev": km_bev_g or km_raw, "km_giornalieri_phev": km_phev_g or km_raw,
         "km_per_gruppo": bool(km_bev_g or km_phev_g),
@@ -964,6 +966,36 @@ def km_dalla_spesa(sede: dict, economia: dict, oggi: dict, gruppi: list, n_phev_
     return {"spesa_senza_iva_eur": round(spesa, 2), "litri_anno": round(litri), "km_giorno_tipo_anno": round(km_base),
             "km_anno": round(km_base * f), "l100km_implicito": round(l100_impl, 2), "l100km_riferimento": rif,
             "fattore_km": round(f, 4), "esito": esito}
+
+
+def adatta_consumo_phev(sede: dict, oggi: dict, spesa_km: Optional[dict], gruppi: list) -> Optional[dict]:
+    """Consumo a carburante delle PHEV del piano coerente con quello reale delle auto di oggi.
+
+    Lo standard delle PHEV a batteria scarica (OBFCM) e' una media europea, come lo standard
+    delle auto di oggi. Quando il cliente da' il suo consumo reale (spesa di carburante coerente
+    con i km, o l/100 km indicati), le sue auto consumano diverso dalla media (strade, stile di
+    guida, modelli): le PHEV che le sostituiscono fanno gli stessi percorsi, quindi il loro consumo
+    standard si scala con lo stesso rapporto. Senza questo, auto di oggi al consumo reale contro
+    PHEV alla media europea: il confronto non e' alla pari. Rapporto entro FASCIA_CONSUMO_IMPLICITO.
+    Non si tocca un consumo PHEV indicato dal cliente."""
+    phev = next((g for g in gruppi if g["gruppo"] == "PHEV"), None)
+    if not phev or _num(sede.get("consumo_carburante_phev_l100km")):
+        return None
+    rif_std = float(oggi.get("l100km_std") or oggi["l100km"])
+    if spesa_km and spesa_km["esito"] != "piu_km":
+        reale, origine = float(spesa_km["l100km_implicito"]), "spesa"
+    elif oggi.get("l100km_cliente"):
+        reale, origine = float(oggi["l100km"]), "cliente"
+    else:
+        return None
+    lo, hi = FASCIA_CONSUMO_IMPLICITO
+    r = max(lo, min(hi, reale / rif_std)) if rif_std > 0 else 1.0
+    if abs(r - 1.0) < 0.01:
+        return None
+    std = float(phev["consumo_benzina_l100km"])
+    phev["consumo_benzina_l100km"] = round(std * r, 2)
+    return {"l100km_standard": std, "l100km_adattato": phev["consumo_benzina_l100km"], "rapporto": round(r, 4),
+            "l100km_oggi_reale": round(reale, 2), "l100km_oggi_standard": rif_std, "origine": origine}
 
 
 def _fasce_km_gruppo(g: dict, uso: str, giorni: int, reale: Optional[float], km_da_spesa: bool,

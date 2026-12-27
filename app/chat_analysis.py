@@ -1774,6 +1774,13 @@ def run_chat_analysis(profile: dict, catalogo: Optional[list] = None) -> dict:
                               f"{sk['km_anno']:,.0f} invece di {sk['km_giorno_tipo_anno']:,.0f}".replace(",", ".")
                               if sk["esito"] == "piu_km" else
                               f"corrisponde a soli {sk['l100km_implicito']:.1f} l/100 km sui km indicati: da verificare spesa o km"))
+        if p.get("consumo_phev_adattato"):
+            c_ = p["consumo_phev_adattato"]
+            ipotesi.append((f"{p['nome']}: le auto di oggi consumano {c_['l100km_oggi_reale']:.1f} l/100 km "
+                           + ("(dalla spesa di carburante e dai km)" if c_["origine"] == "spesa" else "(indicato dal cliente)")
+                           + f" contro la media di {c_['l100km_oggi_standard']:g}: le ibride plug-in, sugli stessi percorsi, "
+                           f"a batteria scarica sono contate a {c_['l100km_adattato']:.1f} l/100 km invece della media di "
+                           f"{c_['l100km_standard']:g} (stesso rapporto)").replace(".", ","))
         if p.get("oggi") and p["oggi"]["tipo"] != "diesel":
             o = p["oggi"]
             ipotesi.append(f"{p['nome']}: auto di oggi " + (
