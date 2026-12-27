@@ -1061,7 +1061,11 @@ def _costo_5_anni(cand: dict, p: dict, economia: dict, catalogo, domanda_kwh: fl
     linea = _infrastruttura(cfg, nuovi, p)["totale_eur"]
     manut_x = {h.nome: float(h.costo_manutenzione_eur_anno or 0) for h in catalogo}
     manut = sum(manut_x.get(k, 0.0) * int(v) for k, v in cfg.items())
-    kwh_strada = (1 - _copertura_base(ver) / 100.0) * domanda_kwh * giorni
+    # energia che la sede non da' (giorno tipo simulato per questa configurazione: caricata fuori
+    # sede o non caricata), mai meno di quella che manca nelle settimane della verifica
+    k_sim = cand.get("kpi") or {}
+    fuori_giorno = float(k_sim.get("e_ext", 0.0) or 0.0) + float(k_sim.get("e_unserved", 0.0) or 0.0)
+    kwh_strada = max((1 - _copertura_base(ver) / 100.0) * domanda_kwh, fuori_giorno) * giorni
     soste = kwh_strada / kwh_sosta
     # giorni oltre 250 km: sosta evitata solo con almeno una DC
     km_g = float(p.get("km_giornalieri") or 0)
@@ -1084,6 +1088,7 @@ def _costo_5_anni(cand: dict, p: dict, economia: dict, catalogo, domanda_kwh: fl
             "soste_su_strada_anno": round(soste + soste_lunghe, 1), "ore_perse_anno": round((soste + soste_lunghe) * minuti / 60.0, 1),
             "totale_5_anni_eur": round(tot(costi_orari[0])),
             "totale_5_anni_per_costo_orario": {f"{x:g}": round(tot(x)) for x in costi_orari},
+            "kwh_in_sede_giorno": round(float(k_sim.get("e_int", 0.0) or 0.0), 1),
             "ha_dc": ha_dc, "giorni_lunghi_contati": quota is not None and g_lunghi > 0,
             "giorni_lunghi_senza_dato": quota is None and g_lunghi > 0 and n_senza_wb > 0}
 
@@ -1138,8 +1143,22 @@ def _scegli_mix_ac_dc(gruppi, catalogo, policy, energia, cfg_opt: dict, cfg: dic
     domanda = float(k.get("e_int", 0.0)) + float(k.get("e_ext", 0.0))
     eur_h, estremi = _parametri_costo_orario(economia)
     costi_orari = [eur_h] + estremi
+    for c in candidati.values():
+        c["kpi"] = engine.run_simulate(schemas.SimulateRequest(
+            gruppi=gruppi, catalogo_hardware=catalogo, policy=policy, energia=energia,
+            configurazione=schemas.HardwareConfig(quantita=c["cfg"])))["kpi"]
     valutati = [_costo_5_anni(c, p, economia, catalogo, domanda, tasso, costi_orari) for c in candidati.values()]
-    servono = [x for x in valutati if x["servizio_ok"]] or valutati
+    servono = [x for x in valutati if x["servizio_ok"]]
+    # La verifica settimanale conta come servita anche l'energia caricata fuori sede: un furgone
+    # che tra un giro e l'altro non fa in tempo a caricare in AC e va alla colonnina pubblica la
+    # "supera". Per non scartare la soluzione che carica di piu' in sede, sono ammesse anche le
+    # configurazioni che danno in sede piu' energia della migliore che supera la verifica;
+    # l'energia caricata fuori sede di ciascuna e' un costo nel confronto.
+    if servono:
+        e_max = max(x["kwh_in_sede_giorno"] for x in servono)
+        servono += [x for x in valutati if not x["servizio_ok"] and x["kwh_in_sede_giorno"] > e_max + 1.0]
+    else:
+        servono = valutati
 
     def migliore(lista, chiave=f"{eur_h:g}"):
         return min(lista, key=lambda x: (x["totale_5_anni_per_costo_orario"][chiave], sum(x["configurazione"].values())), default=None)

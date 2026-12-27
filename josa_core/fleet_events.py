@@ -14,6 +14,11 @@ import pandas as pd
 
 from .utils import _time_to_hh, _speed_kmh_for_profile
 
+# Mezzi con piu' rientri al giorno (non Office): i rientri dei mezzi dello stesso gruppo si
+# distribuiscono su questo intervallo (ore) e una sosta dura almeno un passo di simulazione.
+SCAGLIONAMENTO_RIENTRI_H = 0.75
+SLOT_MIN_SOSTA_H = 0.25
+
 
 def genera_eventi_da_gruppi(df):
     """Trasforma gruppi omogenei in una lista di eventi di ricarica compatibili con il motore attuale.
@@ -436,6 +441,20 @@ def genera_timeline_soc_da_gruppi(df, soc_params, night_plug_h: float = 18.0, ni
                     sig = (float(rientro_stagger_min) / 60.0) / 2.5
                     dep_times += rng.normal(0.0, sig, size=n_trips)
                     dep_times = np.clip(dep_times, h0_eff, latest_depart)
+            if not is_office_group:
+                # Mezzi con piu' rientri (dic. 2026): i rientri dei mezzi dello stesso gruppo sono
+                # distribuiti nel tempo (prima rientravano tutti entro pochi minuti) e i giri vanno
+                # uno dopo l'altro: un giro parte solo dopo il rientro e la sosta del precedente
+                # (prima le partenze erano sparse sulla finestra senza guardare il tempo di guida:
+                # con giri lunghi si sovrapponevano e la sosta tra un giro e l'altro spariva).
+                dep_times = np.array(dep_times, dtype=float)
+                if n > 1:
+                    dep_times = dep_times + SCAGLIONAMENTO_RIENTRI_H * (i / (n - 1))
+                sosta_min_h = max(dwell_h, SLOT_MIN_SOSTA_H)
+                for j in range(1, n_trips):
+                    dep_times[j] = max(dep_times[j], dep_times[j - 1] + drive_h + sosta_min_h)
+                if n_trips and dep_times[-1] + drive_h > h1_eff + 1e-6:
+                    vehicles[vid]["giri_oltre_finestra"] = True
 
             arr_last = None
             last_charge_end = None
@@ -467,7 +486,8 @@ def genera_timeline_soc_da_gruppi(df, soc_params, night_plug_h: float = 18.0, ni
                 if is_office_group:
                     end = next_dep
                 else:
-                    end = min(arr + dwell_h, next_dep)
+                    # almeno un passo di simulazione (15 min) di sosta, mai oltre la partenza dopo
+                    end = min(arr + max(dwell_h, SLOT_MIN_SOSTA_H), max(next_dep, arr + SLOT_MIN_SOSTA_H))
                 if end > arr + 1e-6:
                     e_next = e_giro if (j + 1 < n_trips) else 0.0
                     # Stagger deterministico per profilo Office / veicoli con lunga
@@ -492,6 +512,9 @@ def genera_timeline_soc_da_gruppi(df, soc_params, night_plug_h: float = 18.0, ni
                     else:
                         stagger_h = 0.0
                     s_staggered = min(float(arr) + stagger_h, float(end) - 0.5)
+                    if not is_office_group:
+                        # la ricarica parte all'arrivo, non prima (prima: fine sosta - 30 min)
+                        s_staggered = max(float(arr), s_staggered)
                     events.append({
                         "type": "charge",
                         "kind": "day",
