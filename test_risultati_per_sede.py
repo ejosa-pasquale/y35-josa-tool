@@ -29,7 +29,8 @@ pal = ps[0]
 # benzina delle PHEV a batteria scarica: standard MIMIT senza IVA (1,529 EUR/l), dal 26/12/2026
 # costi standard senza IVA (colonnine, linea delle sedi piccole: listini IVA inclusa / 1,22), dal 26/12/2026
 # con il 60% di IVA non detraibile e la manutenzione delle colonnine nuove tolta ogni anno (27/12/2026)
-assert pal["payback_mesi"] == 40 and abs(pal["van_eur"] - 14636) <= 50 and abs(pal["van_10_anni_eur"] - 61321) <= 50, pal
+# consumo delle PHEV a batteria scarica scalato sul consumo reale delle auto di oggi (7,4 contro 6,9 l/100 km), 27/12/2026
+assert pal["payback_mesi"] == 41 and abs(pal["van_eur"] - 13398) <= 50 and abs(pal["van_10_anni_eur"] - 59135) <= 50, pal
 assert abs(sum(r["van_eur"] for r in ps) - g["business_case"]["van_eur"]) <= 2
 assert abs(sum(r["van_10_anni_eur"] for r in ps) - g["business_case"]["van_10_anni_eur"]) <= 2
 assert abs(sum(r["capex_eur"] for r in ps) - g["capex_eur"]) <= 2
