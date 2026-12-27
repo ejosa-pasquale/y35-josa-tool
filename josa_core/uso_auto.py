@@ -85,8 +85,16 @@ def giorni_tipo(uso: str, km_giorno: float, giorni: int, km_anno_reale: Optional
         p = _promiscuo()
         std = km_extra_promiscuo()
         extra = std if km_anno_reale is None else max(0.0, float(km_anno_reale) - km_giorno * giorni)
-        k = extra / std if std else 0.0
-        out = [(km_giorno, giorni, "lavoro")]
+        # weekend e ferie fino allo standard; i km annui oltre sono trasferte nei giorni lavorativi
+        # (un weekend da 270 km di media non e' realistico: Beko 24.162 km con 48 km al giorno in sede)
+        wk = min(extra, std)
+        trasferte = extra - wk
+        k = wk / std if std else 0.0
+        c = _commerciale()
+        n_l = int(c["giorni_lunghi"]) if trasferte > 0 else 0
+        out = [(km_giorno, giorni - n_l, "lavoro")]
+        if n_l:
+            out.append((km_giorno + trasferte / n_l, n_l, "lungo"))
         if k > 0:
             out += [(float(p["km_giorno_lungo"]) * k, int(p["giorni_lunghi"]), "weekend"),
                     (float(p["km_giorno_breve"]) * k, int(p["giorni_brevi"]), "weekend")]
@@ -112,17 +120,24 @@ def giorni_speciali(uso: str, gt: list) -> Optional[list]:
     di auto che rientra da una trasferta, con l'energia dei km fatti senza sosta (oltre si e' gia'
     ricaricata per strada)."""
     lav = next((k for k, _, t in gt if t == "lavoro"), 0.0)
+    rientri = _rientri(gt)
     if uso == "promiscuo":
         wk = km_weekend_medio(gt)
-        return [[[1.0, round(lav + wk, 1)]], [], [], [], []] if wk > 0 else None
-    if uso == "commerciale":
-        lunghi = [(k, n) for k, n, t in gt if t == "lungo"]
-        n_l = sum(n for _, n in lunghi)
-        gg = sum(n for _, n, _ in gt)
-        if not n_l or not gg:
+        if wk <= 0 and not rientri:
             return None
-        soglia = float(_ip.valore("bev_km_senza_sosta", 250))
-        km_rientro = sum(min(k, soglia) * n for k, n in lunghi) / n_l
-        quota = round(n_l / gg, 3)
-        return [[[quota, round(km_rientro, 1)]] for _ in range(5)]
-    return None
+        lun = [[1.0, round(lav + wk, 1)]] if wk > 0 else (rientri or [])
+        return [lun] + [rientri or [] for _ in range(4)]
+    return [rientri for _ in range(5)] if rientri else None
+
+
+def _rientri(gt: list) -> list:
+    """Quota delle auto che ogni giorno rientra da una trasferta, con i km da ricaricare in sede
+    (al massimo quelli fatti senza sosta: oltre si e' gia' ricaricata per strada)."""
+    lunghi = [(k, n) for k, n, t in gt if t == "lungo"]
+    n_l = sum(n for _, n in lunghi)
+    gg = sum(n for _, n, t in gt if t != "weekend")
+    if not n_l or not gg:
+        return []
+    soglia = float(_ip.valore("bev_km_senza_sosta", 250))
+    km_rientro = sum(min(k, soglia) * n for k, n in lunghi) / n_l
+    return [[round(n_l / gg, 3), round(km_rientro, 1)]]

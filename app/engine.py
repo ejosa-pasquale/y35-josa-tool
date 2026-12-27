@@ -1500,8 +1500,7 @@ def _dividi_gruppo_giorno(g, giorno) -> list:
         k = int(round(n_senza * max(0.0, float(quota))))
         k = min(k, n_senza - assegnati)
         if k > 0:
-            # giorno gia' pesante (es. lunedi' dopo il weekend): lo scenario "Km +50%" non si somma sopra
-            parti.append((k, max(float(km), g.km_per_giro), False))
+            parti.append((k, float(km), False))
             assegnati += k
     if n_senza - assegnati > 0:
         parti.append((n_senza - assegnati, g.km_per_giro, False))
@@ -1561,7 +1560,9 @@ def run_weekly_check(req: "schemas.WeeklyCheckRequest") -> dict:
                         "km_per_giro": g.km_per_giro * sc.moltiplicatore_km,
                         "probabilita_utilizzo_pct": pres,
                     })
-                    righe = (req.policy.giorni_speciali or {}).get(g.gruppo)
+                    # lo scenario "Km +50% (picco)" e' gia' un giorno pesante: i giorni speciali
+                    # (lunedi' dopo il weekend, rientri da trasferta) non si sommano sopra
+                    righe = (req.policy.giorni_speciali or {}).get(g.gruppo) if sc.moltiplicatore_km == 1 else None
                     giorno = righe[d] if righe and d < len(righe) else None
                     gruppi.extend(_dividi_gruppo_giorno(g_giorno, giorno)
                                   if giorno else [g_giorno])

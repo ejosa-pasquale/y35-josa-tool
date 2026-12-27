@@ -72,3 +72,10 @@ parti = _dividi_gruppo_giorno(g, [[1.0, 165.2]])
 assert sum(x.n_veicoli for x in parti) == 10
 assert [(x.n_veicoli, x.km_per_giro, x.pct_veicoli_con_casa) for x in parti] == [(3, 60, 100.0), (7, 165.2, 0.0)]
 print("divisione del gruppo nel giorno speciale OK")
+
+# 7. Km annui molto sopra il casa-lavoro: weekend fino allo standard, il resto trasferte nei giorni lavorativi
+_, e_big = econ(km_anno=25000)
+gg = e_big["per_auto"]["BEV"]["giorni"]
+assert any(g["tipo"] == "lungo" and g["giorni"] == 65 for g in gg)
+assert abs(sum(g["km"] * g["giorni"] for g in gg if g["tipo"] == "weekend") - 5260) < 5
+print("km annui oltre lo standard: trasferte nei giorni lavorativi OK")
