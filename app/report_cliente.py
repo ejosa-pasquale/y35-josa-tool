@@ -1155,20 +1155,35 @@ def _pct_canone(v: float, base: float) -> str:
     return pct(100.0 * abs(v) / base) if base else "–"
 
 
+def _soglia_anno(t_mese: float, base: float) -> dict:
+    """Soglia per anno nei due sensi: l'elettrica puo' costare al massimo t in piu' della plug-in
+    (% sul canone plug-in); cioe' la plug-in conviene solo se costa almeno t in meno della
+    elettrica (% sul canone elettrica = base + t)."""
+    t = 12.0 * t_mese
+    b = 12.0 * base
+    return {"eur_anno": t, "pct_elettrica": 100.0 * t / b if b else None,
+            "pct_ibrida": 100.0 * t / (b + t) if b + t > 0 else None}
+
+
 def frase_soglia_canone(cfr: Optional[dict]) -> Optional[str]:
     sc = (cfr or {}).get("soglie_canone")
     if not sc:
         return None
     base, fonte = cfr.get("base_canone") or (CANONE_RIFERIMENTO_EUR, "canone medio di mercato di un'auto a noleggio, Dataforce 4° trim. 2025")
-    p_, r_ = sc["piano"]["canone_in_piu_max_eur_mese"], sc["reale"]["canone_in_piu_max_eur_mese"]
 
     def quanto(v):
-        return (f"al massimo il {_pct_canone(v, base)} in più ({eur(v)} al mese)" if v >= 0 else
-                f"almeno il {_pct_canone(v, base)} in meno ({eur(-v)} al mese)")
-    return (f"Canone: l'auto elettrica conviene se il suo canone costa {quanto(p_)} rispetto alla plug-in, "
-            f"se le plug-in si caricano ogni giorno come nel piano. Se le plug-in si caricano come la media delle "
-            f"auto aziendali ({num(cfr['quota_reale_pct'])}% dei km in elettrico), conviene se costa {quanto(r_)}. "
-            f"Percentuali su un canone plug-in di {eur(base)} al mese ({fonte}); per auto, senza IVA, colonnine in più comprese.")
+        x = _soglia_anno(v, base)
+        if v >= 0:
+            return (f"l'elettrica conviene se il suo canone costa al massimo il {pct(x['pct_elettrica'])} in più "
+                    f"della plug-in ({eur(x['eur_anno'])} l'anno); la plug-in conviene solo se costa almeno il "
+                    f"{pct(x['pct_ibrida'])} in meno dell'elettrica")
+        return (f"l'elettrica conviene solo se il suo canone costa almeno il {pct(-x['pct_elettrica'])} in meno "
+                f"della plug-in ({eur(-x['eur_anno'])} l'anno); altrimenti conviene la plug-in")
+    return (f"Canone, per auto e per anno: con le plug-in caricate ogni giorno, come nel piano, "
+            f"{quanto(sc['piano']['canone_in_piu_max_eur_mese'])}. Con le plug-in caricate come la media delle auto "
+            f"aziendali ({num(cfr['quota_reale_pct'])}% dei km in elettrico), "
+            f"{quanto(sc['reale']['canone_in_piu_max_eur_mese'])}. Canone plug-in di riferimento {eur(12 * base)} l'anno "
+            f"({fonte}); senza IVA, colonnine in più comprese.")
 
 
 def _sezione_canoni(d, canoni: dict, cfr: Optional[dict], multi: bool) -> None:
@@ -2155,22 +2170,24 @@ def costruisci_report(analisi: dict, cliente: dict, grafici=None, confronto: boo
         sc = cfr.get("soglie_canone")
         if sc:
             d.sez("Fino a quanto può costare di più il canone dell'elettrica")
-            d.tab("Canone in più al mese che un'auto elettrica può costare rispetto alla plug-in, restando in pari a 5 anni "
-                  "(per auto, senza IVA)",
-                  ["Rispetto a", "Carburante ed energia", "Colonnine in più", "Canone in più massimo",
-                   f"In % del canone plug-in ({eur(cfr['base_canone'][0])})"],
-                  [["Plug-in caricate ogni giorno (piano)", _eur_segno(sc["piano"]["energia_eur_mese"]),
-                    _eur_segno(sc["piano"]["colonnine_eur_mese"]), _eur_segno(sc["piano"]["canone_in_piu_max_eur_mese"]),
-                    _pct_segno(100 * sc["piano"]["canone_in_piu_max_eur_mese"] / cfr["base_canone"][0], 0)],
-                   [f"Plug-in come le auto aziendali reali ({num(cfr['quota_reale_pct'])}% km elettrici)",
-                    _eur_segno(sc["reale"]["energia_eur_mese"]), _eur_segno(sc["reale"]["colonnine_eur_mese"]),
-                    _eur_segno(sc["reale"]["canone_in_piu_max_eur_mese"]),
-                    _pct_segno(100 * sc["reale"]["canone_in_piu_max_eur_mese"] / cfr["base_canone"][0], 0)]],
-                  allinea="lrrrr", larghezze=[3.6, 1.5, 1.4, 1.5, 1.6])
+            bc_ = cfr["base_canone"][0]
+
+            def _riga_soglia(lab, x):
+                a = _soglia_anno(x["canone_in_piu_max_eur_mese"], bc_)
+                return [lab, _eur_segno(12 * x["energia_eur_mese"]), _eur_segno(12 * x["colonnine_eur_mese"]),
+                        _eur_segno(a["eur_anno"]), _pct_segno(a["pct_elettrica"], 0),
+                        _pct_segno(-a["pct_ibrida"], 0) if a["pct_ibrida"] is not None else "–"]
+            d.tab("Canone in più all'anno che un'auto elettrica può costare rispetto alla plug-in, restando in pari a 5 anni "
+                  f"(per auto, senza IVA; canone plug-in di riferimento {eur(12 * bc_)} l'anno)",
+                  ["Rispetto a", "Carburante ed energia", "Colonnine in più", "Elettrica: canone in più massimo",
+                   "Elettrica: % in più sul canone plug-in", "Plug-in: % in meno sul canone elettrica"],
+                  [_riga_soglia("Plug-in caricate ogni giorno (piano)", sc["piano"]),
+                   _riga_soglia(f"Plug-in come le auto aziendali reali ({num(cfr['quota_reale_pct'])}% km elettrici)", sc["reale"])],
+                  allinea="lrrrrr", larghezze=[3.2, 1.4, 1.3, 1.5, 1.5, 1.5])
             d.p(frase_soglia_canone(cfr) + f" Vale per le {num(sc['auto_convertite'])} auto che passerebbero da plug-in a "
                 "elettrica, con la stessa rampa di arrivo del piano: il VAN a 5 anni della flotta tutta elettrica, pagando "
                 "quel canone in più, è uguale a quello con le plug-in. Carburante ed energia è il risparmio in più a regime "
-                "di un'auto al mese; colonnine in più è la loro quota di investimento, linea e manutenzione. È il numero da "
+                "di un'auto all'anno; colonnine in più è la loro quota di investimento, linea e manutenzione. È il numero da "
                 "portare alla società di noleggio: un'offerta elettrica che costa meno di così in più della plug-in conviene.")
             if cfr["non_servite"]:
                 d.p("La soglia vale se la sede dà l'energia a tutte le auto elettriche: dove la verifica non è superata "
