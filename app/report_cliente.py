@@ -463,6 +463,11 @@ def _payload_quota_chat(profilo: dict, cat0):
     return f
 
 
+def _manut_netta(e: dict) -> float:
+    """Manutenzione nel risparmio: auto (solo se indicata dal cliente) meno colonnine nuove."""
+    return float(e.get("risparmio_manutenzione_eur_anno") or 0) - float(e.get("manutenzione_colonnine_eur_anno") or 0)
+
+
 def scenari_casa(analisi: dict, payload_quota, stimatori: dict, quote=(0, 25, 50), piano_con_wallbox: bool = True) -> list:
     """Scenari di ricarica a casa: per ogni quota di conducenti con wallbox, energia in sede,
     punti AC stimati, CAPEX, costo dell'energia, risparmio, rientro e VAN (stessa rampa del piano)."""
@@ -471,7 +476,9 @@ def scenari_casa(analisi: dict, payload_quota, stimatori: dict, quote=(0, 25, 50
     g = analisi["gruppo"]
     bc = g["business_case"]
     tasso = float((analisi.get("metodo") or {}).get("tasso_sconto_pct", 10)) / 100.0
-    manut = {s["nome"]: float(s["economia"].get("risparmio_manutenzione_eur_anno") or 0) for s in sedi}
+    # manutenzione: auto (se indicata) meno quella delle colonnine nuove, come nell'analisi
+    manut = {s["nome"]: float(s["economia"].get("risparmio_manutenzione_eur_anno") or 0)
+             - float(s["economia"].get("manutenzione_colonnine_eur_anno") or 0) for s in sedi}
     attuali = sorted({float(s["pct_casa"]) for s in sedi})
     quote = sorted(set(float(q) for q in quote) | (set(attuali) if len(attuali) == 1 and piano_con_wallbox else set()))
     out = []
@@ -730,7 +737,8 @@ def analisi_da_percorso_guidato(req: dict) -> dict:
     ver = _verifica(gruppi, cat, policy, energia, cfg, 60.0)
     ver = dict(ver, scenari_non_superati=[sc["scenario"] for sc in ver["scenari"] if not _ok(sc)])
     e = _risparmio_annuo(_per_risparmio(p), econ)
-    risp = float(e["risparmio_energia_eur_anno"])
+    manut_col = sum(int(v) * float(h.costo_manutenzione_eur_anno or 0) for k, v in cfg.items() for h in cat if h.nome == k)
+    risp = float(e["risparmio_energia_eur_anno"]) - manut_col
     capex_hw = _capex_hw(cfg, cat)
     infra = _infrastruttura(cfg, cfg, dict(p, catalogo_hardware=cat_j, policy=pol_d,
                                            lunghezza_dorsale_m=req.get("lunghezza_dorsale_m"),
@@ -749,7 +757,8 @@ def analisi_da_percorso_guidato(req: dict) -> dict:
         "picco_kw": round(max(tl), 1) if tl else 0.0, "verifica_settimanale": ver, "stress_wallbox_non_usata": None,
         "capex_hardware_eur": capex_hw, "n_wallbox_casa": 0, "capex_wallbox_casa_eur": 0.0, "adeguamento_rete_eur": 0.0,
         "adeguamento_rete_ipotesi": False, "capex_eur": capex, "infrastruttura_eur": infra["totale_eur"], "infrastruttura": infra,
-        "economia": dict(e, risparmio_manutenzione_eur_anno=0, risparmio_a_regime_eur=round(risp)),
+        "economia": dict(e, risparmio_manutenzione_eur_anno=0, manutenzione_colonnine_eur_anno=round(manut_col),
+                         risparmio_a_regime_eur=round(risp)),
         "business_case": bc, "n_plugin_gia_in_flotta": 0,
         "payload_usato": {"gruppi": gruppi_j, "catalogo_hardware": cat_j, "policy": pol_d,
                           "budget_max_eur": req.get("budget_max_eur")},
@@ -1718,13 +1727,13 @@ def costruisci_report(analisi: dict, cliente: dict, grafici=None, confronto: boo
     for s in sedi:
         e = s["economia"]
         righe.append([s["nome"], num(e.get("kwh_anno")), num(e.get("litri_evitati_anno")), eur(e.get("carburante_evitato_eur_anno")),
-                      eur(e.get("risparmio_energia_eur_anno")), eur(e.get("risparmio_manutenzione_eur_anno")), eur(e.get("risparmio_a_regime_eur"))])
+                      eur(e.get("risparmio_energia_eur_anno")), eur(_manut_netta(e)), eur(e.get("risparmio_a_regime_eur"))])
     if multi:
         righe.append(["Totale", num(kwh_anno), num(litri), eur(carb_evitato),
                       eur(sum(s["economia"].get("risparmio_energia_eur_anno") or 0 for s in sedi)),
-                      eur(sum(s["economia"].get("risparmio_manutenzione_eur_anno") or 0 for s in sedi)), eur(risparmio)])
+                      eur(sum(_manut_netta(s["economia"]) for s in sedi)), eur(risparmio)])
     d.tab("Risparmio a regime per sede", ["Sede", "kWh/anno", "Litri evitati", "Carburante evitato", "Risparmio energia",
-                                          "Manutenzione", "Risparmio totale"], righe, totale=multi,
+                                          "Manutenzione (auto - colonnine)", "Risparmio totale"], righe, totale=multi,
           larghezze=[2, 1.2, 1.2, 1.5, 1.5, 1.3, 1.5])
     if multi:
         d.sez("Rientro e VAN per sede")

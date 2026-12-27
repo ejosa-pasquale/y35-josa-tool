@@ -1519,7 +1519,10 @@ def run_chat_analysis(profile: dict, catalogo: Optional[list] = None) -> dict:
         econ = _risparmio_annuo(p, econ_par)
         manut = economia["risparmio_manutenzione_eur_anno"] * (p["n_phev"] + p["n_bev"]) / max(
             1, sum(s["n_phev"] + s["n_bev"] for s in payload["sedi"]))
-        risparmio = econ["risparmio_energia_eur_anno"] + manut
+        # manutenzione dei punti nuovi (catalogo): un costo di ogni anno, come nel percorso guidato
+        manut_x = {h.nome: float(h.costo_manutenzione_eur_anno or 0) for h in cat}
+        manut_col = sum(int(v) * manut_x.get(k, 0.0) for k, v in _punti_nuovi(cfg, p).items())
+        risparmio = econ["risparmio_energia_eur_anno"] + manut - manut_col
         mesi = _mesi_conversione(p)
         n_es = p["n_bev_esistenti"] + p["n_phev_esistenti"]
         piano = None
@@ -1530,7 +1533,7 @@ def run_chat_analysis(profile: dict, catalogo: Optional[list] = None) -> dict:
             capex_anni[0] += round(infra["quota_fissa_eur"])
             piano = (rampa, capex_anni, mesi, len(mesi))
         bc = _business_case(capex, p["adeguamento_rete_eur"], risparmio, tasso, piano, economia["rete_nel_business_case"])
-        scenari = _scenari_sede(p, econ_par, econ, bc, manut, capex, tasso, piano, economia, cfg,
+        scenari = _scenari_sede(p, econ_par, econ, bc, manut - manut_col, capex, tasso, piano, economia, cfg,
                                 sim, gruppi_co2, fuel_co2, carbon_co2)
         costo_auto = _costo_per_auto(p, econ_par, econ)
         fascia_km = _fascia_elettrica_plugin(p, econ_par)
@@ -1554,7 +1557,8 @@ def run_chat_analysis(profile: dict, catalogo: Optional[list] = None) -> dict:
             "normativa": _normativa(p, cfg, cat),
             "adeguamento_rete_eur": p["adeguamento_rete_eur"],
             "adeguamento_rete_ipotesi": p["adeguamento_rete_ipotesi"], "capex_eur": capex,
-            "economia": dict(econ, risparmio_manutenzione_eur_anno=round(manut), risparmio_a_regime_eur=round(risparmio)),
+            "economia": dict(econ, risparmio_manutenzione_eur_anno=round(manut), manutenzione_colonnine_eur_anno=round(manut_col),
+                             risparmio_a_regime_eur=round(risparmio)),
             "business_case": bc, "n_plugin_gia_in_flotta": n_es,
             "scenari": scenari, "costo_per_auto": costo_auto, "fascia_elettrica_plugin": fascia_km,
             "flotta_modelli": _flotta_sintesi(p.get("flotta_modelli")),
@@ -1582,6 +1586,8 @@ def run_chat_analysis(profile: dict, catalogo: Optional[list] = None) -> dict:
                            "nel confronto AC/DC i giorni lunghi non sono contati")
         if not fatt["fattibile"]:
             ipotesi.insert(0, f"ATTENZIONE {p['nome']}: progetto non fattibile cosi' com'e'. " + " ".join(fatt["motivi"]))
+        elif fatt["motivi"]:
+            ipotesi.append(f"{p['nome']}: " + " ".join(fatt["motivi"]))
         if p.get("spesa_km") and p["spesa_km"]["esito"] != "coerente":
             sk = p["spesa_km"]
             ipotesi.append(f"{p['nome']}: la spesa di carburante ({sk['spesa_senza_iva_eur']:,.0f} € senza IVA, {sk['litri_anno']:,.0f} litri) ".replace(",", ".")
@@ -1685,6 +1691,9 @@ def run_chat_analysis(profile: dict, catalogo: Optional[list] = None) -> dict:
                 economia["quota_elettrica_phev_pct"] / 100.0)))
 
     prima = sedi_out[0]
+    if any(x["economia"].get("manutenzione_colonnine_eur_anno") for x in sedi_out):
+        ipotesi.append("Manutenzione dei punti di ricarica nuovi (catalogo, euro l'anno per punto) tolta dal risparmio "
+                       "di ogni anno, come nel percorso guidato.")
     return {
         # Formato compatibile con il frontend (prima sede = vista di dettaglio)
         "soluzioni": prima["soluzioni"],

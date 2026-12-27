@@ -115,8 +115,8 @@ assert g0[0].classi_km is None          # senza uso dell'auto il percorso guidat
 print("percorso guidato: uso dell'auto e km annui OK")
 
 # 8. Stessa azienda da chat e da percorso guidato, stesse colonnine: stesso risparmio annuo (IVA non
-#    detraibile, 10% di ricarica pubblica, niente manutenzione auto, ore perse fuori). Resta solo la
-#    manutenzione delle colonnine, che il percorso guidato toglie e la chat no.
+#    detraibile, 10% di ricarica pubblica, niente manutenzione auto, ore perse fuori, manutenzione
+#    delle colonnine nuove tolta in entrambi).
 from app.chat_analysis import run_chat_analysis, _energia
 from josa_core.chat_engine import CATALOGO_SEDE_STD
 prof = dict(n_bev=20, n_phev=0, km_giornalieri=60, profilo="Office", finestra_inizio="08:00", finestra_fine="17:00",
@@ -130,6 +130,6 @@ pol = schemas.EnginePolicy(**{k: v for k, v in ps["policy"].items() if k != "gio
 r = engine.run_simulate(schemas.SimulateRequest(gruppi=gr, catalogo_hardware=[schemas.HardwareSpec(**h) for h in ps["catalogo_hardware"]],
                                                 policy=pol, energia=_energia(pay["economia"]),
                                                 configurazione=schemas.HardwareConfig(quantita=cfg)))
-chat_r, guid_r = out["gruppo"]["risparmio_a_regime_eur"], r["kpi"]["risp"] + r["kpi"]["mnt"]
+chat_r, guid_r = out["gruppo"]["risparmio_a_regime_eur"], r["kpi"]["risp"]
 assert abs(guid_r - chat_r) <= 0.02 * chat_r, (chat_r, guid_r)
-print(f"chat {chat_r} EUR/anno, percorso guidato {guid_r:.0f} prima della manutenzione colonnine ({r['kpi']['mnt']:.0f}) OK")
+print(f"chat {chat_r} EUR/anno, percorso guidato {guid_r:.0f} (manutenzione colonnine {r['kpi']['mnt']:.0f} in entrambi) OK")

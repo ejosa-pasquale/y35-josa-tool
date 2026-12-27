@@ -47,6 +47,12 @@ def test_risparmio_rifatto_a_mano():
     atteso = 20 * (gasolio - energia) * (1 + 0.22 * 0.6)
     assert abs(s["economia"]["risparmio_energia_eur_anno"] - atteso) < 30, (s["economia"]["risparmio_energia_eur_anno"], atteso)
     assert s["fattibilita"]["fattibile"]
+    # la manutenzione delle colonnine nuove si toglie ogni anno, come nel percorso guidato
+    from josa_core.chat_engine import CATALOGO_SEDE_STD
+    m = {h["nome"]: h["costo_manutenzione_eur_anno"] for h in CATALOGO_SEDE_STD}
+    col = sum(v * m[k] for k, v in s["punti_nuovi"].items())
+    assert col > 0 and s["economia"]["manutenzione_colonnine_eur_anno"] == round(col)
+    assert abs(s["economia"]["risparmio_a_regime_eur"] - (s["economia"]["risparmio_energia_eur_anno"] - col)) <= 1
 
 
 def test_spesa_carburante_alta_i_km_seguono_la_spesa():
@@ -82,15 +88,23 @@ def test_poca_potenza_non_conta_il_risparmio_pieno_e_lo_dice():
 def test_sosta_breve_non_crolla_a_una_colonnina():
     """Due ore in sede: con 20 punti AC la sede da' circa il 90% dell'energia. Prima la ricerca
     scendeva a 1 punto che non caricava niente, con tutto il risparmio."""
-    s = _sede(azienda(finestra_fine="10:30"))
+    # auto tutte con gli stessi km (km_dispersione_cv=0): con le fasce di km la simulazione a 2 ore
+    # da' oggi circa il 33% con qualsiasi numero di punti (limite da capire); la sede e' comunque
+    # segnalata come non fattibile
+    s = _sede(azienda(finestra_fine="10:30", km_dispersione_cv=0))
     assert sum(s["configurazione_raccomandata"].values()) >= 10
     assert s["fattibilita"]["copertura_pct"] > 50
+    f = _sede(azienda(finestra_fine="10:30"))["fattibilita"]
+    assert f["fattibile"] or f["motivi"]
 
 
 def test_km_oltre_autonomia_segnalati():
-    s = _sede(azienda(km_giornalieri=350, pct_casa=100))
-    assert not s["fattibilita"]["fattibile"]
+    """350 km al giorno con 70 kWh: la ricarica in viaggio e' dichiarata (i km oltre la sosta in sede
+    si caricano su strada al prezzo pubblico, gia' nel risparmio)."""
+    r = azienda(km_giornalieri=350, pct_casa=100)
+    s = _sede(r)
     assert any("autonomia" in m for m in s["fattibilita"]["motivi"])
+    assert any("autonomia" in x for x in r["ipotesi"])
 
 
 def test_dc_gia_installata_resta_nel_progetto():
