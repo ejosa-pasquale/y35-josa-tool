@@ -98,6 +98,10 @@ def test_colonne_excel():
     tab3 = [["Modello", "Viene in sede\n(Ogni giorno / Metà dei giorni / Mai)", "Wallbox a casa\n(Sì / No / Da verificare)"],
             ["Golf eHybrid", "Ogni giorno", "Sì"], ["Golf eHybrid", "Metà dei giorni", "No"], ["Golf eHybrid", "Mai", "Da verificare"]]
     assert [(x["in_sede"], x["wallbox_casa"]) for x in _righe_da_tabella(tab3)] == [(1.0, True), (0.5, False), (0.0, None)]
+    # modello Excel del tool (28/12/2026): si chiede solo se l'auto e' in sede o fuori sede
+    tab4 = [["Modello *", "In sede o fuori sede"], ["Golf eHybrid", "In sede"], ["Golf eHybrid", "Metà dei giorni"],
+            ["Golf eHybrid", "Fuori sede"], ["Golf eHybrid", None]]
+    assert [x["in_sede"] for x in _righe_da_tabella(tab4)] == [1.0, 0.5, 0.0, None]
 
 
 def test_consumo_del_cliente_con_modelli_fuori_catalogo():
