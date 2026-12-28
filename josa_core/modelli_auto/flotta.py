@@ -273,11 +273,11 @@ def _presenza(v) -> Optional[float]:
     if v is None or v == "":
         return None
     t = _norm(v)
-    if t in ("si", "s", "sempre", "yes", "x", "true"):
+    if t in ("si", "s", "sempre", "yes", "x", "true", "ogni giorno", "tutti i giorni"):
         return 1.0
     if t in ("no", "mai", "never", "false"):
         return 0.0
-    if t in ("meta", "a volte", "saltuaria", "saltuariamente"):
+    if t in ("meta", "a volte", "saltuaria", "saltuariamente", "meta dei giorni", "circa meta dei giorni"):
         return 0.5
     x = _num(v)
     if x is None:

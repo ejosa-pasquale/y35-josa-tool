@@ -94,6 +94,10 @@ def test_colonne_excel():
             ["Golf eHybrid", 1, "Sì"]]
     r2 = _righe_da_tabella(tab2)[0]
     assert (r2["in_sede"], r2["wallbox_casa"]) == (1.0, True)
+    # modulo aggiornato (28/12/2026): risposte a scelta in parole
+    tab3 = [["Modello", "Viene in sede\n(Ogni giorno / Metà dei giorni / Mai)", "Wallbox a casa\n(Sì / No / Da verificare)"],
+            ["Golf eHybrid", "Ogni giorno", "Sì"], ["Golf eHybrid", "Metà dei giorni", "No"], ["Golf eHybrid", "Mai", "Da verificare"]]
+    assert [(x["in_sede"], x["wallbox_casa"]) for x in _righe_da_tabella(tab3)] == [(1.0, True), (0.5, False), (0.0, None)]
 
 
 def test_consumo_del_cliente_con_modelli_fuori_catalogo():
