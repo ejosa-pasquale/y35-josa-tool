@@ -79,6 +79,8 @@ AUTO = [
     ("Già in flotta oggi?", "Sì se l'auto elettrica o plug-in c'è già: conta per le colonnine, non per il risparmio"),
     ("Canone plug-in al mese (€)", "Facoltativo. Offerta di noleggio di UNA auto in versione ibrida plug-in, IVA esclusa"),
     ("Canone elettrica al mese (€)", "Facoltativo. Offerta di noleggio di UNA auto in versione elettrica, IVA esclusa"),
+    ("In sede o fuori sede", "Facoltativo. In sede = l'auto viene in sede ogni giorno, Metà dei giorni = circa metà, "
+                             "Fuori sede = non viene in sede (non carica alle colonnine della sede). Vuoto = in sede"),
 ]
 
 # Guida ai dati del foglio Leggimi: (foglio, dato, obbligatorio, perche' serve, dove trovarlo)
@@ -126,6 +128,11 @@ GUIDA = [
      "Con le due offerte il report dice auto per auto se conviene l'elettrica o la plug-in, contando energia, "
      "carburante e colonnine in più. Senza, il report dice fino a quanti euro al mese di canone in più l'elettrica conviene.",
      "Offerte della società di noleggio per la stessa auto (o la più simile) nelle due versioni, IVA esclusa, stessa durata e stessi km."),
+    ("Auto", "In sede o fuori sede", "No",
+     "Le auto fuori sede non caricano alle colonnine della sede: non entrano nel numero di colonnine. "
+     "Tra queste, la % di conducenti con la wallbox a casa (foglio Sedi) carica a casa; le altre alla colonnina pubblica. "
+     "Le auto in sede metà dei giorni contano per le colonnine: il giorno di picco possono esserci.",
+     "Fleet manager: auto dei commerciali o di chi lavora fuori sede. Vuoto = l'auto viene in sede."),
     ("Azienda", "Prezzi di energia (azienda, casa, colonnina pubblica)", "No",
      "Costo della ricarica nei tre posti.", "Bolletta elettrica (€/kWh totale, IVA esclusa se l'azienda la detrae)."),
     ("Azienda", "Prezzi di gasolio e benzina, consumo delle auto di oggi", "No",
@@ -273,6 +280,9 @@ def genera_modello(esempio: bool = False) -> bytes:
     v_alim.add("C2:C5000")
     v_carb_a.add("H2:H5000")
     v_gia.add("J2:J5000")
+    v_in_sede = DataValidation(type="list", formula1='"In sede,Metà dei giorni,Fuori sede"', allow_blank=True)
+    au.add_data_validation(v_in_sede)
+    v_in_sede.add("M2:M5000")
     if esempio:
         for r in ESEMPIO_AUTO:
             au.append(r)

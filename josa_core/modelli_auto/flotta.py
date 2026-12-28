@@ -21,6 +21,7 @@ from __future__ import annotations
 import csv
 import io
 import json
+import math
 import re
 import unicodedata
 from functools import lru_cache
@@ -182,6 +183,12 @@ _COLONNE = {
     # offerte di noleggio per la stessa auto: ibrida plug-in o elettrica (euro al mese, IVA esclusa)
     "canone_phev_mese_eur": ("canone plug in", "canone ibrida", "canone ibrida plug in", "canone phev"),
     "canone_bev_mese_eur": ("canone elettrica", "canone elettrico", "canone bev", "canone auto elettrica"),
+    # l'auto viene in sede? 1 = ogni giorno, 0,5 = circa meta' dei giorni, 0 = non viene (vuoto = in sede)
+    "in_sede": ("in sede", "presenza in sede", "auto in sede", "viene in sede", "gravita in sede",
+                "veicolo che gravita abitualmente in sede"),
+    # il conducente ha (o avra') la wallbox a casa? si / no (vuoto = quota della sede)
+    "wallbox_casa": ("wallbox a casa", "wallbox casa", "ricarica a casa", "ricarica domestica",
+                     "ricarica domestica disponibile"),
 }
 
 
@@ -256,7 +263,38 @@ def _riga(testo: str, r: dict, n_riga: int) -> dict:
                             "gasolio" if r.get("carburante_oggi") not in (None, "") else None),
         "canone_phev_mese_eur": _num(r.get("canone_phev_mese_eur")),
         "canone_bev_mese_eur": _num(r.get("canone_bev_mese_eur")),
+        "in_sede": _presenza(r.get("in_sede")),
+        "wallbox_casa": _si_no(r.get("wallbox_casa")),
     }
+
+
+def _presenza(v) -> Optional[float]:
+    """Quanto l'auto viene in sede: 1 ogni giorno, 0,5 circa meta' dei giorni, 0 mai; None se non indicato."""
+    if v is None or v == "":
+        return None
+    t = _norm(v)
+    if t in ("si", "s", "sempre", "yes", "x", "true", "ogni giorno", "tutti i giorni", "in sede"):
+        return 1.0
+    if t in ("no", "mai", "never", "false", "fuori sede", "fuori"):
+        return 0.0
+    if t in ("meta", "a volte", "saltuaria", "saltuariamente", "meta dei giorni", "circa meta dei giorni"):
+        return 0.5
+    x = _num(v)
+    if x is None:
+        return None
+    if x > 1.0:          # percentuale (es. 50)
+        x /= 100.0
+    return max(0.0, min(1.0, x))
+
+
+def _si_no(v) -> Optional[bool]:
+    """Si' / no; None se non indicato o da verificare."""
+    t = _norm(v)
+    if t in ("si", "s", "yes", "x", "1", "true", "presente", "disponibile"):
+        return True
+    if t in ("no", "n", "0", "false", "assente", "non disponibile"):
+        return False
+    return None
 
 
 def _righe_da_testo(testo: str) -> list[dict]:
@@ -525,6 +563,10 @@ def applica_flotta_sede(sede: dict, km_giorno_default: Optional[float] = None,
     val = valuta_flotta([{**r, "sede": None} for r in righe], km_def, giorni_anno)
     agg = val["sedi"][0]
     nuova = dict(sede)
+    # consumi: per un gruppo di soli modelli fuori catalogo il valore standard non vince su quello del cliente
+    fuori_catalogo = {f"consumo_kwh_km_{a.lower()}" for a in ("BEV", "PHEV")
+                      if (rr := [r for r in val["righe"] if r.get("alimentazione") == a])
+                      and all(not r.get("id_modello") for r in rr)}
     for k, v in agg["campi_sede"].items():
         if k == "km_giornalieri" and _num(sede.get(k)):
             continue
@@ -533,9 +575,111 @@ def applica_flotta_sede(sede: dict, km_giorno_default: Optional[float] = None,
         # consumi e autonomie: valgono quelli dei modelli; km e conteggi indicati restano
         if k == "alimentazione_phev":
             nuova[k] = v
+        elif k == "consumo_carburante_phev_l100km" and _num(sede.get(k)) is None:
+            # standard pubblicato dei modelli (OBFCM), non un dato del cliente: si puo' scalare sul consumo reale
+            nuova[k], nuova["_consumo_phev_da_elenco"] = v, True
+        elif k in fuori_catalogo and _num(sede.get(k)) is not None:
+            continue    # modelli non in catalogo: vale il consumo indicato dal cliente, non lo standard Y35
         elif _num(sede.get(k)) is None or k.startswith(("consumo_", "autonomia_", "batteria_")):
             nuova[k] = v
     if conta and agg["n_phev"] + agg["n_bev"] > 0:
         nuova["n_phev"], nuova["n_bev"] = agg["n_phev"], agg["n_bev"]
         nuova["n_veicoli"] = agg["n_phev"] + agg["n_bev"]
     return nuova, val
+
+
+# ---------------------------------------------------------------- auto che non vengono in sede
+
+FUORI_SEDE_CON = "con_wallbox"
+FUORI_SEDE_SENZA = "senza_wallbox"
+_ETICHETTA_FUORI_SEDE = {FUORI_SEDE_CON: "auto fuori sede con wallbox a casa",
+                         FUORI_SEDE_SENZA: "auto fuori sede senza wallbox a casa"}
+
+
+def nome_gruppo_fuori_sede(sede: str, tipo: str) -> str:
+    return f"{sede} – {_ETICHETTA_FUORI_SEDE[tipo]}"
+
+
+def _km_anno_riga(r: dict, giorni: float) -> float:
+    if _num(r.get("km_anno")):
+        return float(r["km_anno"])
+    return float(_num(r.get("km_giorno")) or 0.0) * giorni
+
+
+def separa_auto_fuori_sede(sedi: list[dict], giorni_anno: Optional[float] = None) -> list[dict]:
+    """Auto dell'elenco che non vengono in sede (colonna "In sede" = 0): non caricano alle colonnine
+    della sede e non entrano nel suo dimensionamento.
+
+    Per ogni sede che ne ha, nascono fino a due gruppi senza punti di ricarica:
+    - con wallbox a casa: caricano tutto a casa (wallbox nel CAPEX come per le altre auto);
+    - senza wallbox: elettriche e plug-in caricano alla colonnina pubblica.
+    La wallbox e' quella indicata auto per auto; se manca vale la quota della sede (pct_casa),
+    distribuita in modo uniforme sui km. Spesa di carburante della sede ripartita sui km delle auto
+    da convertire. Le auto che vengono in sede solo una parte dei giorni (0,5) restano in sede:
+    il giorno di picco possono esserci tutte. Senza la colonna nulla cambia."""
+    righe0 = next((s.get("flotta_modelli") for s in sedi if isinstance(s.get("flotta_modelli"), list)), None)
+    if not righe0 or not any(isinstance(r, dict) and r.get("in_sede") == 0 for r in righe0):
+        return sedi
+    giorni = float(giorni_anno or _ipotesi("giorni_lavorativi_anno"))
+    righe = [dict(r) for r in righe0 if isinstance(r, dict)]
+    plug = lambda r: _alim_norm(r.get("alimentazione")) in ("BEV", "PHEV")  # noqa: E731
+    out, extra = [], []
+    for s in sedi:
+        nome = s.get("nome") or "Sede"
+        mie = [r for r in righe if r.get("testo") and r.get("sede") and _norm(r["sede"]) == _norm(nome)]
+        if not mie and len(sedi) == 1:
+            mie = [r for r in righe if r.get("testo") and not r.get("sede")]
+        fuori = [r for r in mie if r.get("in_sede") == 0 and plug(r)]
+        if not fuori:
+            out.append(s)
+            continue
+        for r in mie:
+            r["sede"] = nome
+        # wallbox: auto per auto; dove non e' indicata, la quota della sede alternata sui km
+        pct = max(0.0, min(100.0, float(_num(s.get("pct_casa")) or 0.0)))
+        for tipo in ("BEV", "PHEV"):
+            ignote = sorted([r for r in fuori if r.get("wallbox_casa") is None and _alim_norm(r.get("alimentazione")) == tipo],
+                            key=lambda r: -_km_anno_riga(r, giorni))
+            dati, tot = 0, 0
+            for r in ignote:
+                tot += int(r.get("n") or 1)
+                con = math.floor(tot * pct / 100.0 + 0.5) > dati
+                r["_wallbox_assegnata"] = con
+                dati += int(r.get("n") or 1) if con else 0
+        nuove = [r for r in mie if plug(r) and not r.get("gia_in_flotta")]
+        km_tot = sum(int(r.get("n") or 1) * _km_anno_riga(r, giorni) for r in nuove)
+        spesa = _num(s.get("spesa_carburante_eur_anno"))
+        resta = dict(s, _unica_sede=False)
+        for tipo in (FUORI_SEDE_CON, FUORI_SEDE_SENZA):
+            gr = [r for r in fuori if (r["wallbox_casa"] if r.get("wallbox_casa") is not None
+                                       else r.get("_wallbox_assegnata")) == (tipo == FUORI_SEDE_CON)]
+            if not gr:
+                continue
+            nome_g = nome_gruppo_fuori_sede(nome, tipo)
+            es = {a: sum(int(r.get("n") or 1) for r in gr if r.get("gia_in_flotta") and _alim_norm(r.get("alimentazione")) == a)
+                  for a in ("BEV", "PHEV")}
+            km_g = sum(int(r.get("n") or 1) * _km_anno_riga(r, giorni) for r in gr if not r.get("gia_in_flotta"))
+            v = dict(s, nome=nome_g, fuori_sede=tipo, sede_di=nome, _unica_sede=False,
+                     pct_casa=100.0 if tipo == FUORI_SEDE_CON else 0.0,
+                     n_veicoli=None, n_phev=None, n_bev=None,
+                     n_bev_esistenti=es["BEV"], n_phev_esistenti=es["PHEV"],
+                     punti_ac_esistenti=0, punti_dc_esistenti=0, adeguamento_rete_eur=0.0,
+                     n_posti_auto=None, lunghezza_dorsale_m=None, costo_infrastruttura_eur=None,
+                     spesa_carburante_eur_anno=round(spesa * km_g / km_tot, 2) if spesa and km_tot else None)
+            for r in gr:
+                r["sede"] = nome_g
+            for a, k in (("BEV", "n_bev_esistenti"), ("PHEV", "n_phev_esistenti")):
+                if _num(resta.get(k)):
+                    resta[k] = max(0.0, float(resta[k]) - es[a])
+            if spesa:
+                resta["spesa_carburante_eur_anno"] = round(float(resta["spesa_carburante_eur_anno"]) - (v["spesa_carburante_eur_anno"] or 0), 2)
+            extra.append(v)
+        resta["auto_fuori_sede"] = sum(int(r.get("n") or 1) for r in fuori)
+        out.append(resta)
+    for r in righe:
+        r.pop("_wallbox_assegnata", None)
+    out += extra
+    for s in out:
+        if isinstance(s.get("flotta_modelli"), list):
+            s["flotta_modelli"] = righe
+    return out

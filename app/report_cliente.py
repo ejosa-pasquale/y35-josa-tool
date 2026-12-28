@@ -1268,6 +1268,41 @@ def _sezione_canoni(d, canoni: dict, cfr: Optional[dict], multi: bool) -> None:
     d.p(testo)
 
 
+def testo_fuori_sede(fuori: list, frase: bool = False) -> str:
+    """Le auto che non vengono in sede, in una riga: quante, con e senza wallbox a casa."""
+    con = sum(s["n_phev"] + s["n_bev"] for s in fuori if s.get("fuori_sede") == "con_wallbox")
+    senza = sum(s["n_phev"] + s["n_bev"] for s in fuori if s.get("fuori_sede") != "con_wallbox")
+    n = con + senza
+    parti = ([f"{con} con la wallbox a casa, dove caricano tutto"] if con else []) + (
+        [f"{senza} senza wallbox, che caricano alla colonnina pubblica"] if senza else [])
+    if frase:
+        return (f"{n} auto non vengono in sede e non usano queste colonnine: " + "; ".join(parti) + ".")
+    return f"{n}: " + "; ".join(parti)
+
+
+def _sezione_fuori_sede(d, fuori: list) -> None:
+    """Auto dell'elenco che non vengono in sede: dove caricano e quanto risparmiano."""
+    d.sez("Auto che non vengono in sede")
+    d.p(testo_fuori_sede(fuori, frase=True) + " Non contano per il numero di colonnine; il loro risparmio, le wallbox e "
+        "la CO₂ sono nel business case.")
+    righe = []
+    for s in fuori:
+        e = s.get("economia") or {}
+        n = s["n_phev"] + s["n_bev"]
+        righe.append([s.get("sede_di") or "–", "sì" if s.get("fuori_sede") == "con_wallbox" else "no",
+                      f"{n} ({s['n_phev']} PHEV, {s['n_bev']} BEV)",
+                      "a casa" if s.get("fuori_sede") == "con_wallbox" else "colonnina pubblica",
+                      eur(s.get("capex_wallbox_casa_eur")), eur(e.get("risparmio_a_regime_eur")),
+                      eur(float(e.get("risparmio_a_regime_eur") or 0) / n) if n else "–"])
+    d.tab("Auto che non vengono in sede: dove caricano e quanto risparmiano",
+          ["Sede", "Wallbox a casa", "Auto", "Dove caricano", "CAPEX wallbox", "Risparmio/anno", "Per auto"],
+          righe, allinea="lclrrrr", larghezze=[1.4, 1.1, 1.6, 2.4, 1.3, 1.3, 1.1])
+    senza = [s for s in fuori if s.get("fuori_sede") != "con_wallbox"]
+    if senza:
+        d.p("Senza una wallbox a casa queste auto caricano solo alla colonnina pubblica, che costa più della ricarica in "
+            "sede o a casa: il loro risparmio è basso o negativo. Una wallbox a casa per questi conducenti è la leva più forte.")
+
+
 def _somma_cfg(sedi: list) -> dict:
     tot = {}
     for s in sedi:
@@ -1315,7 +1350,7 @@ def costruisci_report(analisi: dict, cliente: dict, grafici=None, confronto: boo
     except Exception as e:  # pragma: no cover - dati di analisi incompleti
         approf["errore"] = str(e)
     try:
-        approf["cavidotti"] = cavidotti(sedi)
+        approf["cavidotti"] = cavidotti([s for s in sedi if not s.get("fuori_sede")])
     except Exception:
         approf["cavidotti"] = []
 
@@ -1325,7 +1360,11 @@ def costruisci_report(analisi: dict, cliente: dict, grafici=None, confronto: boo
     except ValueError:
         data = _dt.date.today()
     rif = (cliente.get("riferimento") or "").strip() or f"Y35-{slug(nome)}-{data.year}-01"
-    nomi_sedi = [s["nome"] for s in sedi]
+    # gruppi di auto che non vengono in sede (elenco flotta): nei numeri, non nel dimensionamento
+    fis = [s for s in sedi if not s.get("fuori_sede")] or sedi
+    fuori_g = [s for s in sedi if s.get("fuori_sede")]
+    multi_sedi = len(fis) > 1
+    nomi_sedi = [s["nome"] for s in fis]
     n_veicoli = int(g.get("n_veicoli") or sum(s["n_phev"] + s["n_bev"] for s in sedi))
     n_phev = sum(s["n_phev"] for s in sedi)
     n_bev = sum(s["n_bev"] for s in sedi)
@@ -1342,7 +1381,7 @@ def costruisci_report(analisi: dict, cliente: dict, grafici=None, confronto: boo
         "titolo": "Fleet Electrification Assessment",
         "cliente": nome,
         "sottotitolo": "Piano di transizione all'auto elettrica: baseline di flotta, infrastruttura di ricarica e "
-                       "business case — " + ("sedi di " if multi else "sede di ") + _elenco(nomi_sedi),
+                       "business case — " + ("sedi di " if multi_sedi else "sede di ") + _elenco(nomi_sedi),
         "preparato_da": "Preparato da EV Field Service Srl (brand Y35)",
         "referente": (cliente.get("referente") or "").strip(),
         "data": f"{MESI[data.month - 1]} {data.year}",
@@ -1397,7 +1436,7 @@ def costruisci_report(analisi: dict, cliente: dict, grafici=None, confronto: boo
     d.h1("Executive Summary")
     chiave = (cliente.get("messaggio_chiave") or "").strip()
     if not chiave:
-        chiave = (f"{nome} può elettrificare {n_veicoli} veicoli " + (f"su {len(sedi)} sedi " if multi else "") +
+        chiave = (f"{nome} può elettrificare {n_veicoli} veicoli " + (f"su {len(fis)} sedi " if multi_sedi else "") +
                   f"con {ac} punti AC" + (f" e {dc} DC" if dc else "") +
                   " in sede, nel numero minimo calcolato dall'algoritmo Y35 e verificato su settimane simulate. "
                   f"Il piano richiede {inv_txt} e genera un risparmio di {eur(risparmio)} l'anno a regime: "
@@ -1415,7 +1454,7 @@ def costruisci_report(analisi: dict, cliente: dict, grafici=None, confronto: boo
         _tab_per_sede(d, per_sede, capex, risparmio, rientro, van, van10, co2, tasso, "Risultati per sede")
         d.p(_testo_per_sede(per_sede))
     d.tab("Il filo logico del report", ["Domanda", "Risposta di sintesi", "Dove"], [
-        ["1. Da dove partiamo?", f"{n_veicoli} veicoli" + (f" su {len(sedi)} sedi" if multi else "") +
+        ["1. Da dove partiamo?", f"{n_veicoli} veicoli" + (f" su {len(fis)} sedi" if multi_sedi else "") +
          f", {n_phev} PHEV e {n_bev} BEV nel piano", "Cap. {cap:flotta}–{cap:ipotesi}"],
         ["2. Quanta energia e potenza servono?", f"{num(e_sede)} kWh al giorno in sede; potenza gestita dal DLM "
          f"entro {num(sum(float(s.get('picco_kw') or 0) for s in sedi))} kW", "Cap. {cap:metodo}–{cap:dim}"],
@@ -1426,11 +1465,13 @@ def costruisci_report(analisi: dict, cliente: dict, grafici=None, confronto: boo
     ], allinea="lll", larghezze=[2.6, 5.4, 1.2])
     righe_flotta = [
         ["Veicoli nel piano", f"{n_veicoli} ({n_phev} PHEV, {n_bev} BEV)"],
-        ["Sedi", ", ".join(f"{s['nome']} ({s['n_phev'] + s['n_bev']} veicoli)" for s in sedi)],
-        ["Percorrenza media", ", ".join(f"{s['nome']} {num(s['km_giornalieri'])} km/giorno" for s in sedi)],
-        ["Ricarica a casa", ", ".join(f"{s['nome']} {pct(s['pct_casa'])}" for s in sedi) + " dei conducenti"],
+        ["Sedi", ", ".join(f"{s['nome']} ({s['n_phev'] + s['n_bev']} veicoli)" for s in fis)],
+        ["Percorrenza media", ", ".join(f"{s['nome']} {num(s['km_giornalieri'])} km/giorno" for s in fis)],
+        ["Ricarica a casa", ", ".join(f"{s['nome']} {pct(s['pct_casa'])}" for s in fis) + " dei conducenti"],
         ["Carburante evitato", f"{eur(carb_evitato)} l'anno ({num(litri)} litri)"],
     ]
+    if fuori_g:
+        righe_flotta.insert(2, ["Auto che non vengono in sede", testo_fuori_sede(fuori_g)])
     if any(s.get("n_plugin_gia_in_flotta") for s in sedi):
         righe_flotta.append(["Plug-in già in flotta", str(sum(s.get("n_plugin_gia_in_flotta") or 0 for s in sedi))])
     d.tab("Flotta oggetto di assessment", ["Voce", "Valore"], righe_flotta, allinea="ll", larghezze=[2.6, 6.6])
@@ -1443,16 +1484,18 @@ def costruisci_report(analisi: dict, cliente: dict, grafici=None, confronto: boo
            "Dove la verifica settimanale non è superata in tutti gli scenari, il limite è di potenza o di finestra "
            "di sosta e altre colonnine non lo risolvono (Capitolo {cap:robust})."))
     righe = []
-    for s in sedi:
+    for s in fis:
         cfg = s["configurazione_raccomandata"]
         righe.append([s["nome"], s["n_phev"] + s["n_bev"], num(s.get("picco_kw")), _n_ac(cfg), _n_dc(cfg) or "—",
                       num(s["energia_sede_kwh_giorno"]), eur(s["capex_hardware_eur"])])
-    if multi:
-        righe.append(["Totale", n_veicoli, num(sum(float(s.get("picco_kw") or 0) for s in sedi)), ac, dc or "—",
-                      num(e_sede), eur(g.get("capex_hardware_eur"))])
+    if multi_sedi:
+        righe.append(["Totale", sum(s["n_phev"] + s["n_bev"] for s in fis), num(sum(float(s.get("picco_kw") or 0) for s in fis)),
+                      ac, dc or "—", num(e_sede), eur(g.get("capex_hardware_eur"))])
     d.tab("Punti di ricarica e potenza per sede (configurazione raccomandata)",
           ["Sede", "Veicoli", "Potenza (kW)", "Punti AC", "Punti DC", "Energia in sede (kWh/g)", "CAPEX colonnine"],
-          righe, larghezze=[2.2, 1, 1.2, 1, 1, 1.6, 1.6], totale=multi)
+          righe, larghezze=[2.2, 1, 1.2, 1, 1, 1.6, 1.6], totale=multi_sedi)
+    if fuori_g:
+        d.p(f"Le colonnine sono per le auto che vengono in sede. {testo_fuori_sede(fuori_g, frase=True)}")
     if esistenti:
         d.p("Dove ci sono già punti installati, il numero indicato è il totale a regime; il CAPEX riguarda solo i punti "
             f"nuovi ({g.get('punti_ac_nuovi', 0)} AC" + (f" e {g.get('punti_dc_nuovi', 0)} DC" if g.get("punti_dc_nuovi") else "") + ").")
@@ -1484,7 +1527,7 @@ def costruisci_report(analisi: dict, cliente: dict, grafici=None, confronto: boo
     # ── 1. Punto di partenza ──
     d.cap("flotta", f"Punto di Partenza: la Flotta {nome}")
     d.chiave(f"Messaggio chiave. Il piano riguarda {n_veicoli} veicoli plug-in a regime" +
-             (f", distribuiti su {len(sedi)} sedi" if multi else "") +
+             (f", distribuiti su {len(fis)} sedi" if multi_sedi else "") +
              f": {n_phev} PHEV e {n_bev} BEV. La sosta in sede è il momento in cui l'auto si ricarica al costo più basso.")
     d.sez("Composizione del parco")
     righe = [[s["nome"], s["n_phev"], s["n_bev"], s["n_phev"] + s["n_bev"], s.get("n_plugin_gia_in_flotta") or 0] for s in sedi]
@@ -1494,7 +1537,7 @@ def costruisci_report(analisi: dict, cliente: dict, grafici=None, confronto: boo
           ["Sede", "PHEV", "BEV", "Totale", "Plug-in già in flotta"], righe, totale=multi)
     d.sez("Sedi e potenza disponibile")
     righe = []
-    for s in sedi:
+    for s in fis:
         pol = (s.get("payload_usato") or {}).get("policy") or {}
         righe.append([s["nome"], num(pol.get("p_rete_kw")), s.get("finestra") or "–",
                       "sì" if s.get("notte_in_sede") else "no",
@@ -1720,7 +1763,7 @@ def costruisci_report(analisi: dict, cliente: dict, grafici=None, confronto: boo
     # ── 5. Parametri ──
     d.cap("param", "Parametri e Criteri di Dimensionamento")
     righe = []
-    for s in sedi:
+    for s in fis:
         pol = (s.get("payload_usato") or {}).get("policy") or {}
         righe.append([s["nome"], num(pol.get("p_rete_kw")), num(pol.get("p_shaving_kw")), s.get("finestra") or "–",
                       num(pol.get("max_ac_veicoli_per_punto")), pct(pol.get("company_buffer_pct"))])
@@ -1738,7 +1781,7 @@ def costruisci_report(analisi: dict, cliente: dict, grafici=None, confronto: boo
     d.cap("dim", "Dimensionamento dell'Infrastruttura di Ricarica")
     d.chiave(f"Messaggio chiave. Servono {ac} punti AC" + (f" e {dc} DC" if dc else "") +
              f" per {num(e_sede)} kWh al giorno in sede. Il numero di punti è il minimo che supera la verifica sulle settimane simulate.")
-    for i, s in enumerate(sedi, 1):
+    for i, s in enumerate(fis, 1):
         cfg = s["configurazione_raccomandata"]
         ver = s.get("verifica_settimanale") or {}
         d.sez(s['nome'] if str(s['nome']).lower().startswith('sede') else f"Sede di {s['nome']}")
@@ -1772,6 +1815,8 @@ def costruisci_report(analisi: dict, cliente: dict, grafici=None, confronto: boo
                   ["Scenario", "Punti", "Copertura media", "Giorni peggiori", "Veicoli non serviti (max)", "Superato"],
                   righe, allinea="lcrrrc", larghezze=[2.4, 1.3, 1.4, 1.4, 1.6, 1])
 
+    if fuori_g:
+        _sezione_fuori_sede(d, fuori_g)
     cav = approf.get("cavidotti") or []
     if cav:
         d.sez("Cavidotto e dorsale fino a 100 m dal quadro generale")
@@ -2267,7 +2312,7 @@ def costruisci_report(analisi: dict, cliente: dict, grafici=None, confronto: boo
             "giorno: è la prima cosa da misurare con i dati delle colonnine nei primi mesi.")
     d.sez("Prove tecniche")
     righe = []
-    for s in sedi:
+    for s in fis:
         for sc in (s.get("verifica_settimanale") or {}).get("scenari") or []:
             if sc["scenario"] != "Base":
                 righe.append([s["nome"], sc["scenario"], pct(sc.get("copertura_media_pct"), 1),
@@ -2301,7 +2346,7 @@ def costruisci_report(analisi: dict, cliente: dict, grafici=None, confronto: boo
              "dai dati da confermare si prendono ai gate successivi.")
     d.sez("Cosa dicono i dati")
     d.elenco([
-        f"{n_veicoli} veicoli plug-in a regime" + (f" su {len(sedi)} sedi" if multi else "") +
+        f"{n_veicoli} veicoli plug-in a regime" + (f" su {len(fis)} sedi" if multi_sedi else "") +
         f" richiedono {num(e_sede)} kWh al giorno in sede, serviti da {ac} punti AC" + (f" e {dc} DC" if dc else "") + " con DLM.",
         f"L'investimento è di {eur(capex)} ({_elenco(voci_inv)}); il risparmio a regime è di {eur(risparmio)} l'anno.",
         f"Rientro in {rientro}, VAN a 5 anni di {eur(van)} e a {VITA_UTILE_ANNI} anni di {eur(van10)}" +
