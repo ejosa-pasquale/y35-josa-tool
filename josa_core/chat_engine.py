@@ -539,9 +539,10 @@ def _mix(src: dict, base: dict) -> tuple[int, int, bool]:
 
 def sedi_dal_profilo(profile: dict) -> list[dict]:
     """Lista delle sedi: dalla lista "sedi" se presente, altrimenti una sede dai campi generali."""
+    from josa_core.modelli_auto import separa_auto_fuori_sede
     sedi = [s for s in (profile.get("sedi") or []) if isinstance(s, dict)]
     if not sedi:
-        return [dict(profile, nome=profile.get("nome_sede") or "Sede")]
+        return separa_auto_fuori_sede([dict(profile, nome=profile.get("nome_sede") or "Sede")])
     out = []
     for i, s in enumerate(sedi):
         merged = {k: v for k, v in profile.items() if k != "sedi"}
@@ -555,7 +556,8 @@ def sedi_dal_profilo(profile: dict) -> list[dict]:
                   "spesa_carburante_eur_anno", "conversioni_per_anno", "scadenze_nlt_mesi"):
             merged[k] = s.get(k)
         out.append(merged)
-    return out
+    # auto dell'elenco che non vengono in sede: gruppi a parte, senza punti di ricarica
+    return separa_auto_fuori_sede(out)
 
 
 IVA_CARBURANTE_PCT = 22.0   # aliquota ordinaria (DPR 633/1972, art. 16)
@@ -853,6 +855,9 @@ def payload_sede(sede: dict, economia: dict, catalogo: Optional[list] = None) ->
     n_phev_es = int(min(n_phev, _num(sede.get("n_phev_esistenti")) or 0))
     return {
         "nome": sede.get("nome") or "Sede",
+        # auto che non vengono in sede (elenco flotta, colonna "In sede" = 0): nessun punto di ricarica
+        "fuori_sede": sede.get("fuori_sede"), "sede_di": sede.get("sede_di"),
+        "auto_fuori_sede": int(sede.get("auto_fuori_sede") or 0),
         "gruppi": gruppi,
         "catalogo_hardware": catalogo_sede,
         "policy": policy,

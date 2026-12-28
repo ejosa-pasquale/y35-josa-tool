@@ -1523,6 +1523,25 @@ SOGLIA_NON_SERVITA = 0.05
 MARGINE_POTENZA = 0.75     # energia richiesta oltre il 75% di potenza x ore: la potenza e' il limite
 
 
+def _fattibilita_fuori_sede(p: dict) -> dict:
+    """Auto che non vengono in sede: non usano le colonnine della sede. Con la wallbox caricano a casa,
+    senza caricano alla colonnina pubblica (regola di Pasquale, 28/12/2026; prezzo in _economia_fuori_sede)."""
+    motivi = [] if p["fuori_sede"] == "con_wallbox" else [
+        "Auto che non vengono in sede e senza wallbox a casa: caricano alla colonnina pubblica, al prezzo pubblico. "
+        "Una wallbox a casa le farebbe risparmiare di più."]
+    return {"fattibile": True, "quota_non_servita": 0.0, "copertura_pct": 100.0,
+            "servizio_ok": True, "potenza_necessaria_kw": None, "motivi": motivi, "fuori_sede": p["fuori_sede"]}
+
+
+def _economia_fuori_sede(p: dict, economia: dict) -> dict:
+    """Prezzi per le auto che non vengono in sede: senza wallbox la ricarica 'di tutti i giorni' e' quella
+    pubblica (elettriche e plug-in); con la wallbox e' quella di casa (pct_casa = 100)."""
+    if p.get("fuori_sede") == "senza_wallbox":
+        pub = economia["prezzo_energia_pubblica_eur_kwh"]
+        return dict(economia, prezzo_energia_aziendale_eur_kwh=pub, prezzo_energia_domestica_eur_kwh=pub)
+    return economia
+
+
 def _fattibilita(p: dict, ver: dict, sim: dict, policy, gruppi) -> dict:
     """Se il progetto serve davvero le auto, e se no perche': potenza, sosta troppo breve, km oltre
     l'autonomia di un'auto elettrica. Nessun costo inventato per la potenza in piu': solo i kW che
@@ -1634,23 +1653,32 @@ def run_chat_analysis(profile: dict, catalogo: Optional[list] = None) -> dict:
         cat = [schemas.HardwareSpec(**h) for h in p["catalogo_hardware"]]
         policy = schemas.EnginePolicy(**p["policy"])
         energia = _energia(economia)
-        opt = engine.run_optimize(schemas.OptimizeRequest(
-            gruppi=gruppi, catalogo_hardware=cat, policy=policy, energia=energia,
-            budget_max_eur=p["budget_max_eur"], tipi_hardware_da_esplorare=p["tipi_hardware_da_esplorare"],
-            beam_size=p["beam_size"], patience=p["patience"], max_steps=p["max_steps"]))
-        top = (opt.get("soluzioni") or [None])[0]
-        cfg0 = top["config"] if top else {_nome_ac(p["catalogo_hardware"]): 1}
-        cfg0 = _con_dc_esistenti(cfg0, cat, gruppi, p)
-        cfg, ver = _config_minima_verificata(gruppi, cat, policy, energia, cfg0,
-                                             tolleranza, p["budget_max_eur"])
-        cfg, ver, mix_ac_dc = _scegli_mix_ac_dc(gruppi, cat, policy, energia, cfg0, cfg, ver, tolleranza,
-                                                p["budget_max_eur"], p, economia, tasso)
+        if p.get("fuori_sede"):
+            # auto che non vengono in sede: nessun punto, nessuna ottimizzazione ne' verifica di servizio
+            opt = {"soluzioni": []}
+            cfg = cfg0 = {_nome_ac(p["catalogo_hardware"]): 0}
+            ver = _verifica(gruppi, cat, policy, energia, cfg, tolleranza)
+            ver = dict(ver, superata=None, scenari_non_superati=[], non_applicabile=True)
+            mix_ac_dc, stress_wb = None, None
+        else:
+            opt = engine.run_optimize(schemas.OptimizeRequest(
+                gruppi=gruppi, catalogo_hardware=cat, policy=policy, energia=energia,
+                budget_max_eur=p["budget_max_eur"], tipi_hardware_da_esplorare=p["tipi_hardware_da_esplorare"],
+                beam_size=p["beam_size"], patience=p["patience"], max_steps=p["max_steps"]))
+            top = (opt.get("soluzioni") or [None])[0]
+            cfg0 = top["config"] if top else {_nome_ac(p["catalogo_hardware"]): 1}
+            cfg0 = _con_dc_esistenti(cfg0, cat, gruppi, p)
+            cfg, ver = _config_minima_verificata(gruppi, cat, policy, energia, cfg0,
+                                                 tolleranza, p["budget_max_eur"])
+            cfg, ver, mix_ac_dc = _scegli_mix_ac_dc(gruppi, cat, policy, energia, cfg0, cfg, ver, tolleranza,
+                                                    p["budget_max_eur"], p, economia, tasso)
         sim = engine.run_simulate(schemas.SimulateRequest(
             gruppi=gruppi, catalogo_hardware=cat, policy=policy, energia=energia,
             configurazione=schemas.HardwareConfig(quantita=cfg)))
-        stress_wb = _stress_wallbox_non_usata(gruppi, cat, policy, energia, cfg, tolleranza,
-                                              p["budget_max_eur"], p["pct_casa"],
-                                              economia["quota_wallbox_non_usata_pct"])
+        if not p.get("fuori_sede"):
+            stress_wb = _stress_wallbox_non_usata(gruppi, cat, policy, energia, cfg, tolleranza,
+                                                  p["budget_max_eur"], p["pct_casa"],
+                                                  economia["quota_wallbox_non_usata_pct"])
         # CO2 con le stesse ipotesi dell'economia dello studio (consumo dell'auto sostituita,
         # giorni lavorativi), non con i default del motore (10 km/l, 365 giorni), e su tutti i
         # km dell'anno: la presenza in sede vale solo per il dimensionamento delle colonnine
@@ -1690,7 +1718,8 @@ def run_chat_analysis(profile: dict, catalogo: Optional[list] = None) -> dict:
                     if flex.get("attiva") else economia)
         # Energia che la sede non riesce a dare: nel risparmio si carica su strada (o a carburante per le
         # PHEV), come nel confronto AC/DC; la sede si segnala come non fattibile con il motivo.
-        fatt = _fattibilita(p, ver, sim, policy, gruppi)
+        fatt = _fattibilita_fuori_sede(p) if p.get("fuori_sede") else _fattibilita(p, ver, sim, policy, gruppi)
+        econ_par = _economia_fuori_sede(p, econ_par)
         if fatt["quota_non_servita"] > 0:
             econ_par = dict(econ_par, quota_non_servita_sede=fatt["quota_non_servita"])
         econ = _risparmio_annuo(p, econ_par)
@@ -1720,6 +1749,7 @@ def run_chat_analysis(profile: dict, catalogo: Optional[list] = None) -> dict:
                               float(ipotesi_y35.valore("phev_quota_elettrica_aziendale_reale_pct", 15)) / 100.0)
         sedi_out.append({
             "nome": p["nome"], "n_phev": p["n_phev"], "n_bev": p["n_bev"], "pct_casa": p["pct_casa"],
+            "fuori_sede": p.get("fuori_sede"), "sede_di": p.get("sede_di"), "auto_fuori_sede": p.get("auto_fuori_sede") or 0,
             "km_giornalieri": p["km_giornalieri"], "mix_dichiarato": p["mix_dichiarato"],
             "finestra": p["finestra"], "notte_in_sede": p["notte_in_sede"],
             "configurazione_ottimizzatore": cfg0, "configurazione_raccomandata": cfg,
@@ -1833,7 +1863,7 @@ def run_chat_analysis(profile: dict, catalogo: Optional[list] = None) -> dict:
         "capex_eur": capex_tot,
         "risparmio_a_regime_eur": risp_tot,
         "business_case": _business_case_gruppo(sedi_out, profile, capex_tot, risp_tot, tasso),
-        "tutte_verificate": all(s["verifica_settimanale"]["superata"] for s in sedi_out),
+        "tutte_verificate": all(s["verifica_settimanale"]["superata"] for s in sedi_out if not s.get("fuori_sede")),
         "tutte_fattibili": all(s["fattibilita"]["fattibile"] for s in sedi_out),
         "sedi_non_fattibili": [{"nome": s["nome"], "motivi": s["fattibilita"]["motivi"]} for s in sedi_out if not s["fattibilita"]["fattibile"]],
         "stress_wallbox_non_usata": _stress_gruppo(sedi_out),
