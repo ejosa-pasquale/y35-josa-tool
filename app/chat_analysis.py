@@ -416,8 +416,10 @@ def _fasce_gruppo(p: dict, tipo: str, g: dict, giorni: int, piatto: bool = False
             gt = [(next((k for k, _, t in gt if t == "lavoro"), 0.0), giorni, "lavoro")]
         return [(1.0, gt, g)]
     aut_g = g.get("autonomia_elettrica_km")
-    aut_0 = next((float(x["autonomia_elettrica_km"]) for x in p["gruppi"]
-                  if x["gruppo"] == tipo and x.get("autonomia_elettrica_km")), None)
+    # autonomia del gruppo nel caso base: negli scenari p["gruppi"] ha gia' l'autonomia dello
+    # scenario, quindi la base arriva in "_autonomia_phev_base" (senza, il rapporto era sempre 1)
+    aut_0 = p.get("_autonomia_phev_base") or next((float(x["autonomia_elettrica_km"]) for x in p["gruppi"]
+                                                   if x["gruppo"] == tipo and x.get("autonomia_elettrica_km")), None)
     out = []
     for fa in fasce:
         gt = [(float(fa["km_giorno"]), giorni, "lavoro")] if piatto else [tuple(x) for x in fa["gt"]]
@@ -1024,11 +1026,12 @@ def _scenari_sede(p, econ_par, econ, bc, manut, capex, tasso, piano, economia, c
                 co2 = _co2_da_economia(p, econ_par, e, sim, gruppi_co2, fuel_co2, carbon_co2)
         else:
             gr = [dict(g, autonomia_elettrica_km=km) if g["gruppo"] == "PHEV" else g for g in p["gruppi"]]
-            e = _risparmio_annuo(dict(p, gruppi=gr), econ_par)
+            p_sc = dict(p, gruppi=gr, _autonomia_phev_base=aut_base)
+            e = _risparmio_annuo(p_sc, econ_par)
             b = _business_case(capex, p["adeguamento_rete_eur"], e["risparmio_energia_eur_anno"] + manut, tasso,
                                piano, economia["rete_nel_business_case"])
             if nuovo_calcolo:
-                co2 = _co2_da_economia(dict(p, gruppi=gr), econ_par, e, sim, gruppi_co2, fuel_co2, carbon_co2)
+                co2 = _co2_da_economia(p_sc, econ_par, e, sim, gruppi_co2, fuel_co2, carbon_co2)
             else:
                 gco2 = [g.model_copy(update={"autonomia_elettrica_km": km}) if g.gruppo == "PHEV" else g for g in gruppi_co2]
                 res = engine._carbon_from_kpi(dict(sim["kpi"]), gco2, fuel_co2, carbon_co2, sim.get("timeline_p_kw"))
