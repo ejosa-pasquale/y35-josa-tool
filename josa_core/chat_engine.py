@@ -984,8 +984,8 @@ def adatta_consumo_phev(sede: dict, oggi: dict, spesa_km: Optional[dict], gruppi
     PHEV alla media europea: il confronto non e' alla pari. Rapporto entro FASCIA_CONSUMO_IMPLICITO.
     Non si tocca un consumo PHEV indicato dal cliente."""
     phev = next((g for g in gruppi if g["gruppo"] == "PHEV"), None)
-    if not phev or _num(sede.get("consumo_carburante_phev_l100km")):
-        return None
+    if not phev or (_num(sede.get("consumo_carburante_phev_l100km")) and not sede.get("_consumo_phev_da_elenco")):
+        return None     # consumo PHEV indicato dal cliente: resta com'e' (quello dell'elenco auto e' lo standard)
     rif_std = float(oggi.get("l100km_std") or oggi["l100km"])
     if spesa_km and spesa_km["esito"] != "piu_km":
         reale, origine = float(spesa_km["l100km_implicito"]), "spesa"

@@ -105,3 +105,20 @@ def test_consumo_del_cliente_con_modelli_fuori_catalogo():
     righe2 = [dict(_riga(1, "BEV", 40000), testo="Tesla Model Y")]
     nuova2, _ = applica_flotta_sede(dict(sede, flotta_modelli=righe2), giorni_anno=220)
     assert nuova2["consumo_kwh_km_bev"] != 0.22
+
+
+def test_consumo_phev_scalato_anche_con_elenco_auto():
+    """Con l'elenco auto per auto il consumo a benzina delle PHEV del catalogo (media OBFCM) va scalato sul
+    consumo reale delle auto di oggi, come senza elenco (correzione del 27/12/2026, estesa il 28/12/2026)."""
+    from josa_core.chat_engine import profile_to_analysis_payload
+    righe = [dict(_riga(i, "PHEV", 30000), testo="Volkswagen Golf eHybrid") for i in range(1, 5)]
+    # spesa bassa: le auto di oggi consumano meno della media
+    prof = dict(_profilo(righe), sedi=[dict(nome="Sede A", p_rete_kw=60, pct_casa=50, spesa_carburante_eur_anno=9000.0)])
+    s = profile_to_analysis_payload(prof)["sedi"][0]
+    c = s.get("consumo_phev_adattato")
+    assert c and c["rapporto"] < 1, c
+    phev = next(g for g in s["gruppi"] if g["gruppo"] == "PHEV")
+    assert phev["consumo_benzina_l100km"] == c["l100km_adattato"] < c["l100km_standard"]
+    # un consumo PHEV indicato dal cliente resta com'e'
+    prof2 = dict(prof, sedi=[dict(prof["sedi"][0], consumo_carburante_phev_l100km=6.0)])
+    assert profile_to_analysis_payload(prof2)["sedi"][0].get("consumo_phev_adattato") is None

@@ -575,6 +575,9 @@ def applica_flotta_sede(sede: dict, km_giorno_default: Optional[float] = None,
         # consumi e autonomie: valgono quelli dei modelli; km e conteggi indicati restano
         if k == "alimentazione_phev":
             nuova[k] = v
+        elif k == "consumo_carburante_phev_l100km" and _num(sede.get(k)) is None:
+            # standard pubblicato dei modelli (OBFCM), non un dato del cliente: si puo' scalare sul consumo reale
+            nuova[k], nuova["_consumo_phev_da_elenco"] = v, True
         elif k in fuori_catalogo and _num(sede.get(k)) is not None:
             continue    # modelli non in catalogo: vale il consumo indicato dal cliente, non lo standard Y35
         elif _num(sede.get(k)) is None or k.startswith(("consumo_", "autonomia_", "batteria_")):
