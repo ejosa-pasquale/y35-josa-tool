@@ -28,7 +28,10 @@ print(f"[caso A] CAPEX {s['capex_eur']:,.0f} € (punti {s['capex_hardware_eur']
 # distanza indicata: vale quella; adeguamento indicato dall'utente: resta
 out = run_chat_analysis(dict(caso_a, lunghezza_dorsale_m=80, adeguamento_rete_eur=15000))
 s = out["sedi"][0]
-assert s["infrastruttura"]["dorsale"]["lunghezza_m"] == 80 and s["adeguamento_rete_eur"] == 15000
+assert s["infrastruttura"]["dorsale"]["lunghezza_m"] == 80
+# aumento di potenza indicato: resta in evidenza; nel piano solo se con il DLM la potenza non basta (Pasquale, 31/12/2026)
+af = s["adeguamento_fornitura"]
+assert af["indicato_eur"] == 15000 and (s["adeguamento_rete_eur"] == 15000) == af["necessario"]
 assert not any("distanza non indicata" in x for x in out["ipotesi"])
 
 # --- 2. Wallbox domestiche: nel CAPEX solo se le paga l'azienda ---
