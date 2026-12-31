@@ -161,7 +161,12 @@ assert abs(s1["economia"]["quota_elettrica_phev_pct"] - 75.0 * (1 - u * 0.5)) <=
 assert s1["economia"]["base_carburante"] == "spesa reale"
 assert s1["economia"]["veicoli_nel_risparmio"] == 35       # i 3 plug-in gia' in flotta restano fuori
 assert bc["da_calendario_nlt"] and bc["rampa_adozione"][0] < 0.30 and len(bc["capex_per_anno_eur"]) > 1
-assert bc["con_adeguamento_rete"]["payback_mesi"] > bc["payback_mesi"]
+# aumento di potenza: nel piano solo se con il DLM la potenza non basta; altrimenti solo in evidenza
+assert all("adeguamento_fornitura" in s for s in out["sedi"])
+if g["adeguamento_rete_eur"] > 0:
+    assert bc["con_adeguamento_rete"]["payback_mesi"] > bc["payback_mesi"]
+else:
+    assert g["adeguamento_fornitura_non_necessario"] and any("non necessario" in x for x in out["ipotesi"])
 base = next(sc for sc in s1["verifica_settimanale"]["scenari"] if sc["scenario"] == "Base")
 assert 13 <= s1["configurazione_raccomandata"].get("Colonnina AC trifase", 0) <= 16 and base["copertura_media_pct"] >= 99.0
 

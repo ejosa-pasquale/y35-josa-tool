@@ -593,6 +593,12 @@ def parametri_economici(profile: dict) -> tuple[dict, list[str]]:
         v = _num(profile.get(k))
         if v is None:
             v = STANDARD_Y35[k]
+            cat = str(profile.get("categoria_veicolo") or "").lower()
+            if k == "consumo_carburante_l100km" and (any(x in cat for x in ("furgon", "van", "pickup", "commerciale"))
+                                                     or "last" in str(profile.get("profilo") or "").lower()):
+                # furgoni: consumo dei veicoli commerciali leggeri (fonte nella tabella delle ipotesi)
+                v = float(_ip.valore("furgone_diesel_l100km", 7.9))
+                nome = "consumo carburante attuale dei furgoni diesel (dati UE sui furgoni)"
             ipotesi.append(f"{nome}: {v:g} {um} (ipotesi standard Y35" + (", senza IVA)" if k.startswith("prezzo") else ")"))
         out[k] = v
     out["giorni_lavorativi_anno"] = STANDARD_Y35["giorni_lavorativi_anno"]
@@ -628,8 +634,8 @@ def parametri_economici(profile: dict) -> tuple[dict, list[str]]:
     ipotesi.append(f"IVA su carburante ed energia di ricarica detraibile al {det:g}%"
                    + (" (auto aziendali a uso promiscuo, art. 19-bis1 DPR 633/1972; 100% se i veicoli sono strumentali)"
                       if profile.get("iva_detraibile_pct") is None else " (indicato dal cliente)")
-                   + f": la quota non detraibile ({IVA_CARBURANTE_PCT * (1 - det / 100):.1f}% del prezzo senza IVA) "
-                     "e' un costo e si conta nel risparmio")
+                   + (f": la quota non detraibile ({IVA_CARBURANTE_PCT * (1 - det / 100):.1f}% del prezzo senza IVA) "
+                      "e' un costo e si conta nel risparmio" if det < 100 else ": nessuna IVA a costo"))
     if tolti:
         out["carburante_iva_scorporata"] = True
         ipotesi.append("IVA sul carburante del cliente: lo studio confronta tutti i costi senza IVA. "
@@ -742,12 +748,17 @@ def payload_sede(sede: dict, economia: dict, catalogo: Optional[list] = None) ->
     if not p_rete or p_rete <= 0:
         raise ValueError(f"{sede.get('nome', 'Sede')}: potenza disponibile (kW) mancante")
     ini, fine = _finestra(sede, sede)
-    durata_min = max(15, (fine.hour * 60 + fine.minute) - (ini.hour * 60 + ini.minute))
+    # finestra a cavallo della mezzanotte (es. 18:00-07:00): le auto restano in sede la notte
+    a_cavallo = (fine.hour * 60 + fine.minute) <= (ini.hour * 60 + ini.minute)
+    durata_min = max(15, (fine.hour * 60 + fine.minute) - (ini.hour * 60 + ini.minute) + (1440 if a_cavallo else 0))
     pct_casa = max(0.0, min(100.0, _num(sede.get("pct_casa")) or 0.0))
     casa = pct_casa > 0
     profilo = _profilo_motore(sede.get("profilo"))
     presenza = economia["presenza_pct"]
     notte_in_sede, notte_ipotesi = _notte_in_sede(sede, profilo)
+    if a_cavallo and not notte_in_sede and sede.get("notte_in_sede") is None:
+        # una finestra che passa la mezzanotte vuol dire che le auto dormono in sede
+        notte_in_sede, notte_ipotesi = True, False
 
     comuni = dict(
         profilo=profilo, km_per_giro=km_raw, giri_per_veicolo_giorno=1,
@@ -785,7 +796,9 @@ def payload_sede(sede: dict, economia: dict, catalogo: Optional[list] = None) ->
     policy = {
         "p_rete_kw": p_rete, "p_shaving_kw": p_rete,
         "max_ac_veicoli_per_punto": 4, "max_dc_veicoli_per_punto": 6,
-        "limite_ora_turno": fine_h if fine_h > 0 else 19.0,
+        # finestra a cavallo della mezzanotte: si attacca la presa fino a fine giornata, la ricarica
+        # continua fino alla partenza del mattino
+        "limite_ora_turno": 23.75 if a_cavallo else (fine_h if fine_h > 0 else 19.0),
         "hybrid_private_home_charging": casa,
         # chi ha la wallbox carica in sede solo questa quota del fabbisogno (0 = non si collega)
         "company_buffer_pct": economia["quota_sede_con_wallbox_pct"] if casa else 100,
@@ -911,7 +924,10 @@ def flotta_di_oggi(sede: dict, economia: dict, pct_casa: float) -> dict:
     tipo = ("phev" if any(x in a for x in ("phev", "plug")) else
             "benzina" if any(x in a for x in ("benzin", "ibrid", "hybrid", "gpl", "metano")) else "diesel")
     l100_cli = _num(sede.get("consumo_carburante_l100km"))
-    l100_std = {"diesel": float(_ip.valore("auto_diesel_l100km", 6.9)),
+    # furgoni (categoria del veicolo o profilo consegne): consumo diesel dei veicoli commerciali, non dell'auto
+    cat = str(sede.get("categoria_veicolo") or "").lower()
+    furgone = any(x in cat for x in ("furgon", "van", "pickup", "commerciale")) or "last" in str(sede.get("profilo") or "").lower()
+    l100_std = {"diesel": float(_ip.valore("furgone_diesel_l100km", 7.9) if furgone else _ip.valore("auto_diesel_l100km", 6.9)),
                 "benzina": float(_ip.valore("auto_benzina_l100km", 7.9)),
                 "phev": float(_ip.valore("phev_consumo_benzina_l100km", 7.4))}[tipo]
     # un solo prezzo del carburante dal cliente e auto di oggi a benzina o plug-in: e' il prezzo di
@@ -927,7 +943,7 @@ def flotta_di_oggi(sede: dict, economia: dict, pct_casa: float) -> dict:
         q = (q_ind if q_ind is not None else float(_ip.valore("phev_quota_elettrica_aziendale_reale_pct", 15))) / 100.0
     # le plug-in aziendali di oggi caricano poco e quasi sempre a casa (anche con una presa normale)
     p_el = economia["prezzo_energia_domestica_eur_kwh"]
-    return {"prezzo_benzina_eur_l": float(prezzo) if prezzo_unico else None, "tipo": tipo, "indicato": bool(a), "l100km": l100_cli or l100_std, "l100km_std": l100_std,
+    return {"prezzo_benzina_eur_l": float(prezzo) if prezzo_unico else None, "tipo": tipo, "indicato": bool(a), "furgone": furgone, "l100km": l100_cli or l100_std, "l100km_std": l100_std,
             "l100km_cliente": l100_cli is not None, "prezzo_eur_l": float(prezzo),
             "combustibile": "diesel" if tipo == "diesel" else "benzina",
             "quota_elettrica": q, "quota_elettrica_indicata": q_ind is not None,

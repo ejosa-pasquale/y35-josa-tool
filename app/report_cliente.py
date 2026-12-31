@@ -20,7 +20,7 @@ import math
 import re
 from typing import Optional
 
-from app import schemas, engine
+from app import schemas, engine, report_affidabilita, report_coerenza
 from josa_core.chat_engine import profile_to_analysis_payload
 from josa_core.tco_powertrain import business_case_infrastruttura
 
@@ -175,6 +175,16 @@ def _profilo_potenza(sede: dict) -> list:
         return []
 
 
+def _fornitura_non_necessaria_txt(g: dict) -> str:
+    """Aumento di potenza indicato ma non necessario con il DLM: si spiega perche' non si conta."""
+    x = g.get("adeguamento_fornitura_non_necessario") or []
+    if not x:
+        return ""
+    picchi = "; ".join(f"{a['nome']} {num(a['picco_dlm_kw'])} kW su {num(a['potenza_kw'])} kW" for a in x)
+    return (f"con il DLM il picco della ricarica resta sotto la potenza disponibile ({picchi}). "
+            f"I {eur(sum(a['indicato_eur'] for a in x))} indicati non sono nel CAPEX né nel rientro.")
+
+
 def _variante_bc(bc: dict, capex_tot: float, rete: float, risparmio: float, tasso: float,
                  k_capex: float = 1.0, k_risp: float = 1.0, anni: int = 5) -> dict:
     """Business case con CAPEX e risparmio variati, stessa rampa e stesso calendario.
@@ -302,7 +312,8 @@ def risultati_per_sede(sedi: list, tasso: float, econ: dict, carburante: str) ->
         lorda = (co2 or {}).get("lorda_t")
         out.append({"nome": s["nome"], "veicoli": int(s.get("n_phev") or 0) + int(s.get("n_bev") or 0),
                     "capex": capex, "risparmio": risp, "payback": pb,
-                    "rientro": rientro_txt(pb, pb if pb is not None else v5["payback_esteso_mesi"]),
+                    "rientro": ("non rientra (risparmio negativo)" if risp <= 0 else
+                                rientro_txt(pb, pb if pb is not None else v5["payback_esteso_mesi"])),
                     "van5": bc.get("van_eur") if bc.get("van_eur") is not None else v5["van_eur"],
                     "van10": v10["van_eur"], "co2_lorda": lorda})
     # CO2 netta della sede = sua riduzione lorda x il rapporto netta/lorda del gruppo: lo sconto per
@@ -470,30 +481,41 @@ def _manut_netta(e: dict) -> float:
 
 def scenari_casa(analisi: dict, payload_quota, stimatori: dict, quote=(0, 25, 50), piano_con_wallbox: bool = True) -> list:
     """Scenari di ricarica a casa: per ogni quota di conducenti con wallbox, energia in sede,
-    punti AC stimati, CAPEX, costo dell'energia, risparmio, rientro e VAN (stessa rampa del piano)."""
+    punti AC stimati, CAPEX, costo dell'energia, risparmio, rientro e VAN (stessa rampa del piano).
+
+    Coerenza con il piano: la riga della quota del piano riporta esattamente i numeri del piano; le
+    altre quote si ottengono dal piano piu' la differenza calcolata sulla giornata tipo. I gruppi di
+    auto che non vengono in sede non dipendono dalla quota di ricarica a casa della sede: restano
+    come nel piano (con i loro prezzi: casa o colonnina pubblica)."""
     from app.chat_analysis import _capex_hw, _infrastruttura, _n_wallbox, _punti_nuovi, _risparmio_annuo
     sedi = analisi["sedi"]
     g = analisi["gruppo"]
     bc = g["business_case"]
     tasso = float((analisi.get("metodo") or {}).get("tasso_sconto_pct", 10)) / 100.0
+    per_nome = {s["nome"]: s for s in sedi}
+    fisiche = [s for s in sedi if not s.get("fuori_sede")]
+    fuori = [s for s in sedi if s.get("fuori_sede")]
     # manutenzione: auto (se indicata) meno quella delle colonnine nuove, come nell'analisi
-    manut = {s["nome"]: float(s["economia"].get("risparmio_manutenzione_eur_anno") or 0)
-             - float(s["economia"].get("manutenzione_colonnine_eur_anno") or 0) for s in sedi}
-    attuali = sorted({float(s["pct_casa"]) for s in sedi})
-    quote = sorted(set(float(q) for q in quote) | (set(attuali) if len(attuali) == 1 and piano_con_wallbox else set()))
-    out = []
-    for q in quote:
+    manut = {s["nome"]: _manut_netta(s["economia"]) for s in sedi}
+    attuali = sorted({float(s["pct_casa"]) for s in fisiche})
+    # quota del piano: la riga che deve riportare il piano (percorso guidato: wallbox fuori dal CAPEX del
+    # piano, quindi solo con quota 0)
+    quota_piano = attuali[0] if len(attuali) == 1 and (piano_con_wallbox or attuali[0] == 0) else None
+    quote = sorted(set(float(q) for q in quote) | ({quota_piano} if quota_piano is not None else set()))
+
+    def grezzo(q):
+        """Valori per sede fisica con la quota q, calcolati sulla giornata tipo."""
         sedi_q, ec = payload_quota(q)
-        tot = dict(quota=q, wallbox=0, energia_sede=0.0, punti_ac=0, capex=0.0, costo_energia=0.0,
-                   carburante=0.0, risparmio=0.0, per_sede=[])
+        out = {}
         for p in sedi_q:
             st = stimatori.get(p["nome"])
-            if not st:
+            s0 = per_nome.get(p["nome"])
+            if not st or not s0 or s0.get("fuori_sede") or p.get("fuori_sede"):
                 continue
             cat = [schemas.HardwareSpec(**h) for h in p["catalogo_hardware"]]
             gs = p.get("gruppi_sim") or p["gruppi"]   # percorso guidato: gruppi completi per la simulazione
             n_ac = st.punti(gs, p["policy"])
-            tot["limitato"] = tot.get("limitato", False) or st.limitato
+            limitato = st.limitato
             cfg = _cfg_ac(st.cfg, n_ac)
             e = _risparmio_annuo(p, ec)
             wb = _n_wallbox(dict(p, gruppi=gs))
@@ -509,29 +531,79 @@ def scenari_casa(analisi: dict, payload_quota, stimatori: dict, quote=(0, 25, 50
                 kwh_non_serviti = e_sede * (100.0 / cov - 1.0) * ec["giorni_lavorativi_anno"]
                 extra_pub = kwh_non_serviti * max(0.0, ec["prezzo_energia_pubblica_eur_kwh"] - ec["prezzo_energia_aziendale_eur_kwh"])
             risp -= extra_pub
-            tot["extra_pubblica"] = tot.get("extra_pubblica", 0.0) + extra_pub
+            out[p["nome"]] = dict(wallbox=wb, energia_sede=e_sede, punti_ac=n_ac, copertura=cov, capex=capex_q,
+                                  carburante=e["carburante_evitato_eur_anno"],
+                                  costo_energia=e["carburante_evitato_eur_anno"] - e["risparmio_energia_eur_anno"] + extra_pub,
+                                  risparmio=risp, extra_pubblica=extra_pub, limitato=limitato)
+        return out
+
+    grezzi = {q: grezzo(q) for q in quote}
+    # scarto tra il piano e il calcolo sulla giornata tipo, per sede, alla quota del piano
+    scarto = {}
+    if quota_piano is not None:
+        for nome, x in grezzi[quota_piano].items():
+            s0 = per_nome[nome]
+            e0 = s0["economia"]
+            scarto[nome] = dict(
+                capex=float(s0["capex_eur"]) - x["capex"],
+                risparmio=float(e0.get("risparmio_a_regime_eur") or 0) - x["risparmio"],
+                carburante=float(e0.get("carburante_evitato_eur_anno") or 0) - x["carburante"],
+                costo_energia=(float(e0.get("carburante_evitato_eur_anno") or 0) - float(e0.get("risparmio_a_regime_eur") or 0)
+                               + _manut_netta(e0)) - x["costo_energia"],
+                punti_ac=_n_ac(s0["configurazione_raccomandata"]) - x["punti_ac"],
+                wallbox=int(s0.get("n_wallbox_casa") or 0) - x["wallbox"],
+                energia_sede=float(s0.get("energia_sede_kwh_giorno") or 0) - x["energia_sede"])
+    out = []
+    for q in quote:
+        tot = dict(quota=q, wallbox=0, wallbox_sede=0, energia_sede=0.0, punti_ac=0, capex=0.0, costo_energia=0.0,
+                   carburante=0.0, risparmio=0.0, extra_pubblica=0.0, per_sede=[], limitato=False)
+        for nome, x in grezzi[q].items():
+            sc = scarto.get(nome, {})
+            v = {k: x[k] + sc.get(k, 0) for k in ("capex", "risparmio", "carburante", "costo_energia", "energia_sede")}
+            n_ac = max(1 if x["punti_ac"] else 0, int(x["punti_ac"] + sc.get("punti_ac", 0)))
+            wb = max(0, int(x["wallbox"] + sc.get("wallbox", 0))) if x["wallbox"] or q == quota_piano else 0
+            cov = float(per_nome[nome].get("copertura_pct") or x["copertura"]) if q == quota_piano else x["copertura"]
+            tot["limitato"] = tot["limitato"] or x["limitato"]
+            tot["extra_pubblica"] += x["extra_pubblica"]
             tot["wallbox"] += wb
-            tot["energia_sede"] += e_sede
+            tot["wallbox_sede"] += wb
+            tot["energia_sede"] += v["energia_sede"]
             tot["punti_ac"] += n_ac
             tot["copertura_min"] = min(tot.get("copertura_min", 100.0), cov)
-            tot["capex"] += capex_q
-            tot["carburante"] += e["carburante_evitato_eur_anno"]
-            tot["costo_energia"] += e["carburante_evitato_eur_anno"] - e["risparmio_energia_eur_anno"] + extra_pub
-            tot["risparmio"] += risp
-            tot["per_sede"].append({"nome": p["nome"], "punti_ac": n_ac, "wallbox": wb})
+            tot["capex"] += v["capex"]
+            tot["carburante"] += v["carburante"]
+            tot["costo_energia"] += v["costo_energia"]
+            tot["risparmio"] += v["risparmio"]
+            tot["per_sede"].append({"nome": nome, "punti_ac": n_ac, "wallbox": wb})
+        # auto che non vengono in sede: come nel piano, in ogni scenario
+        for s0 in fuori:
+            e0 = s0["economia"]
+            tot["wallbox"] += int(s0.get("n_wallbox_casa") or 0)
+            tot["capex"] += float(s0.get("capex_eur") or 0)
+            tot["carburante"] += float(e0.get("carburante_evitato_eur_anno") or 0)
+            tot["risparmio"] += float(e0.get("risparmio_a_regime_eur") or 0)
+            tot["costo_energia"] += (float(e0.get("carburante_evitato_eur_anno") or 0) - float(e0.get("risparmio_a_regime_eur") or 0)
+                                     + _manut_netta(e0))
         tot["punti_dc"] = int(g.get("punti_dc", 0))
-        k_c = tot["capex"] / g["capex_eur"] if g.get("capex_eur") else 1.0
-        k_r = tot["risparmio"] / g["risparmio_a_regime_eur"] if g.get("risparmio_a_regime_eur") else 1.0
-        v = _variante_bc(bc, g["capex_eur"], float(g.get("adeguamento_rete_eur") or 0), g["risparmio_a_regime_eur"],
-                         tasso, k_c, k_r)
-        tot.update(v)
-        tot["attuale"] = len(attuali) == 1 and q in attuali and (piano_con_wallbox or q == 0)
+        if q == quota_piano:
+            # la riga del piano e' il piano
+            tot.update(capex=float(g["capex_eur"]), risparmio=float(g["risparmio_a_regime_eur"]),
+                       payback_mesi=bc.get("payback_mesi"), van_eur=bc.get("van_eur"),
+                       payback_esteso_mesi=_variante_bc(bc, g["capex_eur"], float(g.get("adeguamento_rete_eur") or 0),
+                                                        g["risparmio_a_regime_eur"], tasso)["payback_esteso_mesi"])
+        else:
+            k_c = tot["capex"] / g["capex_eur"] if g.get("capex_eur") else 1.0
+            k_r = tot["risparmio"] / g["risparmio_a_regime_eur"] if g.get("risparmio_a_regime_eur") else 1.0
+            tot.update(_variante_bc(bc, g["capex_eur"], float(g.get("adeguamento_rete_eur") or 0), g["risparmio_a_regime_eur"],
+                                    tasso, k_c, k_r))
+        tot["attuale"] = q == quota_piano
         tot["dichiarata"] = len(attuali) == 1 and q in attuali
         out.append(tot)
     base0 = next((s for s in out if s["quota"] == 0), None)
     for s in out:
-        if base0 and s["wallbox"]:
-            s["risparmio_per_wallbox"] = (s["risparmio"] - base0["risparmio"]) / s["wallbox"]
+        if base0 and s["wallbox_sede"] > base0["wallbox_sede"]:
+            # risparmio in piu' rispetto a nessuno a casa, per wallbox in piu' (solo auto che vengono in sede)
+            s["risparmio_per_wallbox"] = (s["risparmio"] - base0["risparmio"]) / (s["wallbox_sede"] - base0["wallbox_sede"])
         else:
             s["risparmio_per_wallbox"] = None
     return out
@@ -800,6 +872,70 @@ def _data_it(v) -> str:
 
 def _pct_segno(v: float, dec: int = 1) -> str:
     return ("+" if v > 0 else "−" if v < 0 else "") + num(abs(v), dec) + "%"
+
+
+def _intervallo_eur(a, b) -> str:
+    lo, hi = sorted([a, b], key=lambda x: (x is None, x or 0))
+    return f"{eur(lo)} – {eur(hi)}"
+
+
+def _sezione_affidabilita(d, aff: dict, capex: float, risparmio: float, rientro: str, van, co2, g: dict, fis: list, econ: dict):
+    """Prima pagina: su cosa si basa ogni numero, in che intervallo cade, e i dati da confermare."""
+    d.h2("Quanto è sicuro ogni numero")
+    lp = aff["linea_preventivo"]
+    stimate = [s["nome"] for s in fis if float(s.get("infrastruttura_eur") or 0) > 0 and s["nome"] not in lp]
+    linea_txt = "; ".join(x for x in [
+        ("linea elettrica da preventivo" + (f" a {_elenco(lp)}" if stimate else "")) if lp else "",
+        ("linea elettrica stimata voce per voce, ±25%" + (f" a {_elenco(stimate)}" if lp else "")) if stimate else ""] if x)
+    inv_base = "; ".join(x for x in [
+        "colonnine da listino Y35" if aff["colonnine_listino"] else "colonnine: costo indicato dal cliente",
+        linea_txt,
+        ("wallbox: costo indicato dal cliente" if econ.get("costo_wallbox_casa_eur") and g.get("n_wallbox_casa") and
+         aff["voci"] and not any(v["nome"].startswith("Costo delle wallbox") for v in aff["voci"]) else
+         ("wallbox da listino Y35" if g.get("n_wallbox_casa") else ""))] if x)
+    risp_base = "; ".join(x for x in [
+        "spesa carburante reale del cliente" if aff["spesa_cliente"] else "km × consumo (stima Y35)",
+        "km di ogni auto dall'elenco del cliente" if aff["km_elenco"] else "",
+        next((f"ibride: {v['usato']} al giorno in elettrico ({v['origine']})" for v in aff["voci"]
+              if v["nome"].startswith("Km in elettrico")), "")] if x)
+    pb_lo, pb_hi = aff["payback"]
+    righe = [
+        ["Investimento", eur(capex), _intervallo_eur(*aff["capex"]), inv_base],
+        ["Risparmio a regime", eur(risparmio) + " l'anno", _intervallo_eur(*aff["risparmio"]), risp_base],
+        ["Rientro", rientro, (f"{pb_lo} – {pb_hi} mesi" if pb_lo and pb_hi else "–"), "da investimento e risparmio"],
+        ["VAN a 5 anni", eur(van), _intervallo_eur(*aff["van"]), "da investimento e risparmio, sconto del piano"],
+        ["Punti di ricarica", f"{g.get('punti_ac', 0)} AC" + (f" + {g.get('punti_dc')} DC" if g.get("punti_dc") else ""),
+         ("fino a +" + str((g.get('stress_wallbox_non_usata') or {}).get('punti_ac_in_piu')) + " AC se chi ha la wallbox carica in sede")
+         if (g.get("stress_wallbox_non_usata") or {}).get("punti_ac_in_piu") else "—",
+         "simulazione su settimane con presenza e km delle auto"],
+    ]
+    if co2 and aff.get("co2_scenari") and aff.get("co2_base_t"):
+        k = co2["netta_t"] / aff["co2_base_t"]
+        righe.append(["CO₂ evitata", f"{num(co2['netta_t'], 1)} t/anno",
+                      f"{num(aff['co2_scenari'][0] * k, 1)} – {num(aff['co2_scenari'][1] * k, 1)} t/anno",
+                      "stessi litri e kWh del risparmio, al netto dell'incertezza"])
+    d.tab("Su cosa si basa ogni numero e in che intervallo può cadere", ["Numero", "Nel piano", "Intervallo", "Su cosa si basa"],
+          righe, allinea="lrrl", larghezze=[1.8, 1.7, 2.2, 3.5])
+    d.p("L'intervallo mette insieme, tutte nello stesso verso, queste incertezze: " +
+        "; ".join(f"{v['nome'][:1].lower() + v['nome'][1:]}: {v['origine']}" for v in aff["voci"]) +
+        ". È quindi più largo di ogni singola prova del Capitolo {cap:robust}. I dati indicati dal cliente non hanno "
+        "intervallo: valgono come indicati.")
+    if aff["da_confermare"]:
+        righe = []
+        for v in aff["da_confermare"]:
+            sf, fa = v["van"]
+            righe.append([v["nome"], v["usato"], v["origine"], _intervallo_eur(sf, fa),
+                          ("sì" if v["cambia_decisione"] else "no"), v["conferma"]])
+        n = len(righe)
+        d.tab((f"I {n} dati da confermare che pesano di più" if n > 1 else "Il dato da confermare che pesa di più") + " sulla decisione",
+              ["Dato", "Nel piano", "Origine", "VAN a 5 anni se cambia", "Cambia la decisione?", "Come si conferma"],
+              righe, allinea="lrlrll", larghezze=[2.2, 1.3, 1.6, 1.8, 1.1, 2.4])
+        flip = [v["nome"][:1].lower() + v["nome"][1:] for v in aff["da_confermare"] if v["cambia_decisione"]]
+        d.p(("Attenzione: " + _elenco(flip) + (" può" if len(flip) == 1 else " possono") +
+             " portare il VAN a 5 anni sotto zero: " + ("va confermato" if len(flip) == 1 else "vanno confermati") +
+             " prima di firmare.") if flip else
+            "Nessuno di questi dati, da solo, porta il VAN a 5 anni sotto zero: il piano regge, i dati servono a "
+            "stringere l'intervallo.")
 
 
 def _verdetto(van, van10, rientro: str, par: dict, capex: float, risparmio: float, co2: Optional[dict],
@@ -1449,6 +1585,15 @@ def costruisci_report(analisi: dict, cliente: dict, grafici=None, confronto: boo
         van, van10, rientro, par, capex, risparmio, co2, n_veicoli, g.get("scenari")), allinea="ll", larghezze=[2.6, 6.6])
     d.p("Risparmio e rientro sono calcolati a parità di canone delle auto rispetto a oggi; l'effetto di un canone "
         "diverso è nella verifica dei canoni, tra le prove di robustezza.")
+    try:
+        aff = report_affidabilita.calcola(
+            analisi, profilo, econ, capex, risparmio, van, pb,
+            lambda kc, kr: _variante_bc(bc, capex, rete, risparmio, tasso, kc, kr),
+            _kwh_in_sede(econ, fis), carb_evitato, co2, approf.get("casa"))
+    except Exception:  # pragma: no cover - il report esce comunque, senza la sezione
+        aff = None
+    if aff:
+        _sezione_affidabilita(d, aff, capex, risparmio, rientro, van, co2, g, fis, econ)
     per_sede = risultati_per_sede(sedi, tasso, econ, carb) if multi else []
     if multi:
         _tab_per_sede(d, per_sede, capex, risparmio, rientro, van, van10, co2, tasso, "Risultati per sede")
@@ -1508,7 +1653,8 @@ def costruisci_report(analisi: dict, cliente: dict, grafici=None, confronto: boo
     righe_bc += [["CAPEX totale", eur(capex)],
                  ["Adeguamento della fornitura (distributore)",
                   (eur(rete) + (" (incluso nel business case)" if rete_incl else " (voce separata)")) if rete > 0
-                  else "non indicato: da verificare con il sopralluogo"],
+                  else (("Non necessario: " + _fornitura_non_necessaria_txt(g)) if _fornitura_non_necessaria_txt(g)
+                        else "non indicato: da verificare con il sopralluogo")],
                  ["Risparmio a regime", eur(risparmio) + " l'anno"],
                  ["Rientro", rientro],
                  [f"VAN a 5 anni (sconto {num(tasso * 100)}%)", eur(van)],
@@ -1837,9 +1983,17 @@ def costruisci_report(analisi: dict, cliente: dict, grafici=None, confronto: boo
     if casa:
         d.cap("casa", "Ricarica Domestica: un Plus da Incentivare, non da Imporre")
         migliore = max(casa, key=lambda x: x.get("van_eur") or -1e12)
+        piano_c = next((x for x in casa if x.get("attuale")), None)
+        if piano_c and migliore is not piano_c and (migliore.get("van_eur") or 0) - (piano_c.get("van_eur") or 0) > 1000:
+            confr = (f"il VAN a 5 anni migliore si ha con il {pct(migliore['quota'])} dei conducenti a casa "
+                     f"({eur(migliore['van_eur'])} contro {eur(piano_c['van_eur'])} del piano, che usa la quota indicata dal cliente).")
+        elif piano_c:
+            confr = (f"con la quota indicata dal cliente ({pct(piano_c['quota'])}) il piano ha già il VAN a 5 anni più alto "
+                     f"tra gli scenari o quasi ({eur(piano_c['van_eur'])}).")
+        else:
+            confr = f"il VAN a 5 anni migliore si ha con il {pct(migliore['quota'])} dei conducenti a casa ({eur(migliore['van_eur'])})."
         d.chiave("Messaggio chiave. La quota di conducenti che ricarica a casa cambia l'energia da servire in sede e "
-                 "quindi i punti e la potenza; il piano non la impone: " +
-                 f"il VAN a 5 anni migliore si ha con il {pct(migliore['quota'])} dei conducenti a casa ({eur(migliore['van_eur'])}).")
+                 "quindi i punti e la potenza; il piano non la impone: " + confr)
         d.sez("Scenari di ricarica a casa: 0%, 25% e 50% dei conducenti")
         righe = []
         limitati = []
@@ -1855,8 +2009,10 @@ def costruisci_report(analisi: dict, cliente: dict, grafici=None, confronto: boo
                "Costo energia", "Risparmio", "Rientro", "VAN 5 anni"], righe,
               larghezze=[1.5, 1, 1.3, 0.9, 1.1, 1.3, 1.3, 1.3, 1.1, 1.3])
         d.p(f"Oggi la flotta spende circa {eur(casa[0]['carburante'])} l'anno di carburante sul perimetro convertito. "
-            "I punti AC per scenario sono stimati sulla giornata tipo in proporzione alla configurazione raccomandata, "
-            "che resta quella verificata sulle settimane simulate.")
+            "La riga del piano riporta i numeri del piano; per le altre quote punti AC, CAPEX e risparmio cambiano della "
+            "differenza calcolata sulla giornata tipo, e la configurazione raccomandata resta quella verificata sulle settimane "
+            "simulate. " + ("Le auto che non vengono in sede sono uguali in tutti gli scenari (wallbox e ricarica come nel piano). "
+                            if any(s.get("fuori_sede") for s in sedi) else ""))
         if limitati:
             d.p("* Con questa quota di ricarica a casa la potenza disponibile in sede non basta a caricare tutti i veicoli "
                 "nella finestra di sosta (copertura indicata): servono più kW, non più punti. L'energia che non si carica in sede "
@@ -1867,17 +2023,17 @@ def costruisci_report(analisi: dict, cliente: dict, grafici=None, confronto: boo
                                        [x["van_eur"] for x in casa]),
                   "CAPEX e VAN a 5 anni per quota di ricarica a casa", larghezza=0.8)
         d.sez("Quando conviene la wallbox a casa")
-        righe = [[pct(x["quota"]), x["wallbox"], eur(x["risparmio_per_wallbox"]),
+        righe = [[pct(x["quota"]), x["wallbox_sede"], eur(x["risparmio_per_wallbox"]),
                   (num(econ.get("costo_wallbox_casa_eur", 1500) / x["risparmio_per_wallbox"], 1) + " anni")
                   if x.get("risparmio_per_wallbox") and x["risparmio_per_wallbox"] > 0 else "non rientra"]
-                 for x in casa if x["wallbox"]]
+                 for x in casa if x.get("wallbox_sede")]
         if righe:
             d.tab("Risparmio di energia per wallbox rispetto allo scenario senza casa",
                   ["Quota casa", "Wallbox", "Risparmio €/anno per wallbox", "Rientro della wallbox"], righe)
         p_casa, p_sede = econ.get("prezzo_energia_domestica_eur_kwh"), econ.get("prezzo_energia_aziendale_eur_kwh")
-        conv = [x for x in casa if x["wallbox"] and (x.get("risparmio_per_wallbox") or 0) >= 500]
+        conv = [x for x in casa if x.get("wallbox_sede") and (x.get("risparmio_per_wallbox") or 0) >= 500]
         zero = next((x for x in casa if x["quota"] == 0), None)
-        meglio = max((x for x in casa if x["wallbox"]), key=lambda x: x.get("van_eur") or -1e12, default=None)
+        meglio = max((x for x in casa if x.get("wallbox_sede")), key=lambda x: x.get("van_eur") or -1e12, default=None)
         prezzi_txt = (f"Con energia a casa a {num(p_casa, 2)} €/kWh e in sede a {num(p_sede, 2)} €/kWh " if p_casa and p_sede else "")
         if conv:
             testo_wb = (prezzi_txt + "il criterio è soddisfatto: la wallbox conviene, per l'energia e per i punti e la "
@@ -1966,6 +2122,7 @@ def costruisci_report(analisi: dict, cliente: dict, grafici=None, confronto: boo
     d.p("I costi unitari sono quelli del catalogo Y35 e vanno confermati con preventivi dopo il sopralluogo. "
         + ("L'adeguamento della fornitura è " + ("incluso" if rete_incl else "esposto come voce separata e non incluso") +
            " nel rientro e nel VAN principali." if rete > 0 else
+           ("L'aumento di potenza col distributore non serve: " + _fornitura_non_necessaria_txt(g)) if _fornitura_non_necessaria_txt(g) else
            "L'adeguamento della fornitura con il distributore non è indicato e non è nel rientro: si verifica al sopralluogo."))
     d.sez("Risparmio annuo")
     righe = []
@@ -2024,6 +2181,12 @@ def costruisci_report(analisi: dict, cliente: dict, grafici=None, confronto: boo
             ["Senza adeguamento della rete", mesi_txt(senza_rete.get("payback_mesi")), eur(senza_rete.get("van_eur"))],
             [f"Con adeguamento della rete ({eur(rete)})", mesi_txt(con_rete.get("payback_mesi")), eur(con_rete.get("van_eur"))],
         ], larghezze=[4.4, 2, 2.4])
+    elif _fornitura_non_necessaria_txt(g):
+        d.p("L'impianto interno (quadri, dorsale, distribuzione ai punti, DLM) è già nella linea elettrica del CAPEX. "
+            "L'aumento di potenza col distributore non serve: " + _fornitura_non_necessaria_txt(g) +
+            " Se la potenza disponibile fosse più bassa, il DLM caricherebbe più lentamente; solo l'energia che non "
+            "entra nella sosta andrebbe caricata fuori sede, e il suo costo è già nel risparmio. L'aumento di potenza "
+            "si riconsidera solo se i dati reali delle colonnine mostrano energia non servita.")
     else:
         d.p("L'impianto interno (quadri, dorsale, distribuzione ai punti, DLM) è già nella linea elettrica del CAPEX. "
             "Un eventuale adeguamento della fornitura con il distributore (aumento di potenza) non è indicato: "
@@ -2398,4 +2561,9 @@ def costruisci_report(analisi: dict, cliente: dict, grafici=None, confronto: boo
     d.p(f"Documento emesso dal team Y35 · Rif. {rif} · {meta['data']}" +
         (f" · Emesso da {meta['emesso_da']}" if meta["emesso_da"] else "") + ".")
     d.risolvi_riferimenti()
+    # controllo di coerenza: se due parti del report si contraddicono, il report non esce
+    problemi = report_coerenza.controlla(analisi, approf.get("casa"), per_sede, aff, co2)
+    if problemi and not cliente.get("_salta_controllo_coerenza"):
+        raise report_coerenza.ReportIncoerente(problemi)
+    d.meta["controllo_coerenza"] = problemi or "superato"
     return d
